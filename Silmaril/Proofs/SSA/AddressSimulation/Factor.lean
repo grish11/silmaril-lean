@@ -9,7 +9,7 @@ public section
 
 namespace SSA.AddressSimulation.Proofs
 
-open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
@@ -41,19 +41,9 @@ theorem drop_part {m : Mode} {V U : Assn I Γ} (hp : Silmaril.SSA.FixIgnores.Pre
     weaken_nameFree g d .unit Std.supp_punit
   exact (Der.exhale (F := V) .unit hp (h.conseq (fun _ _ hx => hx.1))).conseq swap
 
-include g hq in
-/-- The simulator alone is total. Its effect contains exhale but no inhale. -/
-theorem erase_total :
-    Der Sg E (.lab .tot ((rest P).set Fx.one) (erase Q .stoup)
-      ((inv P Q).set (E.fx (E.seq (Γ := A :: Γ) E.exhale E.one)))) := by
-  have h : Der Sg E (.reg .tot (((rest P).set Fx.one).wk (A := A))
-      (.app .stoup (.var .z)) P E.one) :=
-    apply_top (u := .stoup) (L := (rest P).set Fx.one) Der.stoup (Fx.one_le _)
-  exact Der.lam (drop_part g hq h)
-
 include g hq hA in
-theorem erase_typed {m : Mode} (d : Der Sg E (.lab m L u (rest P))) :
-    Der Sg E (.lab m L (erase Q u) (inv P Q)) := by
+theorem remove_typed {m : Mode} (d : Der Sg E (.lab m L u (rest P))) :
+    Der Sg E (.lab m L (remove Q u) (inv P Q)) := by
   exact (Der.lam (drop_part g hq (jump g hA d))).subLab (.arr (fun _ _ h => h) (Fx.le_none _))
 
 include g hA in
@@ -84,19 +74,11 @@ theorem contract_of_type {r : RTm I (A :: Γ) l .reg} {ε : E.E (A :: Γ)}
   have eq := Der.arrBeta (r := r.ren Ren.wk.lift) j d
   rwa [argument_beta] at eq
 
-include g hA in
-theorem contract {r : RTm I (A :: Γ) l .reg} {ε : E.E (A :: Γ)}
-    (d : Der Sg E (.reg .part L.wk r P ε)) :
-    Der Sg E (.eqReg L.wk (.app (RTm.lam r).wk (.var .z)) r P) := by
-  have t : Der Sg E (.lab .part L (.lam r) (rest P)) :=
-    (Der.lam d).subLab (.arr (fun _ _ h => h) (Fx.le_none _))
-  exact contract_of_type (jump g hA t) d
-
 include g hq in
 theorem factor_of_beta
     (b : Der Sg E (.eqReg L.wk (.app (refill Q u).wk (.var .z))
       (.inhale .unit Q.wk (RTm.app u.wk (.var .z)).wk) P)) :
-    Der Sg E (.eqLab L (erase Q (refill Q u)) (hv Q u) (inv P Q)) := by
+    Der Sg E (.eqLab L (remove Q (refill Q u)) (hv Q u) (inv P Q)) := by
   let r := RTm.app u.wk (.var .z)
   have h := weaken_nameFree g b .unit Std.supp_punit
   change Der Sg E (.eqReg (L.wk (A := A) |>.wk (A := .unit))
@@ -105,11 +87,5 @@ theorem factor_of_beta
     rw [wk_eq_subst, RTm.subst, subst_wk, Assn.substS_wk, Assn.substS_ofRen, ← Assn.wk_eq_ren, ← wk_eq_subst]
   rw [e] at h
   exact Der.congLam ((Der.congExhale (F := P) .unit hq (h.conseqEq (fun _ _ h' => h'.1))).conseqEq swap)
-
-include g hq hA in
-/-- Contract the change to the smaller invariant followed by the refill. -/
-theorem factor (d : Der Sg E (.lab .part L u (inv P Q))) :
-    Der Sg E (.eqLab L (erase Q (refill Q u)) (hv Q u) (inv P Q)) := by
-  exact factor_of_beta g hq (contract g hA (add_part g hA d))
 
 end SSA.AddressSimulation.Proofs

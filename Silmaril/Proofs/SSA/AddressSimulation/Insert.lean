@@ -11,7 +11,7 @@ namespace SSA.AddressSimulation.Proofs
 
 section General
 
-open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
@@ -39,7 +39,7 @@ theorem call {d : RTm I Γ l (.lab (.arr A))}
   simpa only [Assn.subst, Assn.map, Model.val, Model.var] using hp
 
 include g in
-private theorem remove {V U : Assn I Γ} (hp : Silmaril.SSA.FixIgnores.Precise U)
+private theorem remove_part {V U : Assn I Γ} (hp : Silmaril.SSA.FixIgnores.Precise U)
     {ε : E.E Γ} {r : RTm I Γ l .reg} (d : On Sg E WithoutReplaceInv (.reg .part L r V ε)) :
     On Sg E WithoutReplaceInv (.reg .part L (.exhale .unit U.wk r.wk) (V.star U) (E.seq E.exhale ε)) := by
   have h : On Sg E WithoutReplaceInv (.reg .part (L.wk (A := .unit)) r.wk V.wk (E.wk ε)) := fresh_wk g d .unit
@@ -53,9 +53,9 @@ private theorem abstract {ε : E.E (A :: Γ)} {r : RTm I (A :: Γ) l .reg}
     (.arr (fun _ _ h => h) (Fx.le_none _))
 
 include g hq in
-theorem erase_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (rest P))) :
-    On Sg E WithoutReplaceInv (.lab .part L (erase Q u) (inv P Q)) := by
-  exact abstract (remove g hq (call g d))
+theorem remove_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (rest P))) :
+    On Sg E WithoutReplaceInv (.lab .part L (remove Q u) (inv P Q)) := by
+  exact abstract (remove_part g hq (call g d))
 
 include g hq in
 theorem reset_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (inv P Q))) :

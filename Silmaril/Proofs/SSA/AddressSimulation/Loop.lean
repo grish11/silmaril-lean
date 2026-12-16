@@ -9,7 +9,7 @@ public section
 
 namespace SSA.AddressSimulation.Proofs
 
-open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
@@ -18,16 +18,16 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise Q)
   (hA : ∀ x : I.ty A, supp (𝔸 := N) x = ∅)
 
-variable (absorb : Der Sg E (.eqLab (rest P) (hv Q (erase Q .stoup)) (erase Q .stoup) (inv P Q)))
+variable (absorb : Der Sg E (.eqLab (rest P) (hv Q (remove Q .stoup)) (remove Q .stoup) (inv P Q)))
 
 include g hq absorb in
 theorem absorption (d : Der Sg E (.lab .part L u (rest P)))
-    (z : Der Sg E (.lab .part L (erase Q u) (inv P Q)))
-    (left : Der Sg E (.lab .part L (hv Q (erase Q u)) (inv P Q))) :
-    Der Sg E (.eqLab L (hv Q (erase Q u)) (erase Q u) (inv P Q)) := by
+    (z : Der Sg E (.lab .part L (remove Q u) (inv P Q)))
+    (left : Der Sg E (.lab .part L (hv Q (remove Q u)) (inv P Q))) :
+    Der Sg E (.eqLab L (hv Q (remove Q u)) (remove Q u) (inv P Q)) := by
   have st : On Sg E WithoutReplaceInv (.lab .part (rest P) .stoup (rest P)) := .stoup (by decide)
-  have b := erase_insert g hq st
-  have cut : (erase Q (.stoup : RTm I Γ (.arr A) (.lab (.arr A)))).ssubst u = erase Q u := rfl
+  have b := remove_insert g hq st
+  have cut : (remove Q (.stoup : RTm I Γ (.arr A) (.lab (.arr A)))).ssubst u = remove Q u := rfl
   rw [← cut, ← hv_cut] at left
   have e := Der.congSletLab d.reflLab absorb
   have a := Der.stoupBetaLab (Der.sletLab d (toDer (reset_insert g hq b))) left
@@ -41,12 +41,12 @@ include g hq absorb in
 theorem transfer
     (ht : Der Sg E (.lab .part (.prod K (inv P Q)) t (inv P Q)))
     (hb : Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)))
-    (hr : Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)))
+    (hr : Der Sg E (.lab .part (.prod K (rest P)) (t.ssubst (back Q)) (inv P Q)))
     (ht' : Der Sg E (.lab .part (.prod K (inv P Q)) (hv Q t) (inv P Q)))
     (hb' : Der Sg E (.lab .part (.prod K (inv P Q)) (hv Q (onBack Q t)) (inv P Q)))
-    (hr' : Der Sg E (.lab .part (.prod K (rest P)) (hv Q (onReturn Q t)) (inv P Q)))
+    (hr' : Der Sg E (.lab .part (.prod K (rest P)) (hv Q (t.ssubst (back Q))) (inv P Q)))
     (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
-    Der Sg E (.eqLab (.prod K (rest P)) (onReturn Q t) (hv Q (onReturn Q t)) (inv P Q)) := by
+    Der Sg E (.eqLab (.prod K (rest P)) (t.ssubst (back Q)) (hv Q (t.ssubst (back Q))) (inv P Q)) := by
   let M := inv P Q
   let R := rest P
   have st (T : LTyR I Γ (.arr A)) :
@@ -54,10 +54,10 @@ theorem transfer
   have x := toDer (st M)
   have y := toDer (st R)
   let z : RTm I Γ (.prod k (.arr A)) (.lab (.prod k (.arr A))) := .pair (.fst .stoup) (hv Q (.snd .stoup))
-  let c : RTm I Γ (.prod k (.arr A)) (.lab (.prod k (.arr A))) := .pair (.fst .stoup) (erase Q (.snd .stoup))
+  let c : RTm I Γ (.prod k (.arr A)) (.lab (.prod k (.arr A))) := back Q
   have hz : Der Sg E (.lab .part (.prod K M) z (.prod K M)) :=
     .pair x.fst (toDer (reset_insert g hq (On.snd (by decide) (st M))))
-  have removed := erase_insert g hq (On.snd (by decide) (st R))
+  have removed := remove_insert g hq (On.snd (by decide) (st R))
   have hrem := toDer removed
   have back : On Sg E WithoutReplaceInv (.lab .part (.prod K R) c (.prod K M)) :=
     .pair (by decide) (On.fst (by decide) (st R)) removed
@@ -73,7 +73,7 @@ theorem transfer
     have e := hv_cong g hq hc.snd hrem reset keep (Der.andBeta2 hc.snd hrem)
     exact (Der.congPair (Der.andBeta1 hc.fst y.fst) (e.transLab (absorption g hq absorb y.snd hrem keep))).symmLab
   unfold onBack at hb' eq
-  unfold onReturn at hr'
+  unfold ResetSimulation.back at hr'
   rw [← hv_cut] at hb' eq hr'
   have e := RuleCorrespondence.derive_label_use hz hc hzc ignores ht ht' hb hb' eq
   have a := Der.stoupBetaLab (Der.sletLab hc ht) hr
@@ -87,9 +87,9 @@ removal on the back edge. This uses two contracted typings of t. -/
 theorem remove_back
     (ht : Der Sg E (.lab .part (.prod K (inv P Q)) t (inv P Q)))
     (hb : Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)))
-    (hr : Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)))
+    (hr : Der Sg E (.lab .part (.prod K (rest P)) (t.ssubst (back Q)) (inv P Q)))
     (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
-    Der Sg E (.eqLab (.prod K (rest P)) (onReturn Q t) (hv Q (onReturn Q t)) (inv P Q)) := by
+    Der Sg E (.eqLab (.prod K (rest P)) (t.ssubst (back Q)) (hv Q (t.ssubst (back Q))) (inv P Q)) := by
   exact transfer g hq absorb ht hb hr (hv_of_typed g hq hA ht)
     (hv_of_typed g hq hA hb) (hv_of_typed g hq hA hr) eq
 
@@ -100,16 +100,16 @@ theorem fix_remove (det : (E.fx (E.seq (Γ := A :: Γ) E.exhale E.one)).det)
     (hs : Der Sg E (.lab .part L s K))
     (ht : Der Sg E (.lab .part (.prod K (inv P Q)) t (inv P Q)))
     (hb : Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)))
-    (hr : Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)))
+    (hr : Der Sg E (.lab .part (.prod K (rest P)) (t.ssubst (back Q)) (inv P Q)))
     (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
     Der Sg E (.eqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q)) := by
-  have sq := (remove_back g hq hA absorb ht hb hr eq).transLab (factor g hq hA hr).symmLab
+  have sq := (remove_back g hq hA absorb ht hb hr eq).transLab (ResetSimulation.factor g hq hA hr).symmLab
   have rd := refill_typed g hA hr
-  have sim := erase_total (P := P) (Sg := Sg) g hq
+  have sim := ResetSimulation.simulator (P := P) (Sg := Sg) g hq
   have orig := Der.fix hs ht
   have aux := Der.fix hs rd
-  have rhs := erase_typed g hq hA aux
-  have e := Der.fixSim (φ := Fx.none) (φ' := Fx.none) (h := erase Q .stoup) (Or.inl det)
+  have rhs := remove_typed g hq hA aux
+  have e := Der.fixSim (φ := Fx.none) (φ' := Fx.none) (h := remove Q .stoup) (Or.inl det)
     (ht.narrowLab (SubD.set_one _)) (rd.narrowLab (SubD.set_one _)) sim orig rhs sq
   have keep := hv_of_typed g hq hA rhs
   have reset := hv_cong g hq orig rhs (hv_of_typed g hq hA orig) keep e

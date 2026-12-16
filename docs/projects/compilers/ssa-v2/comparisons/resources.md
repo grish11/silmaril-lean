@@ -111,19 +111,24 @@ conclusion removes an entry reset from the **original loop**.
 
 ### Derive M9 by removing the part
 
-Import [`Silmaril.SSA.AddressSimulation.Thms`][simulation] for a new
-derivation in `SSA.Ref.Der`. Names below are in `SSA.AddressSimulation`.
-The second loop owns only `P`. Each round refills `Q`, runs the
-original body and removes `Q` on the recursive exit. The change of
-invariant from `P ∗ Q` to `P` is **exhale alone**. Thus `fixSim` needs
-neither a deterministic original loop nor a nonblocking effect on
-the second loop.
+[ResetSimulation](reset-simulation.md) moves the loop header to the
+remainder `P`. **Exhale alone** changes the invariant from `P ∗ Q` to
+`P`. The proof uses `Ref.Der.fixSim` even when the original loop is
+nondeterministic and the second loop lacks a nonblocking effect.
+Its `available_cancel` permits name-free arguments and globally
+available precise parts. A fixed mutable cell is unavailable beside
+some frames.
+
+Import [`Silmaril.SSA.AddressSimulation.Thms`][simulation] for
+extensions using the same terms and simulator. Names below are in
+`SSA.AddressSimulation`.
 
 | Result | Additional premises beyond the original M9 equation and typings |
 |---|---|
-| [`fix_remove`][remove] for a precise part | Substitution of effects, deterministic exhale followed by a jump, name-free loop arguments, typings of the body with reset and removal on its back edge, and a derivation that removal absorbs a preceding reset. [`back_types`][cut] supplies both typings from the scoped body under the structural effect laws. |
+| [`fix_remove`][remove] for a precise part | Substitution of effects, deterministic exhale followed by a jump, name-free loop arguments, typings of the body with reset and removal on its back edge, and a derivation that removal absorbs a preceding reset. `derive_label_use` avoids the third, double-cut typing. [`back_types`][cut] supplies both typings from the scoped body under the structural effect laws. |
 | [`fix_transport`][transport] for a precise part | Allows arbitrary argument support. Under the same effect and absorption premises and the structural laws, the two original typings must avoid `replace` and `roInv`. The equation premise may use every rule. The simulated round keeps a stoup let so its typing admits weakening. |
 | [`fix_scoped_cell`][cut] and [`fix_address`][transport] | In the standard heap with [`baseSpecs`][heaprules] and `HeapTypicality.effects`, [`cell_absorbs`][erase] derives absorption from free/exhale and havoc/free. The former theorem uses name-free arguments and a scoped body. The latter permits the address to be the loop argument, with the two rule exclusions above. [Client][spin] derives the equation for a live cell and proves the original loop diverges. |
+| [`fix_address_free`][transport] | Same argument support and typing restrictions, in the smaller `ResetSimulation.Cell.signature`. Its only two schemas require the suffix to type under the original empty table. |
 
 **Residual.** [`absorption_valid`][valid] proves the local equation
 including both triples for every precise part under equivariance, no

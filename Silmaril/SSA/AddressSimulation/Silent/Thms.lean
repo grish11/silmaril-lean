@@ -11,7 +11,7 @@ public section
 
 namespace SSA.AddressSimulation
 
-open Ref BaseStructure ResourceLaws Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
+open ResetSimulation Ref BaseStructure ResourceLaws Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {k l : sig.LTy}
   {A : sig.Ty} {L : LTyR (model N) Γ l} {K : LTyR (model N) Γ k}
@@ -29,15 +29,6 @@ theorem silent_square (a : Tm sig .pure (A :: Γ) (.base .loc)) (P : Assn (model
     Der (baseSpecs N) (HeapTypicality.effects N) (.eqLab (.prod K (inv P (ptAny a)))
       (onBack (ptAny a) (.snd .stoup)) (hv (ptAny a) (onBack (ptAny a) (.snd .stoup))) (inv P (ptAny a))) :=
   Proofs.silent_square a P K
-
-/-- Derive the loop equation for a silent back edge. This body
-has no entry reset and admits no decreasing variant on live inputs. -/
-theorem silent_cell (a : Tm sig .pure (A :: Γ) (.base .loc)) (P : Assn (model N) (A :: Γ))
-    (hA : ∀ x : (model N).ty A, supp (𝔸 := N) x = ∅)
-    (hs : Der (baseSpecs N) (HeapTypicality.effects N) (.lab .part L s K)) :
-    Der (baseSpecs N) (HeapTypicality.effects N)
-      (.eqLab L (.fix s (.snd .stoup)) (hv (ptAny a) (.fix s (.snd .stoup))) (inv P (ptAny a))) :=
-  Proofs.silent_cell a P hA hs
 
 /-- The address can also be passed as the loop argument. -/
 theorem silent_address (a : Tm sig .pure (A :: Γ) (.base .loc)) (P : Assn (model N) (A :: Γ))

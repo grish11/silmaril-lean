@@ -12,7 +12,7 @@ public section
 
 namespace SSA.AddressSimulation
 
-open Ref Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref Nom SepAlg Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {A : S.Ty} (P Q : Assn I (A :: Γ))
@@ -23,7 +23,7 @@ include he hi h1 h2 hq in
 /-- The local absorption equation required by the syntactic simulation
 is valid for every precise footprint, including both framed triples. -/
 theorem absorption_valid :
-    EqLab (rest P) (hv Q (erase Q .stoup)) (erase Q .stoup) (inv P Q) :=
+    EqLab (rest P) (hv Q (remove Q .stoup)) (remove Q .stoup) (inv P Q) :=
   Proofs.absorption_valid P Q he hi h1 h2 hq
 
 end SSA.AddressSimulation

@@ -7,7 +7,7 @@ parameter and no decreasing variant. See NOTICES/KrishnaswamiSSA. -/
 
 namespace SSA.AddressSimulation.Client
 
-open Ref SSA.Std RuleCorrespondence Silmaril.SSA.FixIgnores
+open ResetSimulation Ref SSA.Std RuleCorrespondence Silmaril.SSA.FixIgnores
 
 private abbrev loc : sig.Ty := .base .loc
 private noncomputable abbrev cell : Assn (model ℕ) [loc] := ptAny (.var .z)

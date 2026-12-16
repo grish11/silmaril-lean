@@ -12,7 +12,7 @@ public section
 
 namespace SSA.AddressSimulation
 
-open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 open SSA.Std RuleCorrespondence
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {k l : sig.LTy}
@@ -32,11 +32,18 @@ variable {P : Assn (model N) (A :: Γ)}
   (a : Tm sig .pure (A :: Γ) (.base .loc))
   (hA : ∀ x : (model N).ty A, supp (𝔸 := N) x = ∅)
 
-/-- Derive absorption of an entry reset by removal of the addressed cell. -/
+/-- Discharge local cancellation in the full validated heap theory. -/
 theorem cell_absorbs (g : EffectSubst E) :
     Der (baseSpecs N) E (.eqLab (rest P)
-      (hv (ptAny a) (erase (ptAny a) .stoup)) (erase (ptAny a) .stoup) (inv P (ptAny a))) :=
+      (hv (ptAny a) (remove (ptAny a) .stoup)) (remove (ptAny a) .stoup) (inv P (ptAny a))) :=
   Proofs.cell_absorbs a g
+
+/-- The smaller signature of ResetSimulation also suffices for an
+argument with arbitrary support. Its tail is typed under the empty table. -/
+theorem free_absorbs :
+    Der (Cell.signature N) (HeapTypicality.effects N) (.eqLab (rest P)
+      (hv (ptAny a) (remove (ptAny a) .stoup)) (remove (ptAny a) .stoup) (inv P (ptAny a))) :=
+  Proofs.free_absorbs a
 
 variable {t : RTm (model N) Γ (.prod k (.arr A)) (.lab (.arr A))}
   {s : RTm (model N) Γ l (.lab k)}
@@ -48,7 +55,7 @@ theorem fix_cell
     (hs : Der (baseSpecs N) (HeapTypicality.effects N) (.lab .part L s K))
     (ht : Der (baseSpecs N) (HeapTypicality.effects N) (.lab .part (.prod K (inv P (ptAny a))) t (inv P (ptAny a))))
     (hb : Der (baseSpecs N) (HeapTypicality.effects N) (.lab .part (.prod K (inv P (ptAny a))) (onBack (ptAny a) t) (inv P (ptAny a))))
-    (hr : Der (baseSpecs N) (HeapTypicality.effects N) (.lab .part (.prod K (rest P)) (onReturn (ptAny a) t) (inv P (ptAny a))))
+    (hr : Der (baseSpecs N) (HeapTypicality.effects N) (.lab .part (.prod K (rest P)) (t.ssubst (back (ptAny a))) (inv P (ptAny a))))
     (eq : Der (baseSpecs N) (HeapTypicality.effects N) (.eqLab (.prod K (inv P (ptAny a)))
       (onBack (ptAny a) t) (hv (ptAny a) (onBack (ptAny a) t)) (inv P (ptAny a)))) :
     Der (baseSpecs N) (HeapTypicality.effects N) (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) :=

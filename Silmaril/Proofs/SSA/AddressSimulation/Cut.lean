@@ -11,7 +11,7 @@ namespace SSA.AddressSimulation.Proofs
 
 section General
 
-open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
@@ -26,7 +26,7 @@ theorem back_types (f : FrameLaw E) (b : ThenLaws E) (rep : Represents E)
     {t : RTm I Γ (.prod k (.arr A)) (.lab (.arr A))}
     (ht : Scoped Sg E True (.lab .part (.prod K (inv P Q)) t (inv P Q))) :
     Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)) ∧
-    Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)) := by
+    Der Sg E (.lab .part (.prod K (rest P)) (t.ssubst (back Q)) (inv P Q)) := by
   have st (M : LTyR I Γ (.arr A)) : On Sg E WithoutReplaceInv (.lab .part (.prod K M) .stoup (.prod K M)) :=
     On.stoup (by decide)
   have ret (M : LTyR I Γ (.arr A)) := On.snd (by decide) (st M)
@@ -34,13 +34,13 @@ theorem back_types (f : FrameLaw E) (b : ThenLaws E) (rep : Represents E)
       (d : On Sg E WithoutReplaceInv (.lab .part (.prod K M) v (inv P Q))) :=
     mono (On.pair (by decide) (On.fst (by decide) (st M)) d) (R' := NoReplace) (fun _ hc => hc.1)
   exact ⟨ssubst_lab g f b rep ht (fun h => h) (back _ (reset_insert g hq (ret _))),
-    ssubst_lab g f b rep ht (fun h => h) (back _ (erase_insert g hq (ret _)))⟩
+    ssubst_lab g f b rep ht (fun h => h) (back _ (remove_insert g hq (ret _)))⟩
 
 end General
 
 section Heap
 
-open Ref BaseStructure Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
+open ResetSimulation Ref BaseStructure Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {k l : sig.LTy}
   {A : sig.Ty} {L : LTyR (model N) Γ l} {K : LTyR (model N) Γ k}
@@ -61,7 +61,7 @@ theorem fix_scoped_cell
     Der (baseSpecs N) (HeapTypicality.effects N)
       (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) := by
   have hq : Silmaril.SSA.FixIgnores.Precise (ptAny (𝔸 := N) a) :=
-    fun γ => ptAnyF_determinate ((model N).val a γ)
+    ResetSimulation.Cell.cell_precise a
   obtain ⟨hb, hr⟩ := back_types (heapSubst N) hq (heap_frame N) (heap_then N) (heap_represents N) ht
   exact fix_cell a hA hs (scoped_der ht) hb hr eq
 

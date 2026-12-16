@@ -13,7 +13,7 @@ namespace SSA.AddressSimulation
 
 section General
 
-open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
@@ -28,14 +28,14 @@ theorem back_types (f : FrameLaw E) (b : ThenLaws E) (rep : Represents E)
     {t : RTm I Γ (.prod k (.arr A)) (.lab (.arr A))}
     (ht : Scoped Sg E True (.lab .part (.prod K (inv P Q)) t (inv P Q))) :
     Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)) ∧
-    Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)) :=
+    Der Sg E (.lab .part (.prod K (rest P)) (t.ssubst (back Q)) (inv P Q)) :=
   Proofs.back_types g hq f b rep ht
 
 end General
 
 section Heap
 
-open Ref BaseStructure Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
+open ResetSimulation Ref BaseStructure Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {k l : sig.LTy}
   {A : sig.Ty} {L : LTyR (model N) Γ l} {K : LTyR (model N) Γ k}

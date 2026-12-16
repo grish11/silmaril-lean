@@ -13,7 +13,7 @@ namespace SSA.AddressSimulation
 
 section General
 
-open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
@@ -22,9 +22,9 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise Q)
 
 include g hq in
-theorem erase_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (rest P))) :
-    On Sg E WithoutReplaceInv (.lab .part L (erase Q u) (inv P Q)) :=
-  Proofs.erase_insert g hq d
+theorem remove_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (rest P))) :
+    On Sg E WithoutReplaceInv (.lab .part L (remove Q u) (inv P Q)) :=
+  Proofs.remove_insert g hq d
 
 include g hq in
 theorem reset_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (inv P Q))) :

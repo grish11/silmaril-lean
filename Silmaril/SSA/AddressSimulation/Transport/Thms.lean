@@ -14,7 +14,7 @@ namespace SSA.AddressSimulation
 
 section General
 
-open Ref BaseStructure ResourceLaws Nom Silmaril.SSA.FixIgnores
+open ResetSimulation Ref BaseStructure ResourceLaws Nom Silmaril.SSA.FixIgnores
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
@@ -29,7 +29,7 @@ include g hq in
 original typings must avoid replacement and read-only inversion. -/
 theorem fix_transport (f : FrameLaw E) (b : ThenLaws E) (rep : Represents E)
     (det : (E.fx (E.seq (Γ := A :: Γ) E.exhale E.one)).det)
-    (absorb : Der Sg E (.eqLab (rest P) (hv Q (erase Q .stoup)) (erase Q .stoup) (inv P Q)))
+    (absorb : Der Sg E (.eqLab (rest P) (hv Q (remove Q .stoup)) (remove Q .stoup) (inv P Q)))
     (hs : On Sg E WithoutReplaceInv (.lab .part L s K))
     (ht : On Sg E WithoutReplaceInv (.lab .part (.prod K (inv P Q)) t (inv P Q)))
     (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
@@ -40,7 +40,7 @@ end General
 
 section Heap
 
-open Ref BaseStructure Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
+open ResetSimulation Ref BaseStructure Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {k l : sig.LTy}
   {A : sig.Ty} {L : LTyR (model N) Γ l} {K : LTyR (model N) Γ k}
@@ -59,6 +59,18 @@ theorem fix_address
     Der (baseSpecs N) (HeapTypicality.effects N)
       (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) :=
   Proofs.fix_address a hs ht eq
+
+/-- The same result with only the two restricted free schemas,
+including the requirement that their tails type under the empty table. -/
+theorem fix_address_free
+    (hs : On (Cell.signature N) (HeapTypicality.effects N) WithoutReplaceInv (.lab .part L s K))
+    (ht : On (Cell.signature N) (HeapTypicality.effects N) WithoutReplaceInv
+      (.lab .part (.prod K (inv P (ptAny a))) t (inv P (ptAny a))))
+    (eq : Der (Cell.signature N) (HeapTypicality.effects N) (.eqLab (.prod K (inv P (ptAny a)))
+      (onBack (ptAny a) t) (hv (ptAny a) (onBack (ptAny a) t)) (inv P (ptAny a)))) :
+    Der (Cell.signature N) (HeapTypicality.effects N)
+      (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) :=
+  Proofs.fix_address_free a hs ht eq
 
 end Heap
 
