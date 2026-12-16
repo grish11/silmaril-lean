@@ -178,3 +178,31 @@ The loop postcondition calculation follows Krishnaswami’s
   the join continuation and both case alternatives may spawn.
   `close_seq_lift`, `close_par_lift` and `close_iter_lift` justify
   the boundary conditions as tree equalities.
+
+## Children crossing joins and sequences
+
+Import [Residual.Thms](Residual/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Residual.Thms`.
+This extends §§10.3(f), 10.6, 10.9 and 10.12(c). The action and leaf
+induction adapts Krishnaswami’s `Acts` proofs in
+`lean/SSA/Par/{Nest,ActsLoop}.lean`. The machine, assertions,
+scheduling operations and typing rules are those of the pinned port.
+
+* `Bounds` strengthens `Acts` by testing the value at each return.
+  `bounds_close` says exactly which child actions a closed action bound
+  covers. `all_local` proves locality for `LocalThreads` at arbitrary
+  spawn depth, **including spawning loops**.
+* `Drains` and `drains_iff` characterize a thread with an empty exit
+  part. Its only possible exiting observation in frame `f` is the
+  unit result and `f`, without private names. No exit is promised.
+  `residualPost` records the part retained by the main thread, the
+  child's separate part, this guarantee and locality under renaming.
+  `residual_support` uses the original postcondition's support.
+  `open_thread` derives the resulting nominal triple from `ValidS`.
+* `agree_close_seq` and `agree_close_join` distribute closing up
+  to agreement. `agree_seq_terms` and `agree_par_terms` apply to
+  valid local terms. `serial_residual` discharges all typing rules
+  for `DerS`, `LocalThreads`, and `JoinedLoops` under the same model
+  assumptions as `serial_structured`. It permits children from both
+  join inputs and any sequence prefix. It still requires a syntactically
+  spawn-free body at each loop, which may itself iterate indefinitely.
