@@ -24,9 +24,6 @@ def squareSum (w : Width) : Block [w, w] w := ssa%[Scalar.backend] {
     yield %squared
 }
 
-theorem squareSum_denote (w : Width) (x y : BitVec w.val) :
-    (squareSum w).denote (.cons x (.cons y .nil)) = (x + y) * (x + y) := rfl
-
 /-- The two arms can each use the same local name. The right
 arm returns the enclosing default, skipping its unused argument. -/
 def fallback (S : Sig) (A B : S.Ty) : Tm S .pure [.sum A B, A] A :=
@@ -38,9 +35,6 @@ def fallback (S : Sig) (A B : S.Ty) : Tm S .pure [.sum A B, A] A :=
       yield %out
   }
 
-theorem fallback_eq (S : Sig) (A B : S.Ty) :
-    fallback S A B = .let_ (.case (.var .z) (.var .z) (.var (.s (.s .z)))) (.var .z) := rfl
-
 /-- Bind the components of a heterogeneous product in written order. -/
 def swap (S : Sig) (A B : S.Ty) : Tm S .pure [.prod A B] (.prod B A) :=
   ssa%[Iter.backend S .pure] {
@@ -49,8 +43,5 @@ def swap (S : Sig) (A B : S.Ty) : Tm S .pure [.prod A B] (.prod B A) :=
       %result = Iter.pair(%y, %x) : .prod B A;
       yield %result
   }
-
-theorem swap_eq (S : Sig) (A B : S.Ty) :
-    swap S A B = .letpair (.var .z) (.let_ (.pair (.var .z) (.var (.s .z))) (.var .z)) := rfl
 
 end Silmaril.SSA.BlockSyntax.Examples

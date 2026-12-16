@@ -7,7 +7,7 @@ public meta import Lean.Elab.Term
 # Typed block quotations
 
 Original Silmaril notation inspired by VeIR's MLIR parser.
-See `docs/ssa/block-syntax.md` for references and checked examples.
+See `docs/ssa/guides/ssa-block-syntax.md` for references and checked examples.
 -/
 
 public meta section

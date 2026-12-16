@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.BlockSyntax.Examples
+public import Silmaril.SSA.BlockSyntax.Thms
 
 /-! # Client extensions, hygiene, scoping and intrinsic typing checks -/
 
