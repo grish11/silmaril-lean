@@ -24,7 +24,7 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.ExtensionSimulation
 
 open Silmaril.X86.MemoryModel.Tso
-open ExtensionRace (Replay checked_mono replay_of_hom)
+open ExtensionRace (Fault Runs Replay checked_mono replay_of_hom)
 
 variable {T Q : Type} {words : Sail.Futex.Addr → Prop}
     {q q' : Q} {m u : Mem} {p : RaceUB.Policy} {b : RaceLadder.Model}
@@ -55,6 +55,16 @@ theorem ww_ladder :
 theorem conflict_iff :
     Checked b .conflict P q q' m es u ↔ Checked .sc .conflict P q q' m es u :=
   ExtensionSimulation.Proofs.conflict_iff (profile T) sc_tso_replay tso_ra_replay ra_conflict_replay
+
+/-- SC conflict freedom gives equality of the *defined* finite observations. -/
+theorem drf_iff (safe : ¬ Fault (profile T .sc) sync .conflict P q m) :
+    Runs (profile T b) P q q' m es u ↔ Runs (profile T .sc) P q q' m es u :=
+  ExtensionSimulation.Proofs.drf_iff (profile T) sc_tso_replay tso_ra_replay ra_conflict_replay safe
+
+/-- It is enough to check the byte-wise locking discipline on SC prefixes alone. -/
+theorem protected_iff (guard : ProtectedOffers .sc P q m) :
+    Runs (profile T b) P q q' m es u ↔ Runs (profile T .sc) P q q' m es u :=
+  drf_iff (no_fault guard)
 
 end Mutex
 
@@ -97,6 +107,11 @@ theorem conflict_iff (sep : Reserved words P) :
     Checked b .conflict P q q' m es u ↔ Checked .sc .conflict P q q' m es u :=
   ExtensionSimulation.Proofs.conflict_iff (profile T) sc_tso_replay (tso_ra_replay sep) ra_conflict_replay
 
+/-- SC conflict freedom gives equality of the *defined* finite observations. -/
+theorem drf_iff (sep : Reserved words P) (safe : ¬ Fault (profile T .sc) sync .conflict P q m) :
+    Runs (profile T b) P q q' m es u ↔ Runs (profile T .sc) P q q' m es u :=
+  ExtensionSimulation.Proofs.drf_iff (profile T) sc_tso_replay (tso_ra_replay sep) ra_conflict_replay safe
+
 end Futex
 
 namespace AtomicWord
@@ -130,6 +145,11 @@ theorem conflict_iff (sep : Separated words P) :
     Checked b .conflict P q q' m es u ↔ Checked .sc .conflict P q q' m es u :=
   ExtensionSimulation.Proofs.conflict_iff (profile T) sc_tso_replay (tso_ra_replay sep) (ra_conflict_replay sep)
 
+/-- SC conflict freedom gives equality of the *defined* finite observations. -/
+theorem drf_iff (sep : Separated words P) (safe : ¬ Fault (profile T .sc) sync .conflict P q m) :
+    Runs (profile T b) P q q' m es u ↔ Runs (profile T .sc) P q q' m es u :=
+  ExtensionSimulation.Proofs.drf_iff (profile T) sc_tso_replay (tso_ra_replay sep) (ra_conflict_replay sep) safe
+
 end AtomicWord
 
 namespace WithFutex
@@ -162,6 +182,31 @@ theorem ww_ladder (sep : Separated words P) :
 theorem conflict_iff (sep : Separated words P) :
     Checked b .conflict P q q' m es u ↔ Checked .sc .conflict P q q' m es u :=
   ExtensionSimulation.Proofs.conflict_iff (profile T) sc_tso_replay (tso_ra_replay sep) (ra_conflict_replay sep)
+
+/-- SC conflict freedom gives equality of the *defined* finite observations. -/
+theorem drf_iff (sep : Separated words P) (safe : ¬ Fault (profile T .sc) sync .conflict P q m) :
+    Runs (profile T b) P q q' m es u ↔ Runs (profile T .sc) P q q' m es u :=
+  ExtensionSimulation.Proofs.drf_iff (profile T) sc_tso_replay (tso_ra_replay sep) (ra_conflict_replay sep) safe
+
+open Sail.AtomicWord.WithFutex (fragment PC)
+
+omit [DecidableEq T] in
+theorem fragment_separated (a : Sail.Futex.Addr) :
+    Separated (· = a) (fragment (T := T) a).interleave :=
+  ExtensionSimulation.Proofs.fragment_separated a
+
+/-- The lock fragment has no plain offers, even on a blocked or retrying path. -/
+theorem fragment_safe (a : Sail.Futex.Addr) (pc : T → PC) :
+    ¬ Fault (profile T b) sync p (fragment a).interleave pc m :=
+  ExtensionSimulation.Proofs.fragment_safe a b pc
+
+/-- For every schedule of the word-only lock fragment, both race policies
+on all three machines give exactly the defined SC observations. -/
+theorem fragment_iff (a : Sail.Futex.Addr) (pc pc' : T → PC) :
+    Checked b p (fragment a).interleave pc pc' m es u ↔
+      Runs (profile T .sc) (fragment a).interleave pc pc' m es u :=
+  (ExtensionRace.checked_iff_of_no_fault (fragment_safe a pc)).trans
+    (drf_iff (fragment_separated a) (fragment_safe a pc))
 
 end WithFutex
 
