@@ -66,4 +66,19 @@ theorem named_read_completes (ne : τ ≠ g.key i) (hu : w.val.val τ = some (.v
       (w, Free.some F) B v y) ↔ i ∈ F :=
   Proofs.named_read_completes ne hu ht hx D
 
+/-- An unsynchronized write can leave both the lock and reader
+stale. Starting from the *same* successor of the write, either
+payload is then realizable by a complete named critical read.
+The raw writer bypasses the lock while its bit is free. -/
+theorem stale_lock {ρ : A} (hn : τ ≠ ρ) (hx : τ ≠ x) (hr : ρ ≠ x) (m n : ℕ)
+    {f : WStore A (Val A)} (frame : Join (SeparationComparison.History.initial τ ρ x m) f w)
+    (key : f.val.val l = some (.view T)) (stale : T.ts x = 0) (D : Finset A) :
+    let g := cellRegistry l x
+    let M := lockMachine g.locks
+    ∃ s, M.Step (memOp One ⟨.write, (τ, x, .num n)⟩) (w, Free.some {()}) ∅
+        (Tree.ret ()) (s, Free.some {()}) ∧
+      (∀ v : Val A, v = .num m ∨ v = .num n → ∃ B z, Disjoint B D ∧
+        M.Exits (reservedBlock g ρ [()] [()] (headRead x)) (s, Free.some {()}) B v (z, Free.some {()})) :=
+  Proofs.stale_lock hn hx hr m n frame key stale D
+
 end SSA.RALockTranslation

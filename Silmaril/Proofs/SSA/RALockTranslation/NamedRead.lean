@@ -210,4 +210,38 @@ theorem named_read_completes (ne : τ ≠ g.key i) (hu : w.val.val τ = some (.v
   obtain ⟨_, _, _, _, hd, _, ex⟩ := named_read_message ne hu ht hx hi le_rfl hv D
   exact ⟨v, _, _, hd, ex⟩
 
+/-- An unsynchronized write can leave both the lock and reader
+stale. Starting from the *same* successor of the write, either
+payload is then realizable by a complete named critical read.
+The raw writer bypasses the lock while its bit is free. -/
+theorem stale_lock {ρ : A} (hn : τ ≠ ρ) (hx : τ ≠ x) (hr : ρ ≠ x) (m n : ℕ)
+    {f : WStore A (Val A)} (frame : Join (SeparationComparison.History.initial τ ρ x m) f w)
+    (key : f.val.val l = some (.view T)) (stale : T.ts x = 0) (D : Finset A) :
+    let g := cellRegistry l x
+    let M := lockMachine g.locks
+    ∃ s, M.Step (memOp One ⟨.write, (τ, x, .num n)⟩) (w, Free.some {()}) ∅
+        (Tree.ret ()) (s, Free.some {()}) ∧
+      (∀ v : Val A, v = .num m ∨ v = .num n → ∃ B z, Disjoint B D ∧
+        M.Exits (reservedBlock g ρ [()] [()] (headRead x)) (s, Free.some {()}) B v (z, Free.some {()})) := by
+  let g := cellRegistry l x
+  have hj : Join (initial {τ, ρ} (Heap.single x (.num m))) f.val w.val := frame
+  have dis := (Store.join_iff.mp hj).1 l
+  have absent := dis.resolve_right (by rw [key]; exact Option.some_ne_none _)
+  have clear : l ≠ τ ∧ l ≠ ρ ∧ l ≠ x := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro e
+      simp [initial, e] at absent
+    · intro e
+      simp [initial, e] at absent
+    intro e
+    simp [initial, Heap.single_val, e, Ne.symm hx, Ne.symm hr] at absent
+  obtain ⟨s, _, H, wr, raw, _, hρ, ⟨_, _, _, hist, _⟩, keep⟩ := writer_successor hn hx hr m n frame
+  have hl := (keep l clear.1 clear.2.2).trans (Store.join_val (join_comm hj) key)
+  refine ⟨s, (memory_step g _ _ _).mpr ⟨rfl, wr⟩, fun v hv => ?_⟩
+  obtain ⟨_, rd⟩ := raw v hv
+  obtain ⟨_, t, _, _, hit, _⟩ := read_choices hρ hist rd
+  obtain ⟨_, _, _, _, avoid, _, ex⟩ := named_read_message
+    (g := g) (i := ()) (F := {()}) clear.2.1.symm hρ hl hist (by simp) (by simp [stale]) hit D
+  exact ⟨_, _, avoid, ex⟩
+
 end SSA.RALockTranslation.Proofs

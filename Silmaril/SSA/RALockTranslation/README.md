@@ -569,6 +569,15 @@ If both are stale, taking the lock alone need not force the newest
 message. The test works even without an ownership split. A valid
 split in which the lock owns x gives currency via `visible_in_frame`.
 
+For a concrete failure of currency, [`stale_lock`](NamedRead/Thms.lean)
+uses the [unlocked write](../SeparationComparison/History/Thms.lean)
+from `compare_delivery`. Here the raw writer bypasses the lock
+while its bit is free. The lock and reader both still see timestamp
+zero at x. From the same successor of that write, a complete named
+critical section can return either payload. The bit alone does not
+maintain the ownership invariant. In `compare_delivery` the writer
+holds the lock and publishes its view before the next acquisition.
+
 Well-formedness supplies a message at the larger input timestamp
 (`merged_message`). Thus [`named_read_completes`](NamedRead/Thms.lean)
 reduces **existence of an uninterrupted exit** to membership in F.
@@ -930,4 +939,25 @@ example :
   obtain ⟨s, _, raw, ⟨C, B, z, hand⟩, sync⟩ :=
     compare_delivery (by decide) (by decide) (by decide) 7 9 hj key
   exact ⟨s, C, B, z, hand, raw _ (.inl rfl), fun b => (sync C B z hand ∅ b).trans (and_iff_right rfl)⟩
+
+#print axioms stale_lock
+
+-- An unsynchronized writer at 1 leaves *both* the lock at 0
+-- and the reader at 2 stale. The free bit by itself gives no
+-- currency. No ownership split is asserted after the write.
+example (D : Finset ℕ) :
+    let g := cellRegistry (0 : ℕ) 3
+    ∃ w : RA.WStore ℕ (Val ℕ), ∀ v, v = Val.num 7 ∨ v = Val.num 9 →
+      ∃ B z, Disjoint B D ∧ (lockMachine g.locks).Exits
+        (reservedBlock g 2 [()] [()] (headRead 3)) (w, Free.some {()}) B v z := by
+  let h := Heap.single (3 : ℕ) (.num 7)
+  let f : RA.WStore ℕ (Val ℕ) := ⟨initial {0} Heap.empty, initial_wf _ _⟩
+  let w : RA.WStore ℕ (Val ℕ) := ⟨initial ({1, 2} ∪ {0}) (h.union Heap.empty), initial_wf _ _⟩
+  have hj : Join (SeparationComparison.History.initial 1 2 3 7) f w :=
+    initial_join {1, 2} {0} h Heap.empty (by simp [h, Heap.single, Heap.set, Heap.empty])
+  have key : f.val.val 0 = some (.view RA.View.zero) := by simp [f, initial]
+  obtain ⟨s, _, choices⟩ := stale_lock (by decide) (by decide) (by decide) 7 9 hj key rfl D
+  refine ⟨s, fun v hv => ?_⟩
+  obtain ⟨B, z, hd, ex⟩ := choices v hv
+  exact ⟨B, _, hd, ex⟩
 ```
