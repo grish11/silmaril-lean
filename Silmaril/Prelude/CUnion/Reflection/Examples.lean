@@ -97,6 +97,31 @@ example : PointerFree EmptyArms := inferInstance
 example : PointerMeta.Full EmptyArms CScalar := inferInstance
 example : (layoutOf EmptyArms).toPair = (0, 1) := by decide +kernel
 
+section
+
+local instance : CLayout.HasType Unit := ⟨.record .struct false 0 Fin.elim0⟩
+
+@[c_union tagged UInt8 [0,1]]
+private inductive Choice where
+  | absent
+  | present (item : Unit)
+
+example : ((shapeOf Choice).fields (0 : Fin 2)).count = 0 := rfl
+example : ((shapeOf Choice).fields (1 : Fin 2)).count = 1 := rfl
+example : Choice.reflectedArms.put 0 () ≠ Choice.reflectedArms.put 1 () := by
+  intro h
+  cases h
+example : PointerFree Choice := inferInstance
+example : PointerMeta.Full Choice CScalar := inferInstance
+example : True := by
+  let _ : HasPointerInfo UInt8 := ⟨.unknown⟩
+  have : pointerInfo Choice = .unknown := rfl
+  fail_if_success have : PointerFree Choice := inferInstance
+  fail_if_success have : PointerMeta.Full Choice CScalar := inferInstance
+  trivial
+
+end
+
 structure Callback where
   symbol : String
 
