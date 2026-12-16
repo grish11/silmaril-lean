@@ -26,7 +26,8 @@ private theorem simulate (b : K.Hom (I.ctx [state]) (I.ty reply))
   apply ConcreteCategory.hom_ext
   rintro ⟨d, n⟩
   simp only [advance, Interp.interpP, Interp.var_z]
-  change Sum.inr (α := PUnit.{u+1}) (I.interpP (numeral (n.down + 1)) d) = Sum.inr (I.pop Op.next (I.interpP (numeral n.down) d))
+  change Sum.inr (α := PUnit.{u+1}) (I.interpP (numeral (n.down + 1)) d) =
+    Sum.inr (I.pop Op.next (I.interpP (numeral n.down) d))
   rw [numeral, Interp.interpP]
   rfl
 

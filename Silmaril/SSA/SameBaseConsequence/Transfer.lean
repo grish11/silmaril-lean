@@ -9,9 +9,20 @@ public section
 
 namespace Silmaril.SSA.SameBaseConsequence.Orbit
 
-open _root_.SSA Silmaril.SSA.CalculusInstitution Freyd.KleisliImage
+open CategoryTheory _root_.SSA Silmaril.SSA.CalculusInstitution Freyd.KleisliImage
 
 universe u z
+
+/-- A split signature extension can always carry the categorical
+countermodel. The sentences in the target have the indicated link. -/
+theorem map_separation {S : Sig} (f : signature ⟶ S) (r : S ⟶ signature) (h : f ≫ r = 𝟙 _) :
+    (((Freyd.iter .imp).monadicIsos (Type u)).room S).Entails
+        (Sentence.map f '' premises) (conclusion.map f) ∧
+      ¬ (((Freyd.iter.{u,u,u+1} .imp).categoricalIsos (Type u)).room S).Entails
+        (Sentence.map f '' premises) (conclusion.map f) :=
+  ⟨(((Freyd.iter .imp).monadicIsos (Type u)).entails_iff f r h _ _).mp monadic_entails,
+    fun e => categorical_not_entails
+      ((((Freyd.iter .imp).categoricalIsos (Type u)).entails_iff f r h _ _).mpr e)⟩
 
 /-- An equation translation preserving and reflecting satisfaction on
 each model gives the same separation. The categorical countermodel
