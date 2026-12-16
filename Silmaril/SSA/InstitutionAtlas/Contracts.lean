@@ -1,14 +1,16 @@
 module
 
 public import Silmaril.SSA.IndexedKrishnaswami.Program
+public import Silmaril.SSA.IndexedConcurrent.Institution
 public import Silmaril.SSA.SeparationInstitution.ReleaseAcquire.Languages
 
 /-!
-# From a lexical safety contract to execution of indexed flat SSA
+# Release/acquire execution of indexed graphs and concurrent labels
 
 A flat program in Neel Krishnaswami's standard signature carries its
 own dominance derivation. Use exactly that derivation to state the
 contract on a tree, then keep the expanded graph as the program name.
+For concurrent labels the contract can name the indexed syntax directly.
 -/
 
 public section
@@ -43,5 +45,15 @@ theorem run_graph
     Compiled (fun t => ((g.der.reg t).tr.emb (Std.thr A)).den γ) m (supp γ)
       g.expand.prog (entry (P.sat γ)) (Machine.plus (postD L γ (Obs.obs ⊤ ∅))) :=
   ordinary g.der g.expand.prog ((graph_iff_tree g m L P).mpr h) γ hd
+
+/-- A concurrent label takes one more input than a graph. Reserve the
+names in that argument too. The contract names the raw indexed term. -/
+theorem run_label {l k : Std.sig.LTy} (t : Indexed.CControl d (Std.thr A) Γ l (.lab k))
+    (out : LTyR (Std.thr A).parts Γ l) (arg : LTyR (Std.thr A).parts Γ k)
+    (h : Indexed.CJudgment.Label (.safety m) out t arg)
+    (γ : (Std.model A).env Γ) (x : (Std.model A).lab k) (hd : m = .tot → Discharged out γ) :
+    Compiled (fun u : Indexed.CControl d (Std.thr A) Γ l (.lab k) => u.den γ x)
+      m (supp γ ∪ supp x) t (entry (arg.at γ x)) (Machine.plus (postD out γ (Obs.obs ⊤ ∅))) :=
+  (compiled_iff _ _).mpr (label ((Indexed.Contracts.contract_pull ..).mp h) γ x hd)
 
 end Silmaril.SSA.InstitutionAtlas.Contracts

@@ -105,6 +105,47 @@ derivation system. The state bit is a cancellative group resource.
 The proof uses that any owned bit can be framed to either physical
 bit. See the [checked examples](ActiveLoop/Checks.lean).
 
+## All partial interpretations with trivial assertions
+
+In this reading of C3 the two programs must be safe unconditionally
+even if *every* unit action faults. This case admits an exact
+reduction, for arbitrary signatures, nested fixes and record labels.
+Import [Partial.Thms](Partial/Thms.lean) and open
+`Silmaril.SSA.AssertionFlowcharts.Partial`.
+
+* `faulting I` keeps all values, tests, states and scheduler choices
+  of `I`. Only the scheduler's instruction kind keeps its steps.
+  Its two distinct responses rule out a unit result.
+  `tree_eq` proves that changing these steps leaves the denotation
+  of real syntax unchanged, even through fixes. `forced` uses
+  framed safety to exclude every action node on admitted inputs.
+* `valid_iff` characterizes universal validity with unrestricted
+  assertions. At **every** interpretation and input the two trees
+  are identical, and either return silently or equal bottom.
+  This uses the obligation to prove safety on both sides of
+  `EqReg`. Simply comparing outcomes could identify two faults.
+* [`cut`](Partial/Defs.lean) replaces each action and its
+  continuation by a silent back edge. `cut_pure` proves syntactic
+  absence of actions. `cut_eq` proves equality of trees on silent
+  inputs. `cut_control` derives this rewrite by the C3 rules in
+  **any** model for a semantically typed region silent on its
+  precondition. It works for arbitrary instruction arities.
+* `C3At_iff_pure` and `C3_iff_pure` reduce the completeness
+  question with all partial interpretations and trivial assertions
+  to the same question for syntactically pure regions. The choice
+  of effect algebra is arbitrary. This is an equivalence of
+  completeness questions. The pure problem for general nested
+  control remains distinct from the single-transition theorem below.
+
+The [proof of the rewrite](../../Proofs/SSA/AssertionFlowcharts/Partial/Cut.lean)
+uses the weakest precondition for silent execution with the specified
+exit contract. At a fix, one unfolding gives both the invariant of
+the back edge and the contract of the continuation. At an action
+the input assertion is inconsistent. The proof uses `botEq` there
+and congruence at the enclosing terms. No discard or instruction
+equations are needed. The [examples](Partial/Checks.lean) include a
+dead changing loop and exclude erasure of a reachable one.
+
 ## Completeness for pure transitions
 
 [PureLoop.run](PureLoop/Defs.lean) takes an initial argument of type
@@ -213,7 +254,7 @@ diverging or state-changing regions.
 lake build --wfail +Silmaril.SSA.AssertionFlowcharts.Checks
 ```
 
-[Examples](Checks.lean) import all three developments and their proofs.
+[Examples](Checks.lean) import the developments and their proofs.
 Open `Silmaril.SSA.AssertionFlowcharts`. The port keeps the original
 `SSA` namespace. In the pinned source the relevant files are
 `lean/SSA/Lab/Syntax.lean`, `lean/SSA/Tree/Dagger.lean`,

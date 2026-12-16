@@ -67,9 +67,8 @@ S12 (`notes/concurrent/theorems.md`) on the pinned `SSA.St` and
   `lean/SSA/Thread/PoolClosed2.lean`.
 
 There is no fairness assumption or equality of schedule lengths. The
-local prefix bound can change after each visible step. Unbounded silent
-recursion needs separate treatment. An infinite sequence of observations
-cannot simply be replaced by a return. The result compares may-observations
+local prefix bound can change after each visible step. The more general
+projection below treats unbounded silent recursion. The result compares may-observations
 of closed pools, without external environment moves or timing observations.
 
 Build with `lake build --wfail +Silmaril.SSA.ExecGhost.Runs.Thms`.
@@ -170,6 +169,35 @@ including the two excluded effect-equality rules. Supply a state satisfying
 the precondition and a structural erasure of that region's denotation.
 The older syntax can read an observed value in a computation. Consequently
 the old judgement alone does not establish the new separation discipline.
+
+## Unguarded iteration and silent divergence
+
+[Iteration](../../Silmaril/SSA/ExecGhost/Iteration/Thms.lean) allows
+an observing thread to loop forever. `Projects` extends `Erases`.
+A productive target head still requires a bounded prefix leading to
+that head for **every** observation result. When the target is bottom,
+`Stage.spin` also permits another observation with all continuations
+projecting to bottom. In particular a silent loop cannot justify an
+arbitrary result on an inhabited sort.
+
+* `projects_bind` and `projects_dagger` are compositional, including
+  for Krishnaswami's least fixed point in `lean/SSA/Tree/Dagger.lean`.
+  In the productive case use the finite sequence of immediate redirects
+  on the erased side. For bottom use the source sequence instead, up
+  to its first actual observation, or match bottom directly.
+  `projects_unique` and `projects_supports` need inhabited observation
+  sorts. The compositionality and run theorems do not.
+* `catch_up` runs the observations of threads with productive targets.
+  It leaves a possible spin alone so that a different thread can still
+  act. `project_silent` decreases the sum of delays or witnesses an
+  erased thread at bottom. `lift_bottom` either finds source bottom or
+  supplies another actual step. Thus the divergence proof works in
+  both directions, even in the presence of competing threads.
+* `project_runs`, `projected_runnable`, `closed_projection`,
+  `project_token_path` and `recover_token_path` have the same machine,
+  observation and ownership premises as their finite-prefix versions.
+  Their structural premise is `Projects`. This result introduces no
+  fairness condition and does not equate the lengths of executions.
 
 ## Checking the whole extension
 

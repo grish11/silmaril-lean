@@ -64,6 +64,58 @@ equations of continuations because every flat environment is covered.
 `eval_letPar_reduct` and `eval_letPar_hom` give the signature and strict
 model morphism laws.
 
+## Moving branches and continuations
+
+A change of order must move the results and update every reference
+to them. The [scope operations](../../../Silmaril/SSA/IndexedParallel/Renaming.lean)
+provide `field β X i` for referring to field `i` and `outer β X` for
+referring to ambient slots. `eval_field` and `pull_outer` check these
+operations on extended environments, including when types repeat.
+
+| Change | Packed result | Body in the original flat scope | Evaluation theorem |
+| --- | --- | --- | --- |
+| Supply a packed continuation `b` | Rebuild with pure slot reads | `pack β X b` | `eval_letPar_pack` |
+| Move the field at `p i` to position `i` | `permute X p` | `rename (align β X p) b` | `eval_letPar_reindex` |
+| Form blocks with field `p ⟨i, j⟩` at position `j` in block `i` | `regroup X p` | `groupBody β X p b` | `eval_letPar_group` |
+
+For permutation, use `p : Fin l ≃ Fin k`. For two enumerations
+`e : Fin k ≃ I` and `f : Fin l ≃ I`, take `p := f.trans e.symm`.
+For grouping, use block sizes `d : Fin l → Nat` and
+`p : (Σ i, Fin (d i)) ≃ Fin k`. The bijection accounts for each
+branch exactly once. `finSigmaFinEquiv` gives row-major order when
+`k` is the sum of the sizes. Blocks may be empty. The grouped program
+runs forks inside a fork. There is no intervening effectful bind.
+
+- [`eval_gather_reindex` and `eval_gather_group`](../../../Silmaril/SSA/IndexedParallel/Group.lean)
+  compare the native computations after applying the indicated value
+  equivalences. `fields_regroup` specifies each nested projection.
+- [`pull_align`, `sat_pack_unpack` and `sat_unpack_pack`](../../../Silmaril/SSA/IndexedParallel/Scope.lean)
+  check the renaming and both continuation round trips.
+  [`sat_groupBody_iff`](../../../Silmaril/SSA/IndexedParallel/Thms.lean)
+  preserves and reflects grouped continuation equations.
+  `map_pack` and `map_groupBody` hold on exact typed syntax.
+  `pack_congr` and `groupBody_congr` preserve native derivational equality.
+- [`fork_natural`, `fork_reindex` and `fork_group`](../../../Silmaril/SSA/IndexedParallel/Coherence.lean)
+  apply to any lawful monad with native symmetric pairing. The
+  [proof](../../../Silmaril/Proofs/SSA/IndexedParallel/Coherence.lean)
+  derives a commutative addition on computations returning multisets
+  from pairing and multiset addition. Tagging each value with its
+  original index embeds a tuple into a multiset. Reindexing and
+  regrouping its finite sum give the two fork laws. An injective map
+  on values stays injective on monadic computations, even when some
+  field type is empty.
+- [`fork_two` and `fork_faithful`](../../../Silmaril/SSA/IndexedParallel/Pairing.lean)
+  recover the binary pairing from the finite operations.
+  `preserves_fork_iff` characterizes preservation of pairing by
+  preservation of finite forks for maps commuting with pure and
+  functor map. `model_map_fork` specializes this to strict model arrows.
+
+The general permutation, grouping and continuation round trips are
+equalities of computations in **every** native model. We do not
+derive new `LetParIter.Equiv` generators from semantic equalities.
+The native derivations for swap, reassociation and units are separate.
+No completeness of that generated relation is assumed.
+
 ## Two ways to present signatures
 
 [`Term`](../../../Silmaril/SSA/IndexedParallel/Syntax.lean) is an
@@ -162,6 +214,9 @@ sentence, `wrong_native` excludes a generated native equation, and
 `translated_wrong_slot` refutes the sentence after tagging primitive
 instructions. `canonical` validates the quoted expansion.
 `blocked` checks that ignoring a result does not skip its effect.
+`reorder_valid` validates the exchange with a corrected slot reference.
+`flatten_valid` checks a nested indexed fork with block sizes 2, 0 and 1
+against the flat program with its transported continuation in every model.
 
 ## Scope
 

@@ -18,6 +18,24 @@ variable {𝔸 W F X : Type} {S : ActSig} [DecidableEq 𝔸] [Infinite 𝔸]
   {Q : Finset 𝔸 → Set (X × Part 𝔸 W F)} {M : Machine 𝔸 S W}
 
 /-- Bidirectional erasure of all four observations of a safe closed
+thread, including silent divergence. No separate safety premise on the erased program. -/
+theorem closed_projection (hE : M.Equivariant) {p : S.Kind → Kind}
+    {t : Tree (thrSigF 𝔸 F S).R X} {u : Thread 𝔸 S X}
+    (hs : M.SafeD sem Q (fun _ => ∅) D t k)
+    (fit : FitsAt sem (Cfg.closed m t k) frame (w, tokens))
+    (known : tokens.2.2.dom ⊆ D) (main : m ∈ D)
+    (hu : HasSupp u) (he : Projects p (Tree.forget t) u)
+    (hv : Valid p M (St.init (Tree.forget t)) w) :
+    Corresponds M sem frame D m (Cfg.closed m t k) u w := by
+  have hr := Pool.Rel.init hs fit known main
+  have h := project_runs hE (link_init ⟨_, Tree.forget_supports hs.supports⟩ hu he) hv
+  have hn : ¬ M.withSched.Faults (run (St.init u)) w :=
+    fun hf => no_scheduler_fault hE hr ((faults_run_iff hE).mp (h.faults.mpr hf))
+  exact ⟨fun o => (h.exits o).symm.trans (exitsTo_closed_iff hE hs fit known main),
+    iff_of_false hn (no_token_fault hr), hn, h.blocked.symm.trans (token_block_iff hE hr),
+    h.diverges.symm.trans (diverges_closed_iff hE hs fit known main)⟩
+
+/-- Bidirectional erasure of all four observations of a safe closed
 thread. No separate safety premise on the erased program. -/
 theorem closed_runs (hE : M.Equivariant) {p : S.Kind → Kind}
     {t : Tree (thrSigF 𝔸 F S).R X} {u : Thread 𝔸 S X}
@@ -27,13 +45,7 @@ theorem closed_runs (hE : M.Equivariant) {p : S.Kind → Kind}
     (hu : HasSupp u) (he : Erases p (Tree.forget t) u)
     (hv : Valid p M (St.init (Tree.forget t)) w) :
     Corresponds M sem frame D m (Cfg.closed m t k) u w := by
-  have hr := Pool.Rel.init hs fit known main
-  have h := same_runs hE (link_init ⟨_, Tree.forget_supports hs.supports⟩ hu he) hv
-  have hn : ¬ M.withSched.Faults (run (St.init u)) w :=
-    fun hf => no_scheduler_fault hE hr ((faults_run_iff hE).mp (h.faults.mpr hf))
-  exact ⟨fun o => (h.exits o).symm.trans (exitsTo_closed_iff hE hs fit known main),
-    iff_of_false hn (no_token_fault hr), hn, h.blocked.symm.trans (token_block_iff hE hr),
-    h.diverges.symm.trans (diverges_closed_iff hE hs fit known main)⟩
+  exact closed_projection hE hs fit known main hu (projects_of_erases he) hv
 
 variable {Sorts C G : Type} {El : Sorts → Type} [∀ s, Nominal 𝔸 (El s)]
   {exec : S.Kind → Prop} {r : Graph 𝔸 S El W F C G X} {c : C} {g : G}
@@ -102,5 +114,24 @@ theorem restore_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ
   obtain ⟨ρ, B, E, y, hr', h'⟩ := restore_path hE h path
   exact ⟨ρ * π, B, E, y, ρ • s, hr', by simpa only [mul_smul] using h',
     by simpa only [mul_smul] using link_smul ρ L'⟩
+
+/-- Finite prefixes project even when the resource pool has not yet
+terminated. Rel and Link preserve the lock table at the endpoint. -/
+theorem project_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ w z)
+    (L : Link (Projects p) σ τ) (hv : Valid p M σ w) (hr : RunG M sem frame D z B E z') :
+    ∃ π : FinPerm 𝔸, ∃ σ' τ' v, Pool.Rel M sem m frame E σ' v z' ∧
+      M.PoolReaches τ w τ' (π • v) ∧ Link (Projects p) (π • σ') τ' := by
+  obtain ⟨s, v, path, h'⟩ := forget_path h hr
+  obtain ⟨π, t, hr', L'⟩ := project_reaches hE L hv path
+  exact ⟨π, s, t, v, h', hr', L'⟩
+
+theorem recover_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ w z)
+    (L : Link (Projects p) σ τ) (hv : Valid p M σ w) (hr : M.PoolReaches τ w τ' w') :
+    ∃ π : FinPerm 𝔸, ∃ B E z' σ', RunG M sem frame D z B E z' ∧
+      Pool.Rel M sem m frame E σ' (π • w') z' ∧ Link (Projects p) σ' (π • τ') := by
+  obtain ⟨π, s, path, L', _⟩ := recover_reaches hE L hv hr
+  obtain ⟨ρ, B, E, y, hr', h'⟩ := restore_path hE h path
+  exact ⟨ρ * π, B, E, y, ρ • s, hr', by simpa only [mul_smul] using h',
+    by simpa only [mul_smul] using projected_link_smul ρ L'⟩
 
 end SSA.ExecGhost.Proofs

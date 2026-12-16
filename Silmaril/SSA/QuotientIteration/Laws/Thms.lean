@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.QuotientIteration.Thms
+import Silmaril.SSA.Krishnaswami.Seg.Dinat.Thms
 import Silmaril.Proofs.SSA.QuotientIteration.Uniform
 
 /-! # Kleisli and iteration equations for safe pool arrows -/
@@ -95,5 +96,14 @@ theorem dagger_pure_left (t : X → Y) (ht : FsFun 𝔸 t) (x : X) :
     (Arrow.dagger H (Arrow.pure (fun z => Sum.inl (t z)) (FsFun.inl.comp ht))).run x =
       toPool M sem (FsTree.ret (t x)) :=
   QuotientIteration.Proofs.dagger_pure_left H t ht x
+
+/-- Alternating two bodies can start on either side. This equation descends
+even though uniformity for arbitrary state maps does not. -/
+theorem dagger_dinat (p : Arrow M sem X (Y ⊕ Z)) (q : Arrow M sem Z (Y ⊕ X)) :
+    dagger H (seq H p (elim (pure Sum.inl FsFun.inl) q)) =
+      seq H p (elim id (dagger H (seq H q (elim (pure Sum.inl FsFun.inl) p)))) :=
+  Lift.eq (Lift.dagger H (Lift.seq H p.rep_spec (Lift.elim (Lift.pure ..) q.rep_spec)))
+    (Lift.seq H p.rep_spec (Lift.elim Lift.id (Lift.dagger H (Lift.seq H q.rep_spec (Lift.elim (Lift.pure ..) p.rep_spec)))))
+    (fun x => (fsTree 𝔸 (thrSigF 𝔸 F S)).dagger_dinat p.rep_spec.1 q.rep_spec.1 x)
 
 end Silmaril.SSA.QuotientIteration.Arrow

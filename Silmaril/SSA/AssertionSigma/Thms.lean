@@ -1,6 +1,7 @@
 module
 
-public import Silmaril.SSA.AssertionSigma.Heap.Thms
+public import Silmaril.SSA.AssertionSigma.EffectiveRepresentation.Thms
+public import Silmaril.SSA.AssertionSigma.EffectiveRuns.Thms
 public import Silmaril.SSA.AssertionSigma.Limits.Thms
 public import Silmaril.SSA.AssertionSigma.Rules.Thms
 public import Silmaril.SSA.AssertionSigma.Elgot.Thms

@@ -23,16 +23,17 @@ local notation "State" => St 𝔸 S X
 variable {R : St 𝔸 S X → St 𝔸 S X → W → Prop} {rank : St 𝔸 S X → St 𝔸 S X → ℕ}
 
 /-- The target can prepare its next visible step before the source chooses
-fresh names. Only unmatched source steps have to decrease the rank. -/
+fresh names. Unmatched steps decrease the rank or witness divergence. -/
 private structure Ready (M : Machine 𝔸 S W) (R : State → State → W → Prop)
     (rank : State → State → ℕ) (σ τ ν : State) (w : W) : Prop where
   finish : ∀ x, σ.Done x → ν.Done x
   fault : M.PoolFault σ w → M.PoolFault ν w
   stuck : M.PoolStuck σ w → M.PoolStuck ν w
-  bot : ∀ i, σ.tree i = some ⊥ → ν.tree i = some ⊥
+  bot : ∀ i, σ.tree i = some ⊥ → ν.tree i = some ⊥ ∨
+    ∃ ν', M.PoolStep ν w ∅ ν' w ∧ R σ ν' w
   step : ∀ {B σ' w'}, M.PoolStep σ w B σ' w' → Disjoint B (supp ν) →
     (∃ τ', M.PoolStep ν w B τ' w' ∧ R σ' τ' w') ∨
-    (B = ∅ ∧ w' = w ∧ R σ' τ w ∧ rank σ' τ < rank σ τ)
+    (B = ∅ ∧ w' = w ∧ R σ' τ w ∧ (rank σ' τ < rank σ τ ∨ ∃ i, τ.tree i = some ⊥))
 
 private def Sim (p : S.Kind → Kind) (M : Machine 𝔸 S W) (R : State → State → W → Prop)
     (rank : State → State → ℕ) : Prop :=
@@ -44,21 +45,46 @@ private def Paired (p : S.Kind → Kind) (M : Machine 𝔸 S W) (σ τ : State) 
 private theorem eraseSim : Sim p M (Paired (X := X) p M) (weight p) := by
   rintro σ τ w ⟨L, hv⟩
   refine ⟨τ, .refl, done_of_erases L, erase_fault L hv, erase_stuck L hv,
-    fun _ => bottom_of_erases L, ?_⟩
+    fun _ h => .inl (bottom_of_erases L h), ?_⟩
   intro B σ' w' hs hd
   rcases erase_step L hv hs hd with ⟨τ', hs', L'⟩ | ⟨rfl, rfl, he⟩
   · exact .inl ⟨τ', hs', L', valid_step hv hs⟩
   · obtain ⟨L', hr⟩ := erase_silent L he
-    exact .inr ⟨rfl, rfl, ⟨L', valid_step hv hs⟩, hr⟩
+    exact .inr ⟨rfl, rfl, ⟨L', valid_step hv hs⟩, .inl hr⟩
 
 private theorem liftSim : Sim p M (fun τ σ w => Paired (X := X) p M σ τ w) (fun _ _ => 0) := by
   rintro τ σ w ⟨L, hv⟩
   obtain ⟨ν, hp, hv', L', F⟩ := normalize L hv
   refine ⟨ν, hp, done_of_aligned F, lift_fault F, lift_stuck F,
-    fun _ => bottom_of_aligned F, ?_⟩
+    fun _ h => .inl (bottom_of_aligned F h), ?_⟩
   intro B τ' w' hs hd
   obtain ⟨σ', hs', L''⟩ := lift_aligned L' F hs hd
   exact .inl ⟨σ', hs', L'', valid_step hv' hs'⟩
+
+private def Projected (p : S.Kind → Kind) (M : Machine 𝔸 S W) (σ τ : State) (w : W) : Prop :=
+  Link (Projects p) σ τ ∧ Valid p M σ w
+
+private theorem projectSim : Sim p M (Projected (X := X) p M) (delays p) := by
+  rintro σ τ w ⟨L, hv⟩
+  refine ⟨τ, .refl, done_of_projects L, project_fault L hv, project_stuck L hv,
+    fun _ h => .inl (bottom_of_projects L h), ?_⟩
+  intro B σ' w' hs hd
+  rcases project_step L hv hs hd with ⟨τ', hs', L'⟩ | ⟨rfl, rfl, he⟩
+  · exact .inl ⟨τ', hs', L', valid_step hv hs⟩
+  · obtain ⟨L', hr⟩ := project_silent L he
+    exact .inr ⟨rfl, rfl, ⟨L', valid_step hv hs⟩, hr⟩
+
+private theorem recoverSim : Sim p M (fun τ σ w => Projected (X := X) p M σ τ w) (fun _ _ => 0) := by
+  rintro τ σ w ⟨L, hv⟩
+  obtain ⟨ν, hp, hv', L', F⟩ := catch_up L hv
+  refine ⟨ν, hp, done_of_caught_up F, lift_caught_fault F, lift_caught_stuck F, ?_, ?_⟩
+  · intro i hb
+    rcases lift_bottom L' hv' hb with hb | ⟨s, e, L''⟩
+    · exact .inl hb
+    · exact .inr ⟨s, silent_step e, L'', valid_step hv' (silent_step e)⟩
+  · intro B τ' w' hs hd
+    obtain ⟨σ', hs', L''⟩ := lift_caught_step L' F hs hd
+    exact .inl ⟨σ', hs', L'', valid_step hv' hs'⟩
 
 private theorem prefixExits {B : Finset 𝔸} {x : X} (h : ReflTransGen (Silent p M w) σ τ)
     (hx : M.PoolExits τ w B x w') : M.PoolExits σ w B x w' := by
@@ -171,11 +197,15 @@ private theorem simDiverges (hE : M.Equivariant) (sim : Sim p M R rank) (h : R �
     | ind n ih =>
       obtain ⟨ν, hp, hv⟩ := sim _ _ _ hst
       rcases diverges_run_step hE hs (supp ν) with ⟨i, hb⟩ | ⟨B, s', v', e, fresh, hs'⟩
-      · exact ⟨ν, v, prefixReaches hp (.refl _ _), .inl ⟨i, hv.bot i hb⟩⟩
+      · rcases hv.bot i hb with hb' | ⟨u, e, h'⟩
+        · exact ⟨ν, v, prefixReaches hp (.refl _ _), .inl ⟨i, hb'⟩⟩
+        · exact ⟨ν, v, prefixReaches hp (.refl _ _), .inr ⟨∅, u, v, e, s, h', hs⟩⟩
       · rcases hv.step e fresh with ⟨t', e', h'⟩ | ⟨_, eq, h', dec⟩
         · exact ⟨ν, v, prefixReaches hp (.refl _ _), .inr ⟨B, t', v', e', s', h', hs'⟩⟩
         · subst v'
-          exact ih _ (he ▸ dec) s' h' hs' rfl
+          rcases dec with hr | hb
+          · exact ih _ (he ▸ hr) s' h' hs' rfl
+          · exact ⟨t, v, .refl _ _, .inl hb⟩
   apply diverges_of_poolDiverges hE
   refine ⟨pending, progress τ w ⟨σ, h, hd⟩, ?_⟩
   rintro t v ⟨u, v', hr, hn⟩
@@ -212,16 +242,50 @@ theorem erased_runnable (hE : M.Equivariant) (L : Link (Erases p) σ τ) (hv : V
   have out := erased_kind L' hv' hu
   exact out
 
+/-- Every reachable source state projects, up to fresh names, to a
+reachable state with the same physical state and lock table. -/
+theorem project_reaches (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w)
+    (hr : M.PoolReaches σ w σ' w') :
+    ∃ (π : FinPerm 𝔸) (τ' : St 𝔸 S X), M.PoolReaches τ w τ' (π • w') ∧
+      Link (Projects p) (π • σ') τ' := by
+  obtain ⟨π, t, ht, h, _⟩ := simReach hE projectSim hr ⟨L, hv⟩
+  exact ⟨π, t, ht, h⟩
+
+theorem recover_reaches (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w)
+    (hr : M.PoolReaches τ w τ' w') :
+    ∃ (π : FinPerm 𝔸) (σ' : St 𝔸 S X), M.PoolReaches σ w σ' (π • w') ∧
+      Link (Projects p) σ' (π • τ') ∧ Valid p M σ' (π • w') := by
+  exact simReach hE recoverSim hr ⟨L, hv⟩
+
+/-- No specification or ghost node is ever executed on the erased side. -/
+theorem projected_runnable (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w)
+    (hr : M.PoolReaches τ w τ' w') {i : Thr 𝔸} {a : (thrSig 𝔸 S).Act}
+    {f : (thrSig 𝔸 S).R a → Thread 𝔸 S X} (ht : τ'.tree i = some (Tree.node a f)) :
+    classify p a.kind = .run := by
+  obtain ⟨π, _, _, L', hv'⟩ := recover_reaches hE L hv hr
+  have hu := St.smul_tree π τ' i
+  rw [ht, Option.map_some, Tree.smul_node] at hu
+  obtain ⟨_, _, _, _, F⟩ := catch_up L' hv'
+  have out := caught_kind F hu
+  exact out
+
+/-- S12 including an infinite spin of valid observations. No fairness
+is required, even if other threads have enabled visible actions. -/
+theorem project_runs (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w) :
+    SameRuns M σ τ w := by
+  have h : Projected p M σ τ w := ⟨L, hv⟩
+  refine ⟨fun _ => ⟨simExits hE projectSim h, simExits hE recoverSim h⟩, ?_, ?_,
+    ⟨simDiverges hE projectSim h, simDiverges hE recoverSim h⟩⟩
+  · rw [faults_run_iff hE, faults_run_iff hE]
+    exact ⟨simFaults hE projectSim h, simFaults hE recoverSim h⟩
+  · rw [blocked_run_iff hE, blocked_run_iff hE]
+    exact ⟨simDeadlocks hE projectSim h, simDeadlocks hE recoverSim h⟩
+
 /-- S12 for arbitrary finite scheduler pools. No safety or termination
 premise is imposed on visible actions or on the lock protocol. -/
 theorem same_runs (hE : M.Equivariant) (L : Link (Erases p) σ τ) (hv : Valid p M σ w) :
     SameRuns M σ τ w := by
-  have h : Paired p M σ τ w := ⟨L, hv⟩
-  refine ⟨fun _ => ⟨simExits hE eraseSim h, simExits hE liftSim h⟩, ?_, ?_,
-    ⟨simDiverges hE eraseSim h, simDiverges hE liftSim h⟩⟩
-  · rw [faults_run_iff hE, faults_run_iff hE]
-    exact ⟨simFaults hE eraseSim h, simFaults hE liftSim h⟩
-  · rw [blocked_run_iff hE, blocked_run_iff hE]
-    exact ⟨simDeadlocks hE eraseSim h, simDeadlocks hE liftSim h⟩
+  exact project_runs hE
+    ⟨L.locks, L.modes, L.ids, fun ht hu => projects_of_erases (L.atId ht hu)⟩ hv
 
 end SSA.ExecGhost.Proofs

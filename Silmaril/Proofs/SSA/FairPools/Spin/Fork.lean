@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.FairPools.Spin.Defs
+public import Silmaril.Proofs.SSA.FairPools.Spin.Cycle
 import Silmaril.Proofs.SSA.FairPools.Spin.Contention
 
 /-! Reach the competing threads from an empty pool by allocation, CAS and fork. -/
@@ -12,11 +13,11 @@ open Nom RAModelBridge RAModelBridge.Spin
 noncomputable section
 variable {A : Type} [DecidableEq A] [Infinite A]
 
-private abbrev Act (A : Type) [DecidableEq A] [Infinite A] := (thrSig A (RAModelBridge.Sig A)).Act
-private abbrev forkA : Act A := ⟨.inr .fork, PUnit.unit⟩
-private abbrev splitAt (ℓ : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
+abbrev Act (A : Type) [DecidableEq A] [Infinite A] := (thrSig A (RAModelBridge.Sig A)).Act
+abbrev forkA : Act A := ⟨.inr .fork, PUnit.unit⟩
+abbrev splitAt (ℓ : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
   Tree.node forkA (Sum.elim (fun _ => contender ℓ) (fun _ => Tree.op (acq ℓ)))
-private abbrev beginAt (ℓ : A) := Tree.node (acq ℓ) fun _ => splitAt ℓ
+abbrev beginAt (ℓ : A) := Tree.node (acq ℓ) fun _ => splitAt ℓ
 
 private theorem contender_perm (π : FinPerm A) (ℓ : A) : π • contender ℓ = contender (π • ℓ) := by
   unfold contender
@@ -39,7 +40,7 @@ private theorem begin_perm (π : FinPerm A) (ℓ : A) : π • beginAt ℓ = beg
   simp only [Tree.smul_node, split_perm]
   rfl
 
-private theorem closed : HasSupp (race (A := A)) := by
+theorem closed : HasSupp (race (A := A)) := by
   refine ⟨∅, fun π _ => ?_⟩
   unfold race
   erw [Tree.smul_node]
@@ -49,11 +50,11 @@ private theorem closed : HasSupp (race (A := A)) := by
   change π • beginAt (π⁻¹ • (ℓ : A)) = beginAt ℓ
   rw [begin_perm, smul_inv_smul]
 
-private theorem support_begin (ℓ : A) : HasSupp (beginAt ℓ) := by
+theorem support_begin (ℓ : A) : HasSupp (beginAt ℓ) := by
   refine ⟨supp ℓ,fun π hπ => ?_⟩
   rw [begin_perm,supp_supports ℓ π hπ]
 
-private theorem support_split (ℓ : A) : HasSupp (splitAt ℓ) := by
+theorem support_split (ℓ : A) : HasSupp (splitAt ℓ) := by
   refine ⟨supp ℓ,fun π hπ => ?_⟩
   rw [split_perm,supp_supports ℓ π hπ]
 

@@ -249,3 +249,72 @@ time zero. A real allocation by the writer then forces the other
 thread's first read of the fresh key to advance its view at the old
 key. The invariant and standalone elimination both fail. This
 qualifies the outline in §9.5(e) without changing the pinned machine.
+
+## Changing histories inside general moving-frame loops (§9.5d–g)
+
+`FrameReplay` records the four observations of `AlongReplay` at one
+starting configuration. `NamedReplay F s` quantifies over environments
+whose frames satisfy F, at each fitting initial state. As in
+Krishnaswami’s `RefNom`, the environment is named and its initial
+state is supported by the bound. The bound contains s and the part’s
+support. Here **both sets of private names match exactly** at exits.
+The final clock can depend on the run and must be visible in every
+state of that environment.
+
+* `frame_tracks` replays a safe tree from a related part.
+  `frame_trans` composes the embeddings. `named_refl` and
+  `named_trans` give a preorder. `named_of_along`, `named_read`
+  and `named_overwrites` supply concrete comparisons.
+* `named_bind` sequences two changes. It requires a supported, safe
+  implementation prefix and a supported specification continuation.
+  The continuation comparison and its specification's safety are
+  tested on the ordinary exits of the implementation prefix.
+* `named_dagger` allows any supported bodies. Both must be safe
+  on each **implementation** invariant state. The implementation
+  must restore the invariant on every ordinary back edge.
+  After matching a round at the same part, the proof replays its
+  specification from the possibly different part reached in the
+  preceding round. The name bound grows by the names made by
+  either participant. The proof uses Krishnaswami’s `Par.AlongIter`
+  decomposition. It includes silent rounds, divergence within a
+  round, infinitely many back edges, and infinitely many marked
+  environment moves. For the last case an environment flag records
+  whether a round contained a marked move.
+* `named_overwrite_rounds` replaces the semantic comparison premise
+  by equality or the concrete `Overwrites` rule. The location and
+  writer can vary across rounds. At each changed round the writer
+  is current and all permitted frames satisfy `SeesOld` there.
+  Arbitrary common code may follow the changed writes within each
+  round. `readback_spin` discharges the safety and invariant obligations
+  for loops with a real read after each retained write. Both loops
+  have infinite executions. All frames fitting the initial part
+  are admitted.
+
+The general rule uses a named environment to decompose a loop into
+rounds without capturing a private name. It does not assert loop
+monotonicity of unrestricted `RefAlong`. The guarded rule
+`overwrite_loop_along` above needs no such assumption.
+
+## From moving frames to triples and two-thread pools
+
+`named_fixed` freezes any permitted frame and yields `LogRefAt true`
+on the **joined** store. It requires a safe, finitely supported
+implementation. `named_triple` and `named_total` use only the empty
+frame, which F must admit. They give triples with postcondition
+`upLogs true Q` over all compatible frames.
+
+`logRefAt_inter` and `logRefAt_pool` work in either log order, given
+refinement of the first thread on the initial whole store. Both
+versions of that thread are safe on one part, and the other thread
+is safe on a separate part. The common bound supports the trees
+and contains the names of the whole store. The proofs use
+Krishnaswami’s `Sched.out_inter_seq_left` and his equivalence between
+interleaving trees and two-thread pools. They preserve both return
+values in the nominal outcome, compare the final logs and preserve
+may-divergence. The pool result has no fault-top alternative.
+
+`named_pool` supplies the initial comparison by freezing the partner’s
+part. Only the initial partner must satisfy F. Locality and absence
+of blocking allow the optimized thread to run first in the sequential
+image. This result does not match the partner’s schedule or permit
+both threads to own the same history.

@@ -27,7 +27,7 @@ theorem sameCell {w : Store A V} {a : Cell A V} (key : w.val x = some a) :
   · subst y; rw [Store.put_val_self, key]
   · exact Store.put_val_ne _ _ eq
 
-private theorem readInv (st : (raW A V).Step (ignoreRead τ x c) h B d k) :
+theorem readInv (st : (raW A V).Step (ignoreRead τ x c) h B d k) :
     B = ∅ ∧ d = c ∧ ∃ U H t v M, h.val.val τ = some (.view U) ∧ h.val.val x = some (.hist H) ∧
       U.ts x ≤ t ∧ H.msg t = some (v, M) ∧ k.val = h.val.put τ (some (.view (U ⊔ M))) := by
   obtain ⟨O, z, s, m, sub, _, _, eq⟩ := (Step.of_sub st).node_inv
@@ -79,7 +79,7 @@ private theorem quietFrame (q : QuietRead h.val τ x) (j : Join h k l) : QuietRe
   obtain ⟨U, H, t, v, M, a, b, rest⟩ := q
   exact ⟨U, H, t, v, M, Store.join_val j a, Store.join_val j b, rest⟩
 
-private theorem quietStep (q : QuietRead h.val τ x) (hc : Tree.FinSupp A c) :
+theorem quietStep (q : QuietRead h.val τ x) (hc : Tree.FinSupp A c) :
     (raW A V).Step (ignoreRead τ x c) h ∅ c h := by
   obtain ⟨U, H, t, v, M, a, b, le, m, dom⟩ := q
   have ne : τ ≠ x := by rintro rfl; rw [a] at b; cases b
@@ -151,5 +151,20 @@ theorem eliminate_read_iff (key : h.val.val τ = some (.view U)) (hist : h.val.v
     exact (le_max_right _ _).trans cmp
   · intro q
     exact refAt_log false (eliminate_read q (Tree.finSupp_ret ()) h rfl _ _ (join_emp h))
+
+/-- Elimination preserves concrete private names, so it can be used in
+the same rounds as overwrite elimination. -/
+theorem named_read {s : Finset A} {F : WStore A V → Prop}
+    (quiet : QuietRead h.val τ x) (hc : Tree.FinSupp A c) :
+    NamedReplay F s c (ignoreRead τ x c) h := by
+  intro E _ _ D q _ _ _ _ fit
+  have r := eliminate_read_along quiet hc
+  refine ⟨?_, fun f => r.covers E D q fit _ f, fun f => r.divAt E D q fit _ f, r.infs E D q fit⟩
+  intro B N z l q' ex
+  obtain ⟨w, j⟩ := fit
+  refine ⟨_, l, ?_, tracks_refl (fun _ => False) l.val,
+    fun _ => ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ => id⟩⟩
+  have step := quietStep (quietFrame quiet j) hc
+  simpa using AExits.step j step j (Finset.disjoint_empty_left D) (by simpa using ex)
 
 end Silmaril.Proofs.SSA.RAMovingFrame
