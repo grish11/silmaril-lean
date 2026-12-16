@@ -9,8 +9,8 @@ open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
   let root := `Silmaril.Formats.Compression.Zlib.Native
-  let mut count := 0
-  let mut observed := #[]
+  let mut count : Nat := 0
+  let mut observed : Array Name := #[]
   for (name, _) in env.constants do
     let some i := env.getModuleIdxFor? name | continue
     unless root.isPrefixOf env.header.moduleNames[i.toNat]! do continue

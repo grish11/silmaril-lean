@@ -1,8 +1,6 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Thms
-public import Silmaril.Prelude.PointerMeta.Pointer
-public import Silmaril.Prelude.PointerMeta.Storage
 import Silmaril.Prelude.ByteStruct.Derive
 
 @[expose] public section

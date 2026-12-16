@@ -36,6 +36,8 @@ structure ct_data where
   fc : CtFreqCode
   dl : CtDadLen
 
+instance : HasPointerInfo ct_data := ⟨PointerMeta.stored ct_data⟩
+
 abbrev ct_data_s := ct_data
 
 @[c_struct]

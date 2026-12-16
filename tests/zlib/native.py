@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -86,7 +87,7 @@ def alternate_profiles(index, root, lean):
         types = {d.spelling: d.type for d in unit.cursor.get_children() if d.kind == C.TYPEDEF_DECL}
         c = ['#include "zlib.h"']
         for name in ["z_stream", "gz_header"]:
-            t = types[name]
+            t = types[name].get_canonical()
             size, align = t.get_size(), t.get_align()
             c.append(f'_Static_assert(sizeof({name}) == {size} && _Alignof({name}) == {align}, "{abi}");')
             layout = f"({name}.layout ScalarABI.Target.{abi})"
@@ -125,12 +126,19 @@ def check(version, root):
             size, align = t.get_size(), t.get_align()
             require(f"sizeof({ctype}) == {size} && _Alignof({ctype}) == {align}")
             lean.append(f"#guard (layoutOf {name}).toPair == ({size}, {align})")
-            lean.append(f"#guard pointerInfo {name} == .{pointer(t)}")
+            lean.append(f"example : pointerInfo {name} = .{pointer(t)} := by decide +kernel")
+            if t.get_canonical().kind == K.POINTER:
+                lean.append(f"example : PointerDefault {name} := inferInstance")
+
+        def reflected(name):
+            lean.append(f"example : CReflect.CTypeLike {name} ScalarABI.CScalar := inferInstance")
+            lean.append(f"example : CReflect.CTypeLikeIn ScalarABI.Target.x86_64SysV "
+                        f"{name} ScalarABI.CScalar := inferInstance")
 
         def aggregate(ctype, name, t, union=False):
             counts["union" if union else "struct"] += 1
             geometry(ctype, name, t)
-            lean.append(f"example : CReflect.CTypeLike {name} ScalarABI.CScalar := inferInstance")
+            reflected(name)
             rows, names, infos = [], [], []
             for i, f in enumerate(t.get_fields()):
                 counts["member"] += 1
@@ -163,11 +171,11 @@ def check(version, root):
             lean.append(f"#guard (let s := {slots}; List.ofFn fun i => s.name (s.fromFin i)) "
                         f"== {json.dumps(names)}")
             if not union:
-                fields = f"(PointerMeta.fields {name} ((CReflect.shapeOf {name}).variants.fromFin 0))"
+                fields = f"(PointerMeta.fields {name} (0 : Fin 1))"
                 for group in ["direct", "indirect", "either", "unknown"]:
                     indices = [i for i, info in enumerate(infos)
                                if info == group or (group == "either" and info != "free")]
-                    lean.append(f"#guard {fields}.{group}.map Fin.val == {indices}")
+                    lean.append(f"example : {fields}.{group}.map Fin.val = {indices} := by decide +kernel")
 
         for decl in unit.cursor.get_children():
             if decl.kind not in (C.STRUCT_DECL, C.UNION_DECL, C.ENUM_DECL, C.TYPEDEF_DECL):
@@ -189,7 +197,7 @@ def check(version, root):
             elif decl.kind == C.ENUM_DECL:
                 counts["enum"] += 1
                 geometry(name, name, t)
-                lean.append(f"example : CReflect.CTypeLike {name} ScalarABI.CScalar := inferInstance")
+                reflected(name)
                 require(f"__builtin_types_compatible_p({name}, unsigned int)")
                 values = list(decl.get_children())
                 lean.append(f"#guard CEnum.Ordinal.count {name} == {len(values)}")
@@ -234,12 +242,14 @@ def check(version, root):
 
 
 if __name__ == "__main__":
-    archive = Path(sys.argv[1])
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python3 tests/zlib/native.py path/to/zlib-VERSION.tar.gz")
+    archive = Path(sys.argv[1]).read_bytes()
+    digest = hashlib.sha256(archive).hexdigest()
     if digest not in PINS.values():
         raise SystemExit("Unrecognized zlib archive digest")
     version = next(v for v in PINS if PINS[v] == digest)
     with tempfile.TemporaryDirectory() as directory:
-        with tarfile.open(archive) as tar:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(directory, filter="data")
         check(version, Path(directory) / f"zlib-{version}")

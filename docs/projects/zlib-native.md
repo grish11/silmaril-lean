@@ -56,6 +56,10 @@ The three enums occupy four bytes with unsigned-int rank.
 `block_state` uses 0–3, `codetype` 0–2 and `inflate_mode` 16180–16211.
 The macro-generated ordinal of `inflate_mode.HEAD` is zero.
 Inline C arrays use `Vector` with the declared element type and compiled bound.
+The private header caches the derived pointer classification of `ct_data`
+so that looking up the three tree arrays in `deflate_state` stays within
+the default instance-search limit. The `ct_data_free` theorem checks the
+result. The pointer lists in the private Thms header are also kernel-checked.
 
 All 43 typedefs are included, counting aliases for records and enums.
 In addition to the public `zlib.h` declarations, `zconf.h` supplies the

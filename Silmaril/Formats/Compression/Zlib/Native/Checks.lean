@@ -2,6 +2,7 @@ module
 
 import Silmaril.Formats.Compression.Zlib.Native.Thms
 import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Thms
+import Silmaril.Prelude.PointerMeta.Full
 meta import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Defs
 
 namespace Silmaril.Formats.Compression.Zlib.Native
@@ -23,10 +24,15 @@ example : Pointer.address (⟨42⟩ : gz_headerp) = 42 := rfl
 #guard (layoutIn Target.i386SysV z_stream).toPair == (56, 4)
 #guard (layoutOf gz_header).toPair == (80, 8)
 #guard (layoutOf gzFile_s).toPair == (24, 8)
-#guard (PointerMeta.fields z_stream 0).direct.map Fin.val == [0, 3, 6, 7, 8, 9, 10]
-#guard (PointerMeta.fields gz_header 0).either.map Fin.val == [4, 7, 9]
+#guard (PointerMeta.fields z_stream (0 : Fin 1)).direct.map Fin.val == [0, 3, 6, 7, 8, 9, 10]
+#guard (PointerMeta.fields gz_header (0 : Fin 1)).either.map Fin.val == [4, 7, 9]
 
 namespace V1_4.Linux64
+
+example : PointerMeta.Full ct_data ScalarABI.CScalar := ⟨by decide +kernel⟩
+example : PointerMeta.Full gzFile_s ScalarABI.CScalar := ⟨by decide +kernel⟩
+example : HasConjLayoutTree gz_state ScalarABI.CScalar := inferInstance
+#check_failure (inferInstance : HasConjLayoutTree deflate_state ScalarABI.CScalar)
 
 example : CReflect.CTypeLike deflate_state ScalarABI.CScalar := inferInstance
 example : CReflect.CTypeLikeIn Target.x86_64SysV inflate_state ScalarABI.CScalar := inferInstance
@@ -40,14 +46,10 @@ example (s : inflate_state) : (inflate_state.reflectedFields inflate_state.field
 #guard gz_state.defaultLayout.offset gz_state.field.strm == 136
 #guard deflate_state.defaultLayout.offset deflate_state.field.sym_buf == 5888
 #guard inflate_state.defaultLayout.offset inflate_state.field.codes == 1384
-#guard (PointerMeta.fields gz_state 0).direct.map Fin.val == [3, 6, 7, 20]
-#guard (PointerMeta.fields gz_state 0).indirect.map Fin.val == [0, 21]
-#guard (PointerMeta.fields deflate_state 0).indirect.map Fin.val == [40, 41, 42]
-#guard (PointerMeta.fields inflate_state 0).direct.map Fin.val == [0, 10, 16, 22, 23, 30]
 #guard CtFreqCode.variant (.code 42) == 1
 #guard (CEnum.variant inflate_mode.HEAD).val == 0
 #guard (CEnum.flatten inflate_mode.HEAD : UInt32) == 16180
-#guard (CEnum.index? inflate_mode 0).isNone
+#guard (CEnum.index? inflate_mode (0 : UInt32)).isNone
 
 end V1_4.Linux64
 end Silmaril.Formats.Compression.Zlib.Native
