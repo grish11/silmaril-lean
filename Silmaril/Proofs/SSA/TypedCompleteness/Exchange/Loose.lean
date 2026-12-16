@@ -44,16 +44,16 @@ theorem jump (a : Tm sig .pure Γ A) : Ty (N := N) (.app .stoup a) :=
 
 theorem allocTy (v : V Γ) {t : R N (X :: Γ) A} (h : Ty t) : Ty (.op .alloc v t) := by
   refine .subEffectReg (𝓔 := effects N) (ε := Fx.detNb.both Fx.none) ?_ (Fx.le_none _)
-  refine .conseq (.op (Sg := specs N) (𝓔 := effects N) (L := .arr A .top .none) (f := SEOp.alloc) (F := .top) (ε := Fx.none) v .unit
+  refine .conseq (.op (𝓔 := effects N) (L := .arr A .top .none) (f := SEOp.alloc) (F := .top) (ε := Fx.none) v .unit
     (h.conseq (fun _ _ _ => trivial))) (fun _ w _ => ⟨emp, w, rfl, trivial, join_comm (join_emp w)⟩)
 
 theorem newTy {t : R N (X :: Γ) A} (h : Ty t) : Ty (.new t) := by
   refine .subEffectReg (𝓔 := effects N) (ε := Fx.detNb.both Fx.none) ?_ (Fx.le_none _)
-  exact .new (Sg := specs N) (𝓔 := effects N) (L := .arr A .top .none) (ε := Fx.none) (h.conseq (fun _ _ _ => trivial))
+  exact .new (𝓔 := effects N) (L := .arr A .top .none) (ε := Fx.none) (h.conseq (fun _ _ _ => trivial))
 
 theorem inhaleTy (P : Assn (model N) (B :: Γ)) {t : R N (B :: Γ) A} (h : Ty t) : Ty (.inhale B P t) := by
   refine .subEffectReg (𝓔 := effects N) (ε := Fx.none.both Fx.none) ?_ (Fx.le_none _)
-  exact .inhale (Sg := specs N) (𝓔 := effects N) (L := .arr A .top .none) (ε := Fx.none) (h.conseq (fun _ _ _ => trivial))
+  exact .inhale (𝓔 := effects N) (L := .arr A .top .none) (ε := Fx.none) (h.conseq (fun _ _ _ => trivial))
 
 theorem emp_det (γ : (model N).env Γ) : ((Assn.emp (I := model N) (Γ := .unit :: Γ)).fam γ).Determinate :=
   fun _ _ _ _ _ _ _ hj hj' h h' => by
@@ -63,7 +63,8 @@ theorem emp_det (γ : (model N).env Γ) : ((Assn.emp (I := model N) (Γ := .unit
 
 theorem exhaleTy {t : R N (.unit :: Γ) A} (h : Ty t) : Ty (.exhale .unit .emp t) := by
   refine .subEffectReg (𝓔 := effects N) (ε := Fx.detNb.both Fx.none) ?_ (Fx.le_none _)
-  refine .conseq (.exhale (Sg := specs N) (𝓔 := effects N) (L := .arr A .top .none) (F := .top) (ε := Fx.none) .unit emp_det (h.conseq (fun _ _ _ => trivial)))
+  refine .conseq (.exhale (𝓔 := effects N) (L := .arr A .top .none) (F := .top) (ε := Fx.none)
+    .unit emp_det (h.conseq (fun _ _ _ => trivial)))
     (fun _ w _ => ⟨emp, w, rfl, trivial, join_comm (join_emp w)⟩)
 
 theorem lamTy {t : R N (B :: Γ) A} (h : Ty t) :
@@ -75,7 +76,7 @@ theorem appTy {t : R N (B :: Γ) A} (h : Ty t) (v : Tm sig .pure Γ B) : Ty (.ap
 
 theorem allocEq (v : V Γ) {t u : R N (X :: Γ) A} (h : Eql t u) :
     Eql (.op .alloc v t) (.op .alloc v u) :=
-  .conseqEq (.congOp (Sg := specs N) (𝓔 := effects N) (L := .arr A .top .none) (f := SEOp.alloc) (F := .top) .unit (fun _ => rfl)
+  .conseqEq (.congOp (𝓔 := effects N) (L := .arr A .top .none) (f := SEOp.alloc) (F := .top) .unit (fun _ => rfl)
     (h.conseqEq (fun _ _ _ => trivial))) (fun _ w _ => ⟨emp, w, rfl, trivial, join_comm (join_emp w)⟩)
 
 theorem newEq {t u : R N (X :: Γ) A} (h : Eql t u) : Eql (.new t) (.new u) :=

@@ -42,7 +42,7 @@ theorem replace {c : R N Γ B} {Q : Assn (model N) (B :: X :: Γ)}
   rw [eq] at r ⊢
   have ee := emp_star (Assn.top (I := model N) (Γ := Γ))
   have h := Der.replace (Q := Q) (F := .top) t d trivial (fun _ => Set.subsingleton_singleton)
-    hq (fun y => ⟨y, rfl⟩) (l.conseq (fun γ => (congrArg (fun P => P.sat γ) ee).subset)) (r.conseq (fun γ => (congrArg (fun P => P.sat γ) ee).subset))
+    hq (fun y => ⟨y, rfl⟩) (l.conseq (fun _ _ _ => trivial)) (r.conseq (fun _ _ _ => trivial))
   rwa [ee] at h
 
 end SSA.TypedCompleteness.Exchange.Proofs
