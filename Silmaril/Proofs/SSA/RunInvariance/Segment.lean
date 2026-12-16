@@ -128,4 +128,29 @@ theorem reach_out_segEnd {t s : 𝔸} {T : Tbl 𝔸 W Fml} {o : Option Fml}
   obtain ⟨hid, hτ, K, hK, hx, hy⟩ := (InSegment.reach h hr).out s x r ho
   exact ⟨hid, hτ, K, hx.subset, hK, hx, hy⟩
 
+/-- Strengthen an arbitrary run triple by the actual segment exit, its specification at
+the segment's names, and preservation of tokens. Neither post needs to be monotone. -/
+theorem validRuns_segment {Post : Finset 𝔸 → Set (X × Part 𝔸 W Fml)}
+    {Sp : Finset 𝔸 → Set (Part 𝔸 W Fml)} (hv : ValidRuns M sem Post Sp D c p)
+    (he : M.EndsIn Q D c p.1) :
+    ValidRuns M sem (Machine.endsPost Post (fun D' => {y | ∃ K, D ⊆ K ∧ K ⊆ D' ∧
+      M.SegEnd D (Tree.cut c) p.1 K (Sum.inl y.1) y.2 ∧ y ∈ Q K}) p.2) Sp D c p := by
+  refine ⟨hv.sup, ?_⟩
+  intro E _ D₁ q t T o hD hs hso hf D' σ' q' hr
+  have ok := hv.runs E D₁ q t T o hD hs hso hf D' σ' q' hr
+  refine ⟨ok.nofault, ?_, ok.stop⟩
+  intro s x r ho
+  obtain ⟨hid, hτ, hx⟩ := reach_out_segEnd he hD hr ho
+  exact ⟨hid, (ok.out s x r ho).2, hx, hτ⟩
+
+/-- Run analogue of `Machine.SafeD.of_ends`. Only the *added* return predicate
+must persist when the pool learns names beyond those learned by the segment. -/
+theorem validRuns_of_ends {Post : Finset 𝔸 → Set (X × Part 𝔸 W Fml)}
+    {Sp : Finset 𝔸 → Set (Part 𝔸 W Fml)} (hv : ValidRuns M sem Post Sp D c p)
+    (he : M.EndsIn Q D c p.1) (hQ : Monotone Q) :
+    ValidRuns M sem (Machine.endsPost Post Q p.2) Sp D c p := by
+  refine (validRuns_segment hv he).conseq ?_ (fun _ => subset_rfl)
+  rintro D' y ⟨hpost, ⟨K, _, hK, _, hy⟩, hτ⟩
+  exact ⟨hpost, hQ hK hy, hτ⟩
+
 end SSA.RunInvariance.Proofs
