@@ -42,4 +42,37 @@ theorem embedding_congr {a b : Tm S .imp Γ A} (eq : Eqv a b) : CEq Side.pure a.
   apply (embedding_iff_cps a b).mpr
   exact (Tm.C_eqv eq _).toCEq_pure
 
+private theorem cast_app {Γ Δ : EEC.Ctx S} {A B : EEC.VTy S.Base}
+    (g : Γ = Δ) (l : A = B) (v : EEC.Val S Γ A) :
+    (EEC.Cmp.app (.stoup (P := .arr A .ans)) v).cast g
+      (congrArg (fun X => some (EEC.CTy.arr X .ans)) l) rfl =
+      .app .stoup (v.cast g l) := by
+  subst Δ
+  subst B
+  rfl
+
+theorem embedding_return (v : Tm S .pure Γ A) :
+    CEq Side.pure v.E (.ret v.toVal) := by
+  apply CEq.dc_iff_pure.mp
+  apply (cast_iff (EEC.dv_ofCtx Γ) (congrArg some (EEC.dc_F_ofTy A)) _ _).mp
+  rw [Tm.E_dc_cast]
+  have h := (v.C_pure (.app (.stoup (L := .arr A)) (.var .z))).toCEq_pure
+  refine (identity_cps _ v).symm.trans (h.trans ?_)
+  simp only [LTm.subst₁, LTm.subst, Tm.subst, Subst.cons, Tm.up_pure, LTm.toCmp_app]
+  simp only [EEC.Cmp.ret, EEC.Cmp.dc_tens, EEC.Cmp.dc_star, EEC.Cmp.stoup_ssubst]
+  change CEq _ (.app .stoup v.toVal)
+    ((EEC.Cmp.app (.stoup (P := .arr _ .ans)) v.toVal.dv).cast _ _ _)
+  rw [cast_app (EEC.dv_ofCtx Γ) (EEC.dv_ofTy A), Tm.toVal_dv]
+  exact .refl _
+
+theorem double_dual_not_literal (S : Sig) (U : Side S) :
+    ∃ t : EEC.Cmp S [] (some (.with_ .one .one)) .one,
+      t.dc.dc ≠ t ∧ CEq U t.dc.dc t := by
+  let t : EEC.Cmp S [] (some (.with_ .one .one)) .one := .fst (.let_ .unit .stoup)
+  refine ⟨t, ?_, CEq.dc_dc_stoup U t⟩
+  simp only [t, EEC.Cmp.dc_fst, EEC.Cmp.dc_let, EEC.Cmp.dc_stoup, EEC.Cmp.dc_inl,
+    EEC.Cmp.ssubst, EEC.Cmp.wk, EEC.Cmp.ren, EEC.Val.dv]
+  intro h
+  cases h
+
 end SSA.CalculiTranslations.Proofs

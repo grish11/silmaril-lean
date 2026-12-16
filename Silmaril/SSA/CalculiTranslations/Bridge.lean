@@ -34,4 +34,15 @@ theorem embedding_iff_cps {δ : Eff} (a : Tm S ε Γ A) (b : Tm S δ Γ A) :
 theorem embedding_congr {a b : Tm S .imp Γ A} (eq : Eqv a b) : CEq Side.pure a.E b.E :=
   Proofs.embedding_congr eq
 
+/-- The direct embedding of a pure term returns its embedded value, up to EEC† equations. -/
+theorem embedding_return (v : Tm S .pure Γ A) :
+    CEq Side.pure v.E (.ret v.toVal) :=
+  Proofs.embedding_return v
+
+/-- With a stoup, double duality can commute a projection past a let. See proofs §§0.3 and 7.6. -/
+theorem double_dual_not_literal (S : Sig) (U : Side S) :
+    ∃ t : EEC.Cmp S [] (some (.with_ .one .one)) .one,
+      t.dc.dc ≠ t ∧ CEq U t.dc.dc t :=
+  Proofs.double_dual_not_literal S U
+
 end SSA.CalculiTranslations
