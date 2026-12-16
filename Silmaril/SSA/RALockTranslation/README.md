@@ -403,6 +403,52 @@ message. A handoff is possible, and after **every** such handoff a
 read is enabled and returns exactly the new value. This is a comparison
 of operations from a common state, without any scheduler fairness premise.
 
+### Handoff at the two private keys
+
+For the reservation protocol, [`Delivery`](Delivery/Defs.lean)
+joins two actual exits in the named machine. The first tree is
+`returnLock`, the second `borrow`. They share the intermediate
+store and free bits. The sender has view U at τ, the lock T at l and
+the receiver V at ρ. For three distinct present keys, the effects are
+
+| Cell | After release | After acquisition |
+| --- | --- | --- |
+| Sender τ | U | U |
+| Lock l | T ⊔ U | T ⊔ U |
+| Receiver ρ | V | V ⊔ (T ⊔ U) |
+| Every history | unchanged | unchanged |
+
+Here ⊔ takes the pointwise maximum. [`copyJoin_store`](Move/Thms.lean)
+eliminates the temporary key. [`return_exit` and `borrow_exit`](Transit/Thms.lean)
+recover the original fork and join from **every** exit of each tree.
+Conversely, two present views suffice for a release. Acquisition also
+requires the free bit. These are operational conditions. They do not
+certify that a thread owns the invariant.
+
+- [`delivery_exists` and `delivery_store`](Delivery/Thms.lean)
+  construct exits with distinct binders avoiding any finite set and
+  give the final store independently of those choices. The receiver's
+  key must differ from the lock key. The lock ends held.
+- `delivery_owned` starts with a separated private sender and
+  guarded heap current at τ, a reservation at l, a current private
+  receiver at ρ and any compatible frame. At release l owns the
+  guarded heap and satisfies the registered invariant. At acquisition
+  the receiver owns **that same heap** beside its private heap and
+  keeps the reservation. The sender retains its private heap and the
+  identical frame survives.
+- `delivery_read` only needs the sender to be current at the chosen
+  address. A read at ρ after delivery is enabled and returns exactly
+  the payload visible at τ. For a gap between the two executions,
+  combine `return_visible`, `visible_of_eq`, `borrow_visible` and
+  `visible_read_iff` if the lock view and addressed history survive
+  the gap unchanged. These results make no claim about a scheduler
+  running either whole tree uninterrupted.
+- `compare_delivery` adds a reserved view in the frame of the
+  unlocked history example. From the same post-write state, a read
+  at ρ can select either value directly. After any delivery a read
+  at **the same key ρ** gives just the new value. The example below
+  constructs such a frame.
+
 ## Histories and the limits of heap assertions
 
 - [`history_prefix`, `scheduled_prefix`](Growth/Thms.lean) work even
@@ -666,4 +712,26 @@ example :
     exact ⟨v, hv, fun hit => ⟨of_decide_eq_true hit, rfl⟩⟩)
   exact parallel_registered g (K := supp (g.family ())) (fun _ => Finset.Subset.refl _)
     (fun _ _ _ => rfl) (tr 1) (tr 2)
+
+#print axioms copyJoin_store
+#print axioms delivery_owned
+#print axioms delivery_read
+#print axioms compare_delivery
+
+-- The stale read and the read following delivery both use key 2.
+example :
+    let g := cellRegistry (0 : ℕ) 3
+    let M := lockMachine g.locks
+    ∃ s C B z, Delivery g () 1 2 s ∅ C B z ∧
+      (∃ t, M.Step (memOp One ⟨.read, (2, 3)⟩) (s, Free.some ∅) ∅ (Tree.ret (.num 7)) t) ∧
+      (∀ b, (∃ t, M.Step (memOp One ⟨.read, (2, 3)⟩) z ∅ (Tree.ret b) t) ↔ b = .num 9) := by
+  let h := Heap.single (3 : ℕ) (.num 7)
+  let f : RA.WStore ℕ (Val ℕ) := ⟨initial {0} Heap.empty, initial_wf _ _⟩
+  let w : RA.WStore ℕ (Val ℕ) := ⟨initial ({1, 2} ∪ {0}) (h.union Heap.empty), initial_wf _ _⟩
+  have hj : Join (SeparationComparison.History.initial 1 2 3 7) f w :=
+    initial_join {1, 2} {0} h Heap.empty (by simp [h, Heap.single, Heap.set, Heap.empty])
+  have key : f.val.val 0 = some (.view RA.View.zero) := by simp [f, initial]
+  obtain ⟨s, _, raw, ⟨C, B, z, hand⟩, sync⟩ :=
+    compare_delivery (by decide) (by decide) (by decide) 7 9 hj key
+  exact ⟨s, C, B, z, hand, raw _ (.inl rfl), fun b => (sync C B z hand ∅ b).trans (and_iff_right rfl)⟩
 ```

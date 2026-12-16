@@ -44,6 +44,12 @@ theorem handoff_visible (hv : Visible w (g.key i) x H v) (ht : w.val.val ρ = so
     (st : Handoff g i ρ w F n z) : Visible z.1 (g.key i) x H v :=
   Proofs.handoff_visible hv ht st
 
+/-- Exact set of next read replies in the global machine. -/
+theorem visible_read_iff (hv : Visible w ρ x H v) :
+    (∃ p, (lockMachine g.locks).Step (memOp El ⟨.read, (ρ, x)⟩)
+      (w, Free.some F) B (Tree.ret b) p) ↔ B = ∅ ∧ b = v :=
+  Proofs.visible_read_iff hv
+
 /-- A read by the next owner is enabled and has precisely the released payload.
 The hypothesis on the old view follows from ownership via visible_in_frame. -/
 theorem handoff_read (hv : Visible w (g.key i) x H v) (ht : w.val.val ρ = some (.view T))
