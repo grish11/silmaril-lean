@@ -33,9 +33,9 @@ theorem separate {Q : Assn (model N) Γ} (r s : Regions L (P.or Q))
 
 variable {A : sig.Ty} {U : Assn (model N) (A :: Γ)} {φ : Fx} {d n d' n' : ℕ}
 
-/-- Every partially correct block at an exact boundary has a representative. -/
+/-- Every partially correct block with a bounded owned heap has a representative. -/
 theorem represented {r : Reg sig Γ (.arr A)} (hr : Block A d n (realize (model N) r))
-    (hp : Exact P) (ht : TypReg (.arr A U φ) (realize (model N) r) P) :
+    (hp : Named P) (ht : TypReg (.arr A U φ) (realize (model N) r) P) :
     ∃ t : Region (.arr A U φ) P, t.term = r :=
   ⟨⟨r, .effEq (block_total hr hp ((local_iff_typ hr hp).mpr ht)).forgetReg.reflReg rfl⟩, rfl⟩
 
@@ -43,7 +43,7 @@ theorem represented {r : Reg sig Γ (.arr A)} (hr : Block A d n (realize (model 
 equality in the same quotient of real syntax by standard derivations. -/
 theorem faithful {r s : Region (.arr A U φ) P}
     (hr : Block A d n (realize (model N) r.term)) (hs : Block A d' n' (realize (model N) s.term))
-    (hp : Exact P) (hb : OneLive n (realize (model N) r.term) P) (I : Class N) :
+    (hp : Named P) (hb : OneLive n (realize (model N) r.term) P) (I : Class N) :
     interpret I (Quotient.mk' r) = interpret I (Quotient.mk' s) ↔ Quotient.mk' r = Quotient.mk' s :=
   ⟨Proofs.faithful hr hs hp hb I, congrArg (interpret I)⟩
 

@@ -35,7 +35,7 @@ theorem separate {Q : Assn (model N) Γ} (r s : Regions L (P.or Q))
 theorem faithful {A : sig.Ty} {U : Assn (model N) (A :: Γ)} {φ : Fx}
     {r s : Region (.arr A U φ) P} {d n d' n' : ℕ}
     (hr : Block A d n (realize (model N) r.term)) (hs : Block A d' n' (realize (model N) s.term))
-    (hp : Exact P) (hb : OneLive n (realize (model N) r.term) P)
+    (hp : Named P) (hb : OneLive n (realize (model N) r.term) P)
     (I : Class N) (he : observe I r = observe I s) : Quotient.mk' r = Quotient.mk' s := by
   rw [independent I r, independent I s] at he
   have ha : AgreeReg (realize (model N) r.term) (realize (model N) s.term) P := by

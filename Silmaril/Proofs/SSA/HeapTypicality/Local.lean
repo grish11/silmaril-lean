@@ -23,13 +23,13 @@ theorem local_of_typ {r : RTm (model N) Γ (.arr A) .reg} {φ : Fx}
   obtain rfl := join_func hj (join_emp q)
   exact hq
 
-private theorem supp_exact (hp : Exact P) {γ : (model N).env Γ} {w : Heap N}
+theorem supp_exact (hp : Exact P) {γ : (model N).env Γ} {w : Heap N}
     (hw : w ∈ P.sat γ) : supp (𝔸 := N) w ⊆ supp γ := by
   refine supp_subset fun π hπ => hp γ ?_ hw
   have hh := P.smul_mem π γ w hw
   rwa [smul_eq_of_fixes_supp hπ] at hh
 
-private theorem block_ren {r : RTm (model N) Γ (.arr A) .reg} (hr : Block A d n r)
+theorem block_ren {r : RTm (model N) Γ (.arr A) .reg} (hr : Block A d n r)
     {Δ : Ctx sig} (ρ : Ren Γ Δ) : Block A d n (r.ren ρ) := by
   induction hr generalizing Δ with
   | jump => exact .jump _
@@ -39,10 +39,10 @@ private theorem block_ren {r : RTm (model N) Γ (.arr A) .reg} (hr : Block A d n
   | case _ _ _ ih ih' => exact .case _ (ih _) (ih' _)
   | op f _ hf _ ih => exact .op f _ hf (ih _)
 
-private noncomputable def liftPost (U : Assn (model N) (A :: Γ)) : Assn (model N) (A :: B :: Γ) :=
+@[expose] noncomputable def liftPost (U : Assn (model N) (A :: Γ)) : Assn (model N) (A :: B :: Γ) :=
   U.map (fun γ => (γ.1.1, γ.2)) fun _ _ => rfl
 
-private theorem disjoint_prev (γ : (model N).env Γ) (b : (model N).ty B) {C : Finset N}
+theorem disjoint_prev (γ : (model N).env Γ) (b : (model N).ty B) {C : Finset N}
     (h : Disjoint C (supp ((γ, b) : (model N).env (B :: Γ)))) : Disjoint C (supp γ) :=
   h.mono_right (by rw [supp_cons]; exact Finset.subset_union_left)
 
@@ -57,7 +57,7 @@ section Op
 variable {f : SEOp} (v : Tm sig .pure Γ (sig.esrc f))
   (e : Tm sig .pure Γ ((specs N).sp f).G) (r : RTm (model N) (sig.etrg f :: Γ) (.arr A) .reg)
 
-private theorem op_node (γ : (model N).env Γ) :
+theorem op_node (γ : (model N).env Γ) :
     (RTm.op f v r).den γ = Tree.node (R := (model N).sig.R) ⟨.inl f, (model N).val v γ⟩
       (fun a => r.den (γ, a)) := by
   refine (Tree.bind_node _ _ _).trans (congrArg (Tree.node _) ?_)
@@ -188,7 +188,8 @@ theorem block_total {r : RTm (model N) Γ (.arr A) .reg} (hr : Block A d n r)
       change (model N).val v γ = (b, c) at he
       have h := ok γ w hw
       simp only [RTm.den, he] at h
-      exact ⟨h.1, fun C a u hx hd hc => h.2 C a u hx (disjoint_prev γ b (disjoint_prev (N := N) (Γ := B :: _) (γ, b) c hd)) hc⟩
+      exact ⟨h.1, fun D a u hx hd hc =>
+        h.2 D a u hx (disjoint_prev γ b (disjoint_prev (N := N) (Γ := B :: _) (γ, b) c hd)) hc⟩
     | case v hl hr =>
       refine .subEffectReg (ε := Fx.detNb.both Fx.detNb)
         (.case (𝓔 := effects N) (ε := Fx.detNb) (ε' := Fx.detNb) ?_ ?_) ?_

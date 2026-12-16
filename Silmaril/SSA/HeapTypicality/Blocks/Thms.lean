@@ -5,6 +5,7 @@ import Silmaril.Proofs.SSA.HeapTypicality.Local
 import Silmaril.Proofs.SSA.HeapTypicality.Graph
 import Silmaril.Proofs.SSA.HeapTypicality.Normalize
 import Silmaril.Proofs.SSA.HeapTypicality.Limit
+import Silmaril.Proofs.SSA.HeapTypicality.Named
 
 /-!
 # Loop-free heap equations with a single exit
@@ -23,13 +24,22 @@ variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {A : sig.Ty}
   {P : Assn (model N) Γ} {U : Assn (model N) (A :: Γ)} {φ : Fx}
   {r s : RTm (model N) Γ (.arr A) .reg} {d n d' n' : ℕ}
 
+theorem Exact.named (h : Exact P) : Named P :=
+  ⟨.unit, P.wk, fun γ => h γ.1, Assn.ext fun _ => Set.ext fun _ =>
+    ⟨fun ⟨_, hw⟩ => hw, fun hw => ⟨PUnit.unit, hw⟩⟩⟩
+
+/-- The pinned ghost sorts can name any bounded heap. Conversely, each
+sort has a finite uniform bound on the size of its name support. -/
+theorem named_iff_bounded : Named P ↔ ∃ k, ∀ γ w, w ∈ P.sat γ → w.dom.card ≤ k :=
+  ⟨Proofs.named_bounded, fun ⟨k, h⟩ => Proofs.bounded_named k h⟩
+
 /-- For any allocation bound, partial correctness on the bare heap
 already gives a total, deterministic, nonblocking derivation. -/
-theorem block_total (hr : Block A d n r) (hp : Exact P) (ok : LocalPost n r P U) :
+theorem block_total (hr : Block A d n r) (hp : Named P) (ok : LocalPost n r P U) :
     Der (specs N) (effects N) (.reg .tot (.arr A U .one) r P Fx.detNb) :=
-  Proofs.block_total hr hp ok
+  Proofs.named_total hr hp ok
 
-theorem local_iff_typ (hr : Block A d n r) (hp : Exact P) :
+theorem local_iff_typ (hr : Block A d n r) (hp : Named P) :
     LocalPost n r P U ↔ TypReg (.arr A U φ) r P :=
   ⟨fun h γ => ((Proofs.sound (block_total hr hp h)) γ).1.1, Proofs.local_of_typ⟩
 
@@ -63,14 +73,14 @@ theorem normalizable_iff (hr : Block A d n r) (hp : Exact P) (ok : LocalPost n r
 /-- Only the left-hand program needs a postcondition and a live-name bound.
 Compare outcomes only on the bare heaps in P. The right-hand program may
 allocate arbitrarily many times. -/
-theorem complete (hr : Block A d n r) (hs : Block A d' n' s) (hp : Exact P)
+theorem complete (hr : Block A d n r) (hs : Block A d' n' s) (hp : Named P)
     (hb : OneLive n r P) (ok : LocalPost n r P U)
     (ha : ∀ γ w, w ∈ P.sat γ → (model N).M.out (r.den γ) w = (model N).M.out (s.den γ) w) :
     Der (specs N) (effects N) (.eqReg (.arr A U φ) r s P) :=
-  Proofs.complete hr hs hp hb ok ha
+  Proofs.named_complete hr hs hp hb ok ha
 
 /-- C2 on blocks. No extra equational oracle for actions is needed. -/
-theorem equation_iff (hr : Block A d n r) (hs : Block A d' n' s) (hp : Exact P)
+theorem equation_iff (hr : Block A d n r) (hs : Block A d' n' s) (hp : Named P)
     (hb : OneLive n r P) :
     EqReg (.arr A U φ) r s P ↔ Der (specs N) (effects N) (.eqReg (.arr A U φ) r s P) :=
   ⟨fun h => complete hr hs hp hb (Proofs.local_of_typ h.1.typ)

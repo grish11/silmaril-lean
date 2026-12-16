@@ -47,6 +47,10 @@ variable {N} {Γ : Ctx sig} {A : sig.Ty}
 /-- Strict exactness is per environment. The precondition need not be inhabited everywhere. -/
 def Exact (P : Assn (model N) Γ) : Prop := ∀ γ, (P.sat γ).Subsingleton
 
+/-- A single ghost from the pinned signature makes the owned heap unique. -/
+def Named (P : Assn (model N) Γ) : Prop :=
+  ∃ (B : sig.Ty) (Q : Assn (model N) (B :: Γ)), Exact Q ∧ Q.ex = P
+
 /-- Each allocation binds at most one name on a path. -/
 def cost : SEOp → ℕ
   | .alloc => 1
