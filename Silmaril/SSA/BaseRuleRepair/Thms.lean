@@ -1,5 +1,8 @@
 module
 
+public import Silmaril.SSA.BaseRuleRepair.Records.Thms
+public import Silmaril.SSA.BaseRuleRepair.Support.Thms
+public import Silmaril.SSA.BaseRuleRepair.Binder.Thms
 public import Silmaril.SSA.BaseRuleRepair.Arrow.Thms
 public import Silmaril.SSA.BaseRuleRepair.Branch.Thms
 public import Silmaril.SSA.BaseRuleRepair.Reset.Thms
