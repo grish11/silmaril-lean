@@ -274,3 +274,26 @@ the heap unchanged. The global state records availability.
   on a blocking flag or a fault. This machine tracks availability
   alone. In the exhibited schedules every release is by the thread
   assumed to hold that lock.
+
+## Existential preconditions
+
+Import [Weakening.Thms](Weakening/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Weakening.Thms`.
+This gives a semantic rule for the existential precondition left open
+in §10.11. The syntax follows Krishnaswami’s renaming in
+`lean/SSA/Ref/Ren.lean`. `den_renS` preserves the whole open tree,
+and `serialS_ren` preserves the image under the same change of
+environment. Both handle all binders and arbitrary spawning loops.
+
+An existential witness can mention names outside the original environment.
+`lower_region` removes them from the set reserved for future steps.
+At each step the proof uses a fresh permutation fixing the current
+tree and state. At the main return it transports the postcondition and
+applies `lower_thread` to the returned child. The proof uses
+equivariance and (W1). It needs neither progress nor thread locality.
+
+`valid_exS_iff` identifies validity with an existential precondition
+and validity of the weakened term under the explicit witness.
+`derived_exS` starts from the original `DerS` premise and also gives
+the sequential image under locality and progress. The original
+inductive syntax of derivations is unchanged.
