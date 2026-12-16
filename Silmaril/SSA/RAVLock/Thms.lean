@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.RAVLock.Defs
+import Silmaril.Proofs.SSA.RAVLock.Counterexample
 import Silmaril.Proofs.SSA.RAVLock.Owner
 import Silmaril.Proofs.SSA.RAVLock.Forward
 
@@ -65,5 +66,17 @@ theorem Tracked.whole (hi : Tracked H sem root g D u m s)
     (hw : Sub (SSA.cell W l (LCell.full false R)) p) :
     u.2.lock l ≤ u.2.view (untid root t) :=
   hi.2.whole ⟨_, hi.1.rel.whole.choose_spec⟩ hl ht hw
+
+/-- Goodness and currentness at a single instant do not imply RA-V,
+even on the standard history machine with empty memory. -/
+theorem rinv_insufficient (t a : A) (hne : a ≠ t) :
+    ∃ (D : Finset A) (u : St A (Std.asigD16 A) Unit × Views A)
+      (s : Cfg A (Std.asigD16 A) (Heap A) Unit Unit) (p r : Part A (Heap A) Unit)
+      (c : Tree (thrSigF A Unit (Std.asigD16 A)).R Unit),
+      RInv (over A) (fun _ : Unit => {emp}) t emp D u emp s ∧
+      s.lk.val a = some (Unit.unit, .free r) ∧ s.pool.val t = some (c, p) ∧
+      Sub (SSA.cell (Heap A) a (LCell.full false Unit.unit)) p ∧
+      ¬ u.2.lock a ≤ u.2.view (untid t t) :=
+  Proofs.arbitrary t a hne
 
 end SSA.RAV.Lock
