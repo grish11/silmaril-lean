@@ -1,16 +1,16 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Defs
+public import Silmaril.SSA.AddressSimulation.Defs
 public import Silmaril.SSA.ResourceLaws.Refill.Thms
 
-import Silmaril.Proofs.SSA.ResetSimulation.Validity
+import Silmaril.Proofs.SSA.AddressSimulation.Validity
 
 /-! Semantic status of the remaining local proof obligation in the
 loop-reset derivation for Neel Krishnaswami's theory §5.5. -/
 
 public section
 
-namespace SSA.ResetSimulation
+namespace SSA.AddressSimulation
 
 open Ref Nom SepAlg Silmaril.SSA.FixIgnores
 
@@ -26,4 +26,4 @@ theorem absorption_valid :
     EqLab (rest P) (hv Q (erase Q .stoup)) (erase Q .stoup) (inv P Q) :=
   Proofs.absorption_valid P Q he hi h1 h2 hq
 
-end SSA.ResetSimulation
+end SSA.AddressSimulation

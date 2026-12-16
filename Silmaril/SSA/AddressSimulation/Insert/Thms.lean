@@ -1,15 +1,15 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Defs
+public import Silmaril.SSA.AddressSimulation.Defs
 
-import Silmaril.Proofs.SSA.ResetSimulation.Insert
+import Silmaril.Proofs.SSA.AddressSimulation.Insert
 
 /-! Apply the base substitution theorem to the recursive exits.
 See Neel Krishnaswami's theory §§1.6 and 5.5. -/
 
 public section
 
-namespace SSA.ResetSimulation
+namespace SSA.AddressSimulation
 
 section General
 
@@ -38,4 +38,4 @@ theorem refill_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (inv P Q)))
 
 end General
 
-end SSA.ResetSimulation
+end SSA.AddressSimulation

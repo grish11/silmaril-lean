@@ -1,9 +1,9 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Cut.Thms
-import Silmaril.Proofs.SSA.ResetSimulation.Insert
-import Silmaril.Proofs.SSA.ResetSimulation.Factor
-import Silmaril.Proofs.SSA.ResetSimulation.Loop
+public import Silmaril.SSA.AddressSimulation.Cut.Thms
+import Silmaril.Proofs.SSA.AddressSimulation.Insert
+import Silmaril.Proofs.SSA.AddressSimulation.Factor
+import Silmaril.Proofs.SSA.AddressSimulation.Loop
 
 /-! Derive M9 for arguments carrying names. Keep a stoup let in the
 simulated body, so its typing can still cross binders after substitution.
@@ -11,7 +11,7 @@ New proofs on Neel Krishnaswami's pinned base calculus. -/
 
 public section
 
-namespace SSA.ResetSimulation.Proofs
+namespace SSA.AddressSimulation.Proofs
 
 section General
 
@@ -105,4 +105,4 @@ theorem fix_address
 
 end Heap
 
-end SSA.ResetSimulation.Proofs
+end SSA.AddressSimulation.Proofs

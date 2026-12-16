@@ -1,13 +1,13 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Insert.Thms
+public import Silmaril.SSA.AddressSimulation.Insert.Thms
 
 /-! Factor the entry havoc in Neel Krishnaswami's base proof system.
 The two factors have different entry invariants. -/
 
 public section
 
-namespace SSA.ResetSimulation.Proofs
+namespace SSA.AddressSimulation.Proofs
 
 open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
@@ -112,4 +112,4 @@ theorem factor (d : Der Sg E (.lab .part L u (inv P Q))) :
     Der Sg E (.eqLab L (erase Q (refill Q u)) (hv Q u) (inv P Q)) := by
   exact factor_of_beta g hq (contract g hA (add_part g hA d))
 
-end SSA.ResetSimulation.Proofs
+end SSA.AddressSimulation.Proofs

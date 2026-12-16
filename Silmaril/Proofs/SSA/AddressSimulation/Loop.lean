@@ -1,13 +1,13 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Factor.Thms
+public import Silmaril.SSA.AddressSimulation.Factor.Thms
 
 /-! New M9 derivation for Neel Krishnaswami's λ_lab using deterministic
 removal as a simulator. Neither loop has to be deterministic. -/
 
 public section
 
-namespace SSA.ResetSimulation.Proofs
+namespace SSA.AddressSimulation.Proofs
 
 open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 
@@ -115,4 +115,4 @@ theorem fix_remove (det : (E.fx (E.seq (Γ := A :: Γ) E.exhale E.one)).det)
   have reset := hv_cong g hq orig rhs (hv_of_typed g hq hA orig) keep e
   exact e.transLab ((absorption g hq absorb aux rhs keep).symmLab.transLab reset.symmLab)
 
-end SSA.ResetSimulation.Proofs
+end SSA.AddressSimulation.Proofs

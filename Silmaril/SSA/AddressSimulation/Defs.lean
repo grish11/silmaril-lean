@@ -8,7 +8,7 @@ theory §5.5. New terms in the original syntax. See NOTICES/KrishnaswamiSSA. -/
 
 @[expose] public section
 
-namespace SSA.ResetSimulation
+namespace SSA.AddressSimulation
 
 open Ref
 
@@ -35,4 +35,4 @@ def onReturn (Q : Assn I (A :: Γ)) (t : RTm I Γ (.prod k (.arr A)) (.lab (.arr
     RTm I Γ (.prod k (.arr A)) (.lab (.arr A)) :=
   t.ssubst (.pair (.fst .stoup) (erase Q (.snd .stoup)))
 
-end SSA.ResetSimulation
+end SSA.AddressSimulation

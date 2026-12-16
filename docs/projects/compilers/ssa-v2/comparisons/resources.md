@@ -111,8 +111,8 @@ conclusion removes an entry reset from the **original loop**.
 
 ### Derive M9 by removing the part
 
-Import [`Silmaril.SSA.ResetSimulation.Thms`][simulation] for a new
-derivation in `SSA.Ref.Der`. Names below are in `SSA.ResetSimulation`.
+Import [`Silmaril.SSA.AddressSimulation.Thms`][simulation] for a new
+derivation in `SSA.Ref.Der`. Names below are in `SSA.AddressSimulation`.
 The second loop owns only `P`. Each round refills `Q`, runs the
 original body and removes `Q` on the recursive exit. The change of
 invariant from `P ∗ Q` to `P` is **exhale alone**. Thus `fixSim` needs
@@ -142,8 +142,8 @@ make check CHECK_TARGETS="+Silmaril.SSA.GhostWitnesses.Thms +Silmaril.SSA.GhostW
 lake env leanchecker --fresh Silmaril.SSA.GhostWitnesses.Thms
 make check CHECK_TARGETS="+Silmaril.SSA.FreshRefill.Thms +Silmaril.SSA.FreshRefill.Tests"
 lake env leanchecker --fresh Silmaril.SSA.FreshRefill.Thms
-make check CHECK_TARGETS="+Silmaril.SSA.ResetSimulation.Thms +Silmaril.SSA.ResetSimulation.Tests"
-lake env leanchecker --fresh Silmaril.SSA.ResetSimulation.Thms
+make check CHECK_TARGETS="+Silmaril.SSA.AddressSimulation.Thms +Silmaril.SSA.AddressSimulation.Tests"
+lake env leanchecker --fresh Silmaril.SSA.AddressSimulation.Thms
 ```
 
 [api]: ../../../../../Silmaril/SSA/ResourceLaws/Thms.lean
@@ -176,11 +176,11 @@ lake env leanchecker --fresh Silmaril.SSA.ResetSimulation.Thms
 [vector-total]: ../../../../../Silmaril/SSA/FreshRefill/Total/Thms.lean
 [vector-cancel]: ../../../../../Silmaril/SSA/FreshRefill/Cancel/Thms.lean
 [vector-client]: ../../../../../Silmaril/SSA/FreshRefill/Tests.lean
-[simulation]: ../../../../../Silmaril/SSA/ResetSimulation/Thms.lean
-[remove]: ../../../../../Silmaril/SSA/ResetSimulation/Loop/Thms.lean
-[cut]: ../../../../../Silmaril/SSA/ResetSimulation/Cut/Thms.lean
-[transport]: ../../../../../Silmaril/SSA/ResetSimulation/Transport/Thms.lean
+[simulation]: ../../../../../Silmaril/SSA/AddressSimulation/Thms.lean
+[remove]: ../../../../../Silmaril/SSA/AddressSimulation/Loop/Thms.lean
+[cut]: ../../../../../Silmaril/SSA/AddressSimulation/Cut/Thms.lean
+[transport]: ../../../../../Silmaril/SSA/AddressSimulation/Transport/Thms.lean
 [heaprules]: ../../../../../Silmaril/SSA/RuleCorrespondence/HeapRules.lean
-[erase]: ../../../../../Silmaril/SSA/ResetSimulation/Cell/Thms.lean
-[spin]: ../../../../../Silmaril/SSA/ResetSimulation/Tests.lean
-[valid]: ../../../../../Silmaril/SSA/ResetSimulation/Validity/Thms.lean
+[erase]: ../../../../../Silmaril/SSA/AddressSimulation/Cell/Thms.lean
+[spin]: ../../../../../Silmaril/SSA/AddressSimulation/Tests.lean
+[valid]: ../../../../../Silmaril/SSA/AddressSimulation/Validity/Thms.lean

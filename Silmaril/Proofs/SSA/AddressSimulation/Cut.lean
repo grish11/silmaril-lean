@@ -1,15 +1,13 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Cell.Thms
-
-import Silmaril.Proofs.SSA.ResetSimulation.Cut
+public import Silmaril.SSA.AddressSimulation.Cell.Thms
 
 /-! Apply the base substitution theorem to the recursive exits.
 See Neel Krishnaswami's theory §§1.6 and 5.5. -/
 
 public section
 
-namespace SSA.ResetSimulation
+namespace SSA.AddressSimulation.Proofs
 
 section General
 
@@ -28,8 +26,15 @@ theorem back_types (f : FrameLaw E) (b : ThenLaws E) (rep : Represents E)
     {t : RTm I Γ (.prod k (.arr A)) (.lab (.arr A))}
     (ht : Scoped Sg E True (.lab .part (.prod K (inv P Q)) t (inv P Q))) :
     Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)) ∧
-    Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)) :=
-  Proofs.back_types g hq f b rep ht
+    Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)) := by
+  have st (M : LTyR I Γ (.arr A)) : On Sg E WithoutReplaceInv (.lab .part (.prod K M) .stoup (.prod K M)) :=
+    On.stoup (by decide)
+  have ret (M : LTyR I Γ (.arr A)) := On.snd (by decide) (st M)
+  have back (M : LTyR I Γ (.arr A)) {v : RTm I Γ (.prod k (.arr A)) (.lab (.arr A))}
+      (d : On Sg E WithoutReplaceInv (.lab .part (.prod K M) v (inv P Q))) :=
+    mono (On.pair (by decide) (On.fst (by decide) (st M)) d) (R' := NoReplace) (fun _ hc => hc.1)
+  exact ⟨ssubst_lab g f b rep ht (fun h => h) (back _ (reset_insert g hq (ret _))),
+    ssubst_lab g f b rep ht (fun h => h) (back _ (erase_insert g hq (ret _)))⟩
 
 end General
 
@@ -54,9 +59,12 @@ theorem fix_scoped_cell
     (eq : Der (baseSpecs N) (HeapTypicality.effects N) (.eqLab (.prod K (inv P (ptAny a)))
       (onBack (ptAny a) t) (hv (ptAny a) (onBack (ptAny a) t)) (inv P (ptAny a)))) :
     Der (baseSpecs N) (HeapTypicality.effects N)
-      (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) :=
-  Proofs.fix_scoped_cell a hA hs ht eq
+      (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) := by
+  have hq : Silmaril.SSA.FixIgnores.Precise (ptAny (𝔸 := N) a) :=
+    fun γ => ptAnyF_determinate ((model N).val a γ)
+  obtain ⟨hb, hr⟩ := back_types (heapSubst N) hq (heap_frame N) (heap_then N) (heap_represents N) ht
+  exact fix_cell a hA hs (scoped_der ht) hb hr eq
 
 end Heap
 
-end SSA.ResetSimulation
+end SSA.AddressSimulation.Proofs

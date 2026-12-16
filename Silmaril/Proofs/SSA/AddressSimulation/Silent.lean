@@ -1,15 +1,15 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Transport.Thms
-import Silmaril.Proofs.SSA.ResetSimulation.Insert
-import Silmaril.Proofs.SSA.ResetSimulation.Factor
+public import Silmaril.SSA.AddressSimulation.Transport.Thms
+import Silmaril.Proofs.SSA.AddressSimulation.Insert
+import Silmaril.Proofs.SSA.AddressSimulation.Factor
 
 /-! Example of M9 in Neel Krishnaswami's calculus without a
 decreasing variant. The original body jumps straight back. -/
 
 public section
 
-namespace SSA.ResetSimulation.Proofs
+namespace SSA.AddressSimulation.Proofs
 
 open Ref BaseStructure ResourceLaws Nom Silmaril.SSA.FixIgnores SSA.Std RuleCorrespondence
 
@@ -67,4 +67,4 @@ theorem silent_address (a : Tm sig .pure (A :: Γ) (.base .loc)) (P : Assn (mode
       (.eqLab L (.fix s (.snd .stoup)) (hv (ptAny a) (.fix s (.snd .stoup))) (inv P (ptAny a))) := by
   exact fix_address a hs (.snd (by decide) (.stoup (by decide))) (silent_square a P K)
 
-end SSA.ResetSimulation.Proofs
+end SSA.AddressSimulation.Proofs

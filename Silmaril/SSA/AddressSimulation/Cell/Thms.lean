@@ -1,16 +1,16 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Loop.Thms
+public import Silmaril.SSA.AddressSimulation.Loop.Thms
 public import Silmaril.SSA.RuleCorrespondence.Derived
 
-import Silmaril.Proofs.SSA.ResetSimulation.Cell
+import Silmaril.Proofs.SSA.AddressSimulation.Cell
 
 /-! Discharge the removal premise by Krishnaswami's validated free/exhale
 and havoc/free heap schemas. See NOTICES/KrishnaswamiSSA. -/
 
 public section
 
-namespace SSA.ResetSimulation
+namespace SSA.AddressSimulation
 
 open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
 open SSA.Std RuleCorrespondence
@@ -54,4 +54,4 @@ theorem fix_cell
     Der (baseSpecs N) (HeapTypicality.effects N) (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) :=
   Proofs.fix_cell a hA hs ht hb hr eq
 
-end SSA.ResetSimulation
+end SSA.AddressSimulation

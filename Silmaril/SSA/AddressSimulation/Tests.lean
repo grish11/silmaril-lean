@@ -1,11 +1,11 @@
 module
 
-import Silmaril.SSA.ResetSimulation.Thms
+import Silmaril.SSA.AddressSimulation.Thms
 
 /-! Public client of the derivation of M9 for a loop with a location
 parameter and no decreasing variant. See NOTICES/KrishnaswamiSSA. -/
 
-namespace SSA.ResetSimulation.Client
+namespace SSA.AddressSimulation.Client
 
 open Ref SSA.Std RuleCorrespondence Silmaril.SSA.FixIgnores
 
@@ -32,4 +32,4 @@ example (w : Heap ℕ) : (model ℕ).M.Diverges (loop.den .unit 0) w := by
   rw [show loop.den .unit 0 = ⊥ from silent_bottom _ _ _]
   exact Machine.diverges_bot _
 
-end SSA.ResetSimulation.Client
+end SSA.AddressSimulation.Client
