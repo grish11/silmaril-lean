@@ -1,8 +1,11 @@
 module
 
 public import Silmaril.SSA.IndexedKrishnaswami.Institution
-public import Silmaril.SSA.IndexedKrishnaswami.Substitution
-public import Silmaril.SSA.IndexedKrishnaswami.Structure
+public import Silmaril.SSA.IndexedKrishnaswami.StoupLaws
+public import Silmaril.SSA.IndexedKrishnaswami.Order
+public import Silmaril.SSA.IndexedKrishnaswami.Regrouping
+public import Silmaril.SSA.IndexedKrishnaswami.AdditiveRegrouping
+public import Silmaril.SSA.IndexedKrishnaswami.RowSums
 
 /-!
 # Indexed presentations of Neel Krishnaswami's calculi

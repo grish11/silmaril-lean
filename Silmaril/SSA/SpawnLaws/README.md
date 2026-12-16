@@ -90,3 +90,91 @@ The first-layer theorem does not give an equation for open regions
 that transfer live threads. Immediate return and the child’s resource
 must remain observable there. The example uses a ghost read on the
 original heap algebra and a scheduler-only base signature.
+
+## Iteration and open regions
+
+Import [Iteration.Thms](Iteration/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Iteration.Thms`.
+This extends `lean/SSA/Tree/Dagger.lean`, `Par/{ChSim,ChSpawn,SafeSpawn,Joined}.lean`
+and `Ref/Spawn.lean`. The shared rules adapt Krishnaswami’s proofs for
+the empty invariant.
+
+* §10.10. `le_dagger` proves monotonicity of least iteration in
+  scheduler simulation. Back edges and final results can have different
+  relations. Immediate returns must match in both directions. This
+  aligns finite strings of silent rounds, and an infinite string on
+  both sides denotes bottom. Coinduction then matches finite heads.
+  `rle_iterS`, `req_iterS` and `rle_joinP` specialize to regions.
+* §§1.5, 10.10–11. `Below` is pointwise scheduler refinement of
+  open terms. The six `below_*` constructor rules give congruence
+  of its symmetric part `Equivalent`. These semantic equations
+  preserve `Shared` judgments by `equivalent_safe`. They impose
+  **no termination guarantee**. In `choice_divergence`, both trees
+  have exactly the return head, but only `chooseAgain` can repeatedly
+  choose the right branch forever.
+* §§10.8–11. `Shared` uses Krishnaswami’s safety judgment with a
+  common invariant. `share` permits any existing valid region to
+  preserve it as a frame. The rules `shared_spawn`, `shared_seq`,
+  `shared_par`, `shared_case` and `shared_iter` also compose
+  regions that use the shared part. `shared_emp` recovers the original
+  validity. Precision is needed for `safe_and` and `shared_roInv`.
+  Two executions of the same step give the same total successor
+  and frame, so cancellation and precision determine the private
+  successor. Singleton invariants are precise. A semantic promise
+  to keep the part still requires a joined region to give that
+  whole part to the main result.
+
+## Closing, effects and fork
+
+Import [Translation.Thms](Translation/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Translation.Thms`.
+This connects §§1.5 and 10.6 to Krishnaswami’s later operations in
+`lean/SSA/Thread/{Embed,Parts,SafeDLaws,TEq}.lean`.
+
+* `inter_bind_right`, `close_seq`, `close_spawn` and
+  `close_spawn_terms` are equalities of trees. At a spawn boundary
+  even a main region that itself spawns can be closed separately
+  and interleaved with the closed child. Sequencing needs the
+  residual at the precise moment the first main thread returns.
+* `maySpawn` is a conservative Boolean effect. A negative result
+  certifies `Joined` by `collapse_eq`, an exact equality with a
+  lifted first-layer term. The proof uses `joinP_lift` and
+  `iterS_lift`, including silent iterations. `collapse` retains
+  joins, whereas `serialS` eliminates them. A positive result says
+  only that a spawn occurs syntactically. This effect is independent
+  of the original effect algebra and does not license `ro-inv`
+  without the premise that the region keeps its private part.
+* `forkSpawn` translates one spawn boundary into the decorated
+  thread signature. The fork transfers precisely the child's memory
+  and no tokens. The parent detaches the fresh handle before
+  continuing. The child stops with empty memory and tokens.
+  `forget_detached` identifies the erased constructor with the
+  original `Tree.spawn`. `fork_terms` proves the decorated
+  `SafeD` judgment from the original `ValidS` premises and a
+  concrete split, with the child's names known. It preserves the
+  parent's tokens and memory postcondition. Nested computations
+  inside the two closed branches retain the scheduler encoding.
+  This is a safety translation at one boundary. It does not equate
+  schedules or fresh handle traces of the two machines.
+
+## Multiple spawns
+
+Import [Multiple.Thms](Multiple/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Multiple.Thms`.
+This extends §10.12(c) to nested spawns on either side of a spawn.
+The loop postcondition calculation follows Krishnaswami’s
+`ValidS.iter` in `lean/SSA/Ref/Spawn.lean`.
+
+* `serial_structured` takes a `DerS` derivation and the syntactic
+  condition `Structured`. Under the same model, specification and
+  progress hypotheses as `serial_reg`, closing the region agrees
+  with `serialS`. This includes divergence. The induction composes
+  at arbitrary depth via `image_spawn`, `agree_pair_image` and
+  `agree_pair_bind`. In particular a chain of spawns needs no bound
+  on the number of concurrent threads. See `image_twice` for two children.
+* `Structured` requires inhale-free thread leaves. Sequence prefixes,
+  both inputs of a parallel join and each loop body must have negative
+  `maySpawn`. Both branches of a spawn, the suffix of a sequence,
+  the join continuation and both case alternatives may spawn.
+  `close_seq_lift`, `close_par_lift` and `close_iter_lift` justify
+  the boundary conditions as tree equalities.

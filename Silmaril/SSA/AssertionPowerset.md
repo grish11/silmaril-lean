@@ -93,3 +93,143 @@ region may itself allocate and free if the other preserves its domain.
 ```sh
 make check CHECK_TARGETS="+Silmaril.SSA.AssertionPowerset.Instructions.Thms +Silmaril.SSA.AssertionPowerset.Independence.Thms"
 ```
+
+## Derivability on λ_lab terms
+
+[Refinement](AssertionPowerset/Refinement/Defs.lean) uses Krishnaswami’s
+`SSA.LTm` and `SSA.Interp.interpL` directly. Assertions are predicates,
+including logical parameters of arbitrary small types. A label refinement
+is a predicate on its environment, tagged argument and heap. Subtyping is
+reverse inclusion at fixed erasure. A region has a single dummy input.
+
+`Spec.Der` is an inductive typing calculus specialized at one environment
+and input. `Spec.Typed` quantifies over them. A pure branch is checked at
+the value it actually receives. The other injection has false precondition.
+In `op` a ghost and frame are fixed **before** the universally quantified
+result. A heap-indexed cover packages existential elimination with
+consequence. In `fix` a single family of invariants checks every back edge.
+
+This is the full predicate meta-logic of §1.3 with valid entailment.
+It allows heap ghosts, arbitrary predicates and pointwise derivations.
+No theorem here asserts finitary normalization in a weaker first-order
+language or decidability of an entailment.
+
+| Source | API |
+|---|---|
+| S1, §6.4 | [`Spec.run_eq_erased`, `restore_forget`, `forget_restore`](AssertionPowerset/Erasure/Thms.lean). Erased typing is intrinsic. |
+| S2–4 | [`typed_ren`, `typed_subst`, `typed_ssubst_iff`](AssertionPowerset/Refinement/Thms.lean) |
+| S5–6 | `frame_free`, `remove_frame`, `need_der`, `der_iff`, `op_inversion` |
+| S7–8, typing | `typed_eq` transfers typing in both directions through **every** original `SSA.LEqv` equation. |
+| T1, M8 | `typed_sound`, `der_region`, `typed_commute` on actual intrinsically typed terms. |
+
+The [predicate transformer](AssertionPowerset/Requirement/Defs.lean)
+calculates the largest **derivable** precondition from contracts, without
+using the primitive implementations. Its loop is a greatest fixed point.
+[`Req.indexed`](AssertionPowerset/Requirement/Thms.lean) validates the
+original theory, including uniformity by direct and inverse image of
+invariants. Pairing the two indexed interpretations allows the same
+substitution and soundness results to govern both execution and derivability.
+The erasure theorem identifies the execution projection with the original
+interpreter on all environments. In particular, changing a specification
+does not change a run.
+
+The inversion theorem gives one existential clause with a ghost and a
+singleton frame. All continuations admitted by the specification must be
+typable with that frame. Stoup expansion takes the largest derivable
+precondition of the substituted blocks as its intermediate type.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.SSA.AssertionPowerset.Erasure.Thms"
+```
+
+## Equation derivations
+
+[`Spec.Plain` and `Step`](AssertionPowerset/Specialization/Defs.lean)
+record single unconditional λ_lab rules and specialization at immutable
+values. `Plain` uses the original schemas of Neel Krishnaswami,
+`lean/SSA/Lab/Eqv.lean`, at the revision above.
+[`EqDer`](AssertionPowerset/Equations/Defs.lean) retains the actual
+syntax at each input. It has structural rules, congruence for operations,
+stoup sequencing and loops, and effectful simulation with a derivable
+square. Equality of pure values uses the fixed interpretation. In
+particular, pure control can be specialized and reassembled on either
+side. Signature equations use a footprint and require both typings.
+This explicitly allows the framed instance of a signature axiom at a
+leaf. The `ext` switch separately enables the rule proposed in §5.4.
+
+| Source | API |
+|---|---|
+| S2–5 | [`proves_ren`, `proves_subst`, `proves_ssubst`](AssertionPowerset/Equations/Thms.lean), [`eq_union`, `eq_frame_free`, `eq_remove_frame`](AssertionPowerset/Structural/Thms.lean) |
+| §4.5, S7–8 | [`proves_rewrite`, `lift_lab`, `proves_lab`](AssertionPowerset/Lifting/Thms.lean) |
+| S9 | [`Limits.sim_not_conservative`, `rewrite_not_conservative`](AssertionPowerset/Limits/Thms.lean) |
+| T2–3 | `eqder_typed`, `eqder_sound`, `fix_sim`, `proves_sound`, together with `equal_seq`, `equal_frame` and `equal_dagger` |
+| C4 | `proves_test_iff`, `complete_iff_typing`, `Limits.missing_contract` |
+
+The lifting proof inducts on the original derivation, constructs the
+required intermediate typings, and derives conditional uniformity by
+simulation. It needs neither extra schemas nor extensionality. Conversely,
+with trivial specifications, simulation equates a self-loop to an
+effect followed by the self-loop. An erased interpretation in which the
+effect faults separates the terms. Even without simulation, a fixed
+data oracle can equate two constants that another interpretation separates.
+This latter example uses only pure specialization. It does not address
+conservativity for a restricted logic that cannot distinguish the fixed
+data interpretation.
+
+**Correction to C4.** The extensional tests use every heap in
+`P ∗ ⊤` and both endpoints need derivable typings. Completeness for
+all valid equations is then equivalent to completeness of typing.
+Validity of the declared contracts alone does not suffice. The checked
+counterexample implements a heap-preserving return with empty specified
+precondition. Its reflexive equation is valid everywhere but no derivation
+can use the operation at the empty heap. This remains true with the
+entire predicate language available.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.SSA.AssertionPowerset.Limits.Thms"
+```
+
+## Relative completeness with the actual four heap rules
+
+[**`HeapTheory.complete_with_heap_rules`**](AssertionPowerset/HeapRules/Thms.lean)
+proves C4 for the full λ_lab syntax over the four fixed heap operations
+with infinite locations, arbitrary data and arbitrary pure instructions.
+It uses no primitive validity or completeness premise. It does use the
+full meta-logic and the optional extensionality rule. It does not give
+an effective decision procedure or completeness using §4 alone.
+
+[The primitive criterion](AssertionPowerset/Completeness/Thms.lean)
+asks whether every demonic postcondition true of an operation on a
+bare heap is covered by some ghost and local frame of its contract.
+`raw_subset_need` proves this property for every term by induction.
+For a loop, the raw liberal precondition is an inductive invariant,
+so the greatest derivable invariant contains it. `need_eq_wp` identifies
+the calculated requirement with the framed weakest precondition.
+`typing_complete` and `relative_complete` give the general result.
+
+[`HeapTheory.Data.spec`](AssertionPowerset/HeapTheory/Defs.lean)
+uses the source contracts. [`valid` and `precise`](AssertionPowerset/HeapTheory/Thms.lean)
+discharge the criterion by splitting off the accessed cell, or by taking
+the whole heap as the frame when allocating. The read ghost records the
+initial contents. The [syntactic schemas](AssertionPowerset/HeapRules/Defs.lean)
+expose a head operation and its continuation up to pure specialization
+and plain λ_lab equations. `models` checks every schema, `law_typing`
+transfers either typing to the other side, and `derive_law` proves each
+instance **with extensionality and structural framing disabled**.
+`regions` proves commutation on separate preconditions using just the
+primitive kinds occurring in the two terms.
+
+**Scope of S7.** Either typing suffices for all six heap equations and
+the permitted heap exchanges. For abstract operations the situation is
+different. [`OrderExample.exchange_typing_fails`](AssertionPowerset/OrderExample/Thms.lean)
+uses valid empty-footprint specifications. Both orders always return
+`(0, 0)` and preserve the heap. The first contract permits any number.
+The second permits zero or the successor of a ghost chosen before the
+operation. To establish that the second result is zero or the successor
+of the first, one order can set the ghost to the first result. After
+exchange it cannot. Thus even separate footprints and unconditional
+commutation of implementations cannot transfer typing in general.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.SSA.AssertionPowerset.HeapRules.Thms +Silmaril.SSA.AssertionPowerset.OrderExample.Thms"
+```
