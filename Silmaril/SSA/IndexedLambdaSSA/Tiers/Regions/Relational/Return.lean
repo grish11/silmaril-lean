@@ -33,18 +33,20 @@ def sentence (e : Isotope.Institution.Relational.LetCase.Sentence P Γ₀) : Sen
 
 theorem ret_map (g : P ⟶ Q) (x : Program P Γ₀ i) :
     ret (Program.translate g x) = Binary.map g (ret x) := by
-  change _ = Binary.br (L := (index i).exits) (0 : Fin 1) (Argument.map g ((Argument.positional P i.bound i.result).symm x))
+  change _ = Binary.br (L := (index i).exits) (0 : Fin 1)
+    (Argument.map g ((Argument.positional P i.bound i.result).symm x))
   rw [ret, Argument.map, Equiv.apply_symm_apply]
 
 theorem sentence_map (g : P ⟶ Q) (e : Isotope.Institution.Relational.LetCase.Sentence P Γ₀) :
-    sentence (Isotope.Institution.Relational.LetCase.Sentence.translate g e) = (sentence e).map g := by
-  exact congrArg₂ (fun x y => (⟨index e.1, x, y⟩ : Sentence Q)) (ret_map g e.2.1) (ret_map g e.2.2)
+    sentence (Isotope.Institution.Relational.LetCase.Sentence.translate g e) = (sentence e).map g :=
+  congrArg₂ (fun x y => (⟨index e.1, x, y⟩ : Sentence Q)) (ret_map g e.2.1) (ret_map g e.2.2)
 
 theorem observe_ret (M : Structural.Model P) (x : Program P Γ₀ i) :
     Structural.observe M (ret x) =
-      Structural.Tree.br (L := (index i).exits) (0 : Fin 1) (((LetCase.LocallyNameless.Models.syntaxIsInitial
-        P.Instr Γ₀).to M).map x) := by
-  change Structural.Tree.br (L := (index i).exits) (0 : Fin 1) (Structural.operand M ((Argument.positional P i.bound i.result).symm x)) = _
+      Structural.Tree.br (L := (index i).exits) (0 : Fin 1)
+        (((LetCase.LocallyNameless.Models.syntaxIsInitial P.Instr Γ₀).to M).map x) := by
+  change Structural.Tree.br (L := (index i).exits) (0 : Fin 1)
+    (Structural.operand M ((Argument.positional P i.bound i.result).symm x)) = _
   rw [Structural.operand, Equiv.apply_symm_apply]
 
 variable {D : τ → Type v} [ProductModel D] [UnitModel D] [CoproductModel D]

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.IndexedLambdaSSA.Tiers.Regions.Relational.Defs
+public import Silmaril.SSA.IndexedLambdaSSA.Tiers.Regions.Separation
 public import Silmaril.SSA.IndexedLambdaSSA.Institution.Signatures
 import Silmaril.Proofs.SSA.IndexedLambdaSSA.Tiers.Regions.Relational.Transport
 
@@ -36,6 +37,17 @@ theorem loop_zero (R : Fin 0 → τ) (e : Flow D β (append R L))
     (b : ∀ i, Flow D (.snoc β (R i)) (append R L)) (ρ : BoundEnv D β) (z : Output D L) :
     loop R e b ρ z ↔ e ρ (route D R L (.inl z)) :=
   ⟨fun h => h.elim id (fun ⟨s, _⟩ => s.1.elim0), Or.inl⟩
+
+/-- At this input, if neither the entry nor any block can leave the CFG,
+it has no finite successful path. -/
+theorem loop_no_return {c : Nat} (R : Fin c → τ) (e : Flow D β (append R L))
+    (b : ∀ i, Flow D (.snoc β (R i)) (append R L)) (ρ : BoundEnv D β)
+    (he : ∀ z, ¬ e ρ (route D R L (.inl z)))
+    (hb : ∀ i v z, ¬ b i (ρ.snoc v) (route D R L (.inl z))) (z : Output D L) :
+    ¬ loop R e b ρ z := by
+  rintro (h | ⟨s, _, h⟩)
+  · exact he z h
+  · exact Relation.Iterates.not_of_no_return (fun (x : Output D R) y => hb x.1 x.2 y) h
 
 end Control
 
@@ -99,10 +111,27 @@ theorem sat (M : Model D P) (a b : Side p P i) :
   ⟨fun h ρ z => iff_of_eq (congrFun (congrFun h ρ) z),
     fun h => funext fun ρ => funext fun z => propext (h ρ z)⟩
 
+/-- Agreement in the structural syntax model suffices for every relation model. -/
+theorem sat_of_initial (M : Model D P) (a b : Side p P i)
+    (h : ((Structural.indexed p).obj P).Sat (Structural.initial P) (equate a b)) :
+    ((indexed D p).obj P).Sat M (equate a b) :=
+  congrArg (returns M) ((Structural.sat_initial p a b).mp h)
+
 /-- No successful exit can be observed when the exit family is empty. -/
 theorem sat_no_exits (M : Model D P) (a b : Side p P i) (h : i.labels = 0) :
     ((indexed D p).obj P).Sat M (equate a b) :=
   (sat D p M a b).mpr (fun _ z => (Fin.cast h z.1).elim0)
+
+/-- The direct return bypasses the dead block at every parameter type. -/
+theorem returns_deadBlock (M : Model D P) (A : τ) (ρ : BoundEnv D (DeadBlock.index τ).ctx)
+    (z : Output D (DeadBlock.index τ).exits) : returns M (DeadBlock.witness P A) ρ z := by
+  rcases z with ⟨i, x⟩
+  cases Fin.eq_zero i
+  exact .inl ⟨x, (UnitModel.unitEquiv (D := D)).injective (Subsingleton.elim _ _), rfl⟩
+
+theorem sat_deadBlock (M : Model D P) (A B : τ) :
+    ((indexed D p).obj P).Sat M (equate (DeadBlock.quoted P p A) (DeadBlock.quoted P p B)) :=
+  (sat D p M _ _).mpr fun ρ z => iff_of_true (returns_deadBlock D M A ρ z) (returns_deadBlock D M B ρ z)
 
 def compare {α : Type} (p q : Profile) (V : Ty α → Type v)
     [ProductModel V] [UnitModel V] [CoproductModel V] :
