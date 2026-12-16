@@ -1,9 +1,10 @@
 module
 
-public import Silmaril.SSA.SimpleProfiles.Nominal.SQLite
+public import Silmaril.SSA.SimpleProfiles.Nominal.Packets
 public import Silmaril.SSA.SimpleProfiles.Thms
 import Silmaril.Proofs.SSA.SimpleProfiles.Nominal.Execution
 import Silmaril.Proofs.SSA.SimpleProfiles.Nominal.Views
+import Silmaril.Proofs.SSA.SimpleProfiles.Nominal.Packets
 
 /-! # Checked object views and compatibility with the scalar profiles -/
 
@@ -134,5 +135,24 @@ theorem file_checked (os : Objects) (g : Grants) (h : Heap) (p out : BitVec 64)
     runMemory os g (fileProgram.tree (p, out, ())) h = (memjrnlFileSize p out).runMem g h := by
   rw [← file_plain]; apply runMemory_eq
   exact ⟨rd, fun _ => ⟨wr, trivial⟩⟩
+
+open SQLite.CallsABI.Nominal (PtrSpec PtrContext DataPtr pointer_roundtrip)
+
+/-- Recovery through the shared checker retains the descriptor, provenance,
+address space, span and access obligations. -/
+theorem packetOrigin_checked (ctx : PtrContext Nat) (expected : PtrSpec)
+    (p : DataPtr Nat "void") (o : Origin) (ok : packetOrigin? s ctx expected p = some o) :
+    p.metadata = expected ∧ p.origin = some o.loc ∧ o.tag = expected.tag ∧
+      o.space = expected.space ∧ o.capacity = expected.extent.size ∧
+      ctx.fits expected p.bits o.loc o.block :=
+  Proofs.SSA.SimpleProfiles.Nominal.packetOrigin_checked s ctx expected p o ok
+
+/-- Lower a valid typed string through the void packet checker. Both
+the null branch and denial of the separate byte grant are preserved. -/
+theorem lengthPacket_eq (ctx : PtrContext Nat) (p : DataPtr Nat lengthSpec.tag)
+    (ok : p.valid length.locals ctx lengthSpec) (g : Grants) (h : Heap) :
+    lengthPacket ctx p.voidPtr g h = (sqlite3_str_length p.bits).runMem g h := by
+  rw [lengthPacket, pointer_roundtrip _ _ _ p ok]
+  exact length_checked _ _ _ _ (Proofs.SSA.SimpleProfiles.Nominal.lengthPacket_live ctx p ok)
 
 end Silmaril.SSA.SimpleProfiles.Nominal

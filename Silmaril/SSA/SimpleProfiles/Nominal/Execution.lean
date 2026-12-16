@@ -19,6 +19,7 @@ structure Origin where
   space : Nat
   loc : Location Nat
   block : Block
+  capacity : Nat
 
 /-- Authoritative liveness and provenance supplied by the front end.
 Use only when each (tag, address) denotes a unique origin in this world. -/
@@ -28,7 +29,7 @@ structure Objects where
 
 def Origin.valid (o : Origin) (os : Objects) (p : Ptr s) (extent : Extent) (addr : BitVec 64) :
     Prop :=
-  o.tag = p.tag ∧ o.space = 0 ∧ addr ≠ 0#64 ∧ extent.valid ∧
+  o.tag = p.tag ∧ o.space = 0 ∧ addr ≠ 0#64 ∧ (extent.valid ∧ extent.size ≤ o.capacity) ∧
   o.loc.address o.block = addr.toNat ∧ o.loc.within os.live o.block extent
 
 instance (o : Origin) (os : Objects) (p : Ptr s) (extent : Extent) (addr : BitVec 64) :

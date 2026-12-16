@@ -43,7 +43,7 @@ example : (fileSize.recoverCell? "FileChunk" (.field ["pNext"])
 private def block : Block := ⟨64, 80⟩
 
 private def object (tag : String) (space := 0) (off := 0) : Origin :=
-  ⟨tag, space, ⟨1, off⟩, block⟩
+  ⟨tag, space, ⟨1, off⟩, block, 80⟩
 
 private def table (o : Origin) : Objects where
   live id := if id = 1 then some block else none
@@ -83,7 +83,7 @@ private def locks (childId : Nat) : Objects where
   live _ := some block
   origin tag _ :=
     let id := if tag = "sqlite3_mutex" then 1 else childId
-    some ⟨tag, 0, ⟨id, 0⟩, block⟩
+    some ⟨tag, 0, ⟨id, 0⟩, block, 80⟩
 
 example : mutex.live (locks 1) 64#64 ∧ mutex.live (locks 2) 64#64 = false := by decide +kernel
 
@@ -105,5 +105,45 @@ example (heap : Heap) :
       some (0#32, heap) := by
   erw [file_checked _ _ _ _ _ (by decide +kernel) (by decide +kernel), ← fileSize_tree]
   exact fileSize_alias _ _ _ _ (by decide +kernel) (by decide +kernel) rfl
+
+/-! Data-pointee erasure and snapshot validation. -/
+
+open SQLite.CallsABI.Nominal (PtrContext DataPtr)
+
+-- Only the type set is deduplicated. Argument order and multiplicity survive.
+example : fileSize.spec.voidPtr.self.sig.params = [.ptr "void", .ptr "void"] ∧
+    fileSize.locals.allows .voidPtr (.atom .i64) ∧
+    fileSize.locals.allows .voidPtr (.record "FilePoint") ∧
+    length.locals.allows .typed .i1 := by decide +kernel
+
+example : viaVoid enterProgram.term = eraseTerm enterProgram.term := viaVoid_eq _
+
+private def ctx : PtrContext Nat where
+  live _ := good.live
+  objectAt _ _ tag ext := tag == "sqlite3_str" && ext == strLayout.extent
+  readable _ _ _ := true
+  writable _ _ _ := false
+
+private def pkt : DataPtr Nat "sqlite3_str" := ⟨64#64, some ⟨1, 0⟩, lengthSpec⟩
+
+example : (lengthPacket ctx pkt.voidPtr g h).map Prod.fst = some 42#32 := by decide +kernel
+
+example : (lengthPacket ctx ⟨0#64, none, lengthSpec⟩ ⟨[], []⟩ h).map Prod.fst = some 0#32 :=
+  by decide +kernel
+
+example : (lengthPacket ctx { pkt.voidPtr with origin := none } g h).isNone := by decide +kernel
+
+example : (lengthPacket { ctx with readable := fun _ _ _ => false } pkt.voidPtr g h).isNone :=
+  by decide +kernel
+
+example : (lengthPacket ctx
+    { pkt.voidPtr with metadata := { lengthSpec with read := false } } g h).isNone :=
+  by decide +kernel
+
+example : (lengthPacket ctx ⟨0#64, none, { lengthSpec with nullable := false }⟩ g h).isNone :=
+  by decide +kernel
+
+example : nChar.live (table { object "sqlite3_str" with capacity := 8 }) 64#64 = false :=
+  by decide +kernel
 
 end Silmaril.SSA.SimpleProfiles.Nominal.Tests
