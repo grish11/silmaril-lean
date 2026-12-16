@@ -91,4 +91,32 @@ example (d : Direction) (l o : Prop) : MonoidalCategory (Obj d l o) := inferInst
 example (F : Type) [Family.{_,0,0} F] : Tuple (Pair F Nil) ≃ Tuple F × Tuple Nil :=
   Pair.tupleEquiv F Nil
 
+abbrev Boxed := Column (UInt32 × Unit)
+
+def wrap : Reindex Word Boxed where
+  tags := Equiv.refl Unit
+  values _ := ⟨fun n => (n, ()), Prod.fst, fun _ => rfl, fun _ => rfl⟩
+
+example (n : UInt32) : push wrap.toPush ⟨(), n⟩ = ⟨(), (n, ())⟩ := rfl
+example (n : UInt32) : pull wrap.toPull (fun _ => (n, ())) () = n := rfl
+example : (wrap.trans wrap.symm).toPull = wrap.symm.toPull.comp wrap.toPull :=
+  Reindex.toPull_trans _ _
+
+-- One positional argument followed by arbitrarily many possible keywords.
+-- Only the left component has a declaration order.
+abbrev Keywords : Descriptor String "keywords" := .mk
+instance : Family Keywords := ⟨String, fun _ => String⟩
+instance : Labels Keywords := ⟨some⟩
+local instance : Labels Word := Labels.absent Word
+
+abbrev Args := Pair Word Keywords
+local instance : Positions Args := ⟨Sum.elim (fun s => some (toFin Word s).val) (fun _ => none)⟩
+
+example : ExactlyOne Args := by rintro (s | t) h <;> cases h
+example : position? Args (Sum.inl ()) = some 0 := rfl
+example : label? Args (Sum.inr "color") = some "color" := rfl
+example : True := by
+  fail_if_success have : Ordered Args := inferInstance
+  trivial
+
 end Silmaril.ValueFamily.Algebra.Examples

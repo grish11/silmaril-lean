@@ -2,7 +2,8 @@
 
 [Value reflection](value-families.md) associates a tag type and a payload type
 at each tag with a family key. The algebra takes descriptors from arbitrary
-domains and works with tags and payload types in `Type`. It requires no ABI, storage tree or codec.
+domains and works with tags and payload types in `Type`. It requires no ABI,
+storage tree or codec.
 
 ## Read a column in two representations
 
@@ -79,6 +80,8 @@ The views use core reflection directly and install no global instances.
 [Algebra.Equiv](../../Silmaril/Prelude/ValueFamily/Algebra/Equiv.lean)
 exposes `Pair.tupleEquiv`, `Pair.payloadEquiv` and both maps from a core
 `Reindex`. Its push agrees with `payloads` and its pull with `tuples.symm`.
+Both conversions send `Reindex.refl` to `Map.id` and `e.trans f` to
+the composition of the corresponding maps.
 
 ## Require structural agreement
 
@@ -107,7 +110,12 @@ declaration order.
 
 The [clients](../../Silmaril/Prelude/ValueFamily/Algebra/Examples.lean)
 exercise colliding names, repeated selection, overlapping injection and both
-functors. Run from the repository root.
+functors. The mixed argument example pairs one positional argument with
+arbitrarily many possible keywords. Its explicit `Positions` assigns a
+number only to the left arm. It has `ExactlyOne` and needs no `Ordered`
+instance for the whole family.
+
+Run from the repository root.
 
 ```sh
 lake build --wfail +Silmaril.Prelude.ValueFamily.Algebra.Axioms

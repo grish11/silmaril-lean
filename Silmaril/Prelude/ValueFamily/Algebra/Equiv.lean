@@ -36,6 +36,15 @@ def Reindex.toPush (e : Reindex F G) : Push F G :=
 def Reindex.toPull (e : Reindex F G) : Pull F G :=
   Map.of e.tags fun t => (e.values t).invFun
 
+@[simp] theorem Reindex.toPush_refl : (Reindex.refl F).toPush = Map.id .push F := rfl
+@[simp] theorem Reindex.toPull_refl : (Reindex.refl F).toPull = Map.id .pull F := rfl
+
+theorem Reindex.toPush_trans (e : Reindex F G) (f : Reindex G H) :
+    (e.trans f).toPush = f.toPush.comp e.toPush := rfl
+
+theorem Reindex.toPull_trans (e : Reindex F G) (f : Reindex G H) :
+    (e.trans f).toPull = f.toPull.comp e.toPull := rfl
+
 theorem Reindex.push_eq (e : Reindex F G) (x : Payload F) :
     push e.toPush x = e.payloads x := rfl
 
