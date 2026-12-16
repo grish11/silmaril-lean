@@ -5,6 +5,7 @@ public import Silmaril.SSA.HeapTypicality.Blocks.Thms
 import Silmaril.Proofs.SSA.BaseStructure.Rules
 import Silmaril.Proofs.SSA.BaseStructure.Then
 import Silmaril.Proofs.SSA.BaseStructure.Model
+import Silmaril.Proofs.SSA.BaseStructure.Frame
 
 /-!
 # Base structural metatheory
@@ -76,5 +77,33 @@ theorem heap_represents (N : Type) [DecidableEq N] [Infinite N] :
 theorem heap_then (N : Type) [DecidableEq N] [Infinite N] :
     ThenLaws (HeapTypicality.effects N) :=
   Proofs.heap_then N
+
+theorem heap_frame (N : Type) [DecidableEq N] [Infinite N] :
+    FrameLaw (HeapTypicality.effects N) :=
+  Proofs.heap_frame N
+
+/-! ## S5 and simultaneous elimination -/
+
+/-- (S5), in the form of the induction. -/
+theorem frameOK {R : Rule → Prop} {j : Judg I 𝓔}
+    (f : FrameLaw 𝓔)
+    (h : On Sg 𝓔 R j) : FrameOK Sg (Rule.NoFrame R) j :=
+  Proofs.frameOK f h
+
+/-- S5 preserves every other rule restriction exactly. -/
+theorem noFrame {R : Rule → Prop} {j : Judg I 𝓔} (f : FrameLaw 𝓔)
+    (h : On Sg 𝓔 R j) : On Sg 𝓔 (Rule.NoFrame R) j :=
+  Proofs.noFrame f h
+
+/-- All four base frame rules can be removed at once. -/
+theorem der_iff_noFrame (f : FrameLaw 𝓔) {j : Judg I 𝓔} :
+    Der Sg 𝓔 j ↔ On Sg 𝓔 (Rule.NoFrame (fun _ => True)) j :=
+  Proofs.der_iff_noFrame f
+
+/-- Neither elimination reintroduces the other's excluded rules. -/
+theorem der_iff_noThen_noFrame (f : ThenLaws 𝓔) (rep : Represents 𝓔) (g : FrameLaw 𝓔)
+    {j : Judg I 𝓔} :
+    Der Sg 𝓔 j ↔ On Sg 𝓔 (Rule.NoFrame (fun c => c ≠ .thenReg ∧ c ≠ .thenLab)) j :=
+  Proofs.der_iff_noThen_noFrame f rep g
 
 end SSA.BaseStructure

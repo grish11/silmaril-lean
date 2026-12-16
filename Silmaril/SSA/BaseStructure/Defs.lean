@@ -63,4 +63,22 @@ def ThenOK (Sg : Specs I) (R : Rule → Prop) : Judg I 𝓔 → Prop
   | .eqReg L r r' P => On Sg 𝓔 R (.eqReg L r r' P)
   | .eqLab L t t' M => On Sg 𝓔 R (.eqLab L t t' M)
 
+/-- (F6) for extending a precondition by a separating frame. -/
+def FrameLaw (𝓔 : EffAlg I) : Prop :=
+  ∀ {Γ : Ctx S} {P : Assn I Γ} {a b : 𝓔.E Γ} (F : Assn I Γ),
+    𝓔.le P a b → 𝓔.le (P.star F) a b
+
+/-- The rules of `R` other than the rules `frame`, of typing and of equality. -/
+def Rule.NoFrame (R : Rule → Prop) (c : Rule) : Prop :=
+  R c ∧ c ≠ .frameReg ∧ c ≠ .frameLab ∧ c ≠ .frameEq ∧ c ≠ .frameEqLab
+
+/-- What (S5) says of a judgement: it is derivable beside every frame, with the rules `R`. -/
+def FrameOK (Sg : Specs I) (R : Rule → Prop) : Judg I 𝓔 → Prop
+  | .reg (Γ := Γ) μ L r P ε => ∀ F : Assn I Γ, On Sg 𝓔 R (.reg μ (L.star F) r (P.star F) ε)
+  | .lab (Γ := Γ) μ L t M => ∀ F : Assn I Γ, On Sg 𝓔 R (.lab μ (L.star F) t (M.star F))
+  | .eqReg (Γ := Γ) L r r' P => ∀ F : Assn I Γ,
+      On Sg 𝓔 R (.eqReg (L.star F) r r' (P.star F))
+  | .eqLab (Γ := Γ) L t t' M => ∀ F : Assn I Γ,
+      On Sg 𝓔 R (.eqLab (L.star F) t t' (M.star F))
+
 end SSA.BaseStructure

@@ -42,4 +42,7 @@ theorem heap_then (N : Type) [DecidableEq N] [Infinite N] :
     exact Fx.le_iff.mpr fun _ hp => Fx.has_both.mpr
       ⟨(Fx.has_both.mp hp).1, Fx.le.has h (Fx.has_both.mp hp).2⟩
 
+theorem heap_frame (N : Type) [DecidableEq N] [Infinite N] :
+    FrameLaw (HeapTypicality.effects N) :=
+  fun _ h => h
 end SSA.BaseStructure.Proofs

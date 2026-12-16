@@ -35,3 +35,15 @@ concurrent rule, base `thenLab` accepts any `Fx`. `Represents` supplies a
 preimage at each context when this rule is permitted. We do not deduce
 surjectivity or these laws from the weaker soundness interface `Ref.EffAlg`.
 `heap_represents` and `heap_then` discharge them for `HeapTypicality.effects`.
+
+## Separating frames (§1.5, S5)
+
+`frameOK` constructs a derivation beside an arbitrary frame without using
+`frameReg`, `frameLab`, `frameEq` or `frameEqLab`. This uses only
+`FrameLaw`, the frame clause of (F6) for the precondition-indexed order.
+`noFrame` specializes to the empty frame and adds no rules. The parallel
+threads and the premise with a unique heap in `replace` retain their
+original types. In `ax` the two frames combine. In `fixSim` framing commutes
+with setting the label effects. `der_iff_noFrame` and
+`der_iff_noThen_noFrame` give the unrestricted equivalences.
+`heap_frame` proves the order property for the standard heap.
