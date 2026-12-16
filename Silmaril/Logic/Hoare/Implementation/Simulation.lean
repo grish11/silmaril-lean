@@ -41,6 +41,10 @@ theorem Simulation.chain_post (h : Simulation R s t) (k : Simulation S t r)
     (chain R S).lowerPost p q u v ↔ S.lowerPost (R.lowerPre p) (R.lowerPost p q) u v :=
   Proofs.chain_post h k p q hv
 
+theorem chain_assoc {Z W : Type*} (R : Representation A B X Y) (S : Representation X Y U V)
+    (T : Representation U V Z W) : chain (chain R S) T = chain R (chain S T) :=
+  Proofs.chain_assoc R S T
+
 theorem chain_pre (p : A → Prop) :
     (chain R S).lowerPre p = S.lowerPre (R.lowerPre p) :=
   funext fun _ => propext

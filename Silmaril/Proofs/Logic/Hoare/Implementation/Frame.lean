@@ -45,4 +45,14 @@ theorem map_sep
   rw [← hp]
   exact (hy (π x) rfl hx).2 (Prod.map ret π y) rfl
 
+theorem saved_accepts {A B F : Type*} (x : A × F) (y : B × F) (q : B → Prop) :
+    (saved A B F).accepts x.1 q x y ↔ q y.1 ∧ y.2 = x.2 := by
+  constructor
+  · rintro ⟨⟨b, rfl⟩, test⟩
+    exact ⟨test b rfl, rfl⟩
+  · rintro ⟨hq, e⟩
+    refine ⟨⟨y.1, Prod.ext rfl e⟩, ?_⟩
+    rintro b rfl
+    exact hq
+
 end Silmaril.Logic.Hoare.Implementation.Proofs

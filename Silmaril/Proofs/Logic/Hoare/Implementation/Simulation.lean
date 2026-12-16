@@ -72,4 +72,18 @@ theorem chain_post (h : Simulation R s t) (k : Simulation S t r)
     rintro b ⟨x, y, e₁, e₂, dy, db⟩
     exact ((all x e₂ ⟨a, e₁, ha⟩).2 y dy a e₁ ha).2 b db
 
+theorem chain_assoc {Z W : Type*} (R : Representation A B X Y) (S : Representation X Y U V)
+    (T : Representation U V Z W) : chain (chain R S) T = chain R (chain S T) := by
+  apply congrArg₂ Representation.mk
+  · funext a z
+    exact propext ⟨fun ⟨u, ⟨x, e₁, e₂⟩, e₃⟩ => ⟨x, e₁, u, e₂, e₃⟩,
+      fun ⟨x, e₁, u, e₂, e₃⟩ => ⟨u, ⟨x, e₁, e₂⟩, e₃⟩⟩
+  · funext a z w b
+    apply propext
+    constructor
+    · rintro ⟨u, v, _, e₃, d₃, x, y, e₁, e₂, d₂, d₁⟩
+      exact ⟨x, y, e₁, ⟨u, e₂, e₃⟩, ⟨u, v, e₂, e₃, d₃, d₂⟩, d₁⟩
+    · rintro ⟨x, y, e₁, _, ⟨u, v, e₂, e₃, d₃, d₂⟩, d₁⟩
+      exact ⟨u, v, ⟨x, e₁, e₂⟩, e₃, d₃, x, y, e₁, e₂, d₂, d₁⟩
+
 end Silmaril.Logic.Hoare.Implementation.Proofs

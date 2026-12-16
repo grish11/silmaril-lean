@@ -24,6 +24,17 @@ def place (pick : Single → Selected) (ok : ∀ f, Selects f (pick f)) :
 /-- Compose the two arrows in the existing category of typed logics. -/
 def implementation := assemble.comp (place install installed)
 
+theorem implementation_pre (p : Set Nat) (x : State) :
+    x ∈ (show Set State from implementation.pre (i := ()) p) ↔ x.1.1 ∈ p :=
+  Iff.rfl
+
+/-- Composing the logic maps retains both frame checks. -/
+theorem implementation_post (q : Nat → Nat → Prop) (x y : State) :
+    implementation.post (i := ()) (o := ()) q x y ↔
+      q x.1.1 y.1.1 ∧ y.1.2 = x.1.2 ∧ y.2 = x.2 := by
+  change (saved _ _ _).accepts x.1 (fun b => (saved _ _ _).accepts x.1.1 (q x.1.1) x.1 b) x y ↔ _
+  rw [saved_accepts, saved_accepts, and_assoc]
+
 /-- The containing table can have arbitrary other functions. -/
 theorem selected_total {n : Nat} {g : Selected} (ok : Selects (add n) g) :
     Plain.TotalCorrectness (Plain.logicFor Selected images) Set.univ g (contract n) :=

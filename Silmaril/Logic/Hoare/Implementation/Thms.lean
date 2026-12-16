@@ -17,6 +17,10 @@ theorem sim_carry {A : Type*} {B F : Type u} [Nonempty F] (s : A → Behavior B)
     Simulation (saved A B F) s (carry s) :=
   Proofs.sim_carry s
 
+theorem saved_accepts {A B F : Type*} (x : A × F) (y : B × F) (q : B → Prop) :
+    (saved A B F).accepts x.1 q x y ↔ q y.1 ∧ y.2 = x.2 :=
+  Proofs.saved_accepts x y q
+
 variable {S T : Resource} {X Y : Type} {π : T.carrier → S.carrier} {ret : Y → X}
     {s : S.carrier → Behavior (X × S.carrier)} {t : T.carrier → Behavior (Y × T.carrier)}
 
