@@ -136,6 +136,13 @@ two inverse laws. Each record can select its own packing policy.
 A value isomorphism supplies no byte encoding, layout equality or
 permission to reinterpret memory.
 
+Both `Pair Nil F` and `Pair F Nil` preserve the leaf vocabulary of
+`F`, even when the empty side is a nested pair of units. `EmptyTags`
+proves there is no field on that side. A record made entirely of
+units defaults to `ScalarABI.CScalar`. To select a different vocabulary
+for such a record, use `letI := FieldTrees.empty abi (Pair Nil Nil) ι`.
+Two nonempty sides still need trees in the same vocabulary.
+
 The [padding example](../../Silmaril/Prelude/ValueFamily/CStruct/Examples.lean)
 uses a header with a 32-bit number and an 8-bit flag, followed by a
 one-byte mode. On x86-64 System V the natural header occupies 8 bytes,

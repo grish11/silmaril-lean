@@ -87,6 +87,40 @@ example : True := by
   fail_if_success have : LayoutIso Reading (CStruct sysv Number) := inferInstance
   trivial
 
+section Units
+
+variable {Fam : Type} [FamilyClass.{0,0,0} Fam] (f : Fam) [Ordered f] [Labels f]
+  (abi : ScalarABI.Target) [FieldLayouts abi f] [FieldTrees abi f Nat]
+
+example : HasLayoutTree (CStruct abi (Pair Nil f)) Nat := inferInstance
+example : HasLayoutTree (CStruct abi (Pair f Nil)) Nat := inferInstance
+example : CReflect.CTypeLikeIn abi (CStruct abi (Pair (Pair Nil Nil) f)) Nat := inferInstance
+example : CReflect.CTypeLike (CStruct abi (Pair f (Pair Nil Nil))) Nat := inferInstance
+
+example (t : Tag f) :
+    (fieldProvider abi (Pair Nil (Pair f Nil)) (Sum.inr (Sum.inl t))).tree =
+      (fieldProvider abi f t).tree := rfl
+
+example : (treeOf (CStruct abi (Pair Nil f))).layout = layoutOf (CStruct abi (Pair Nil f)) :=
+  HasLayoutTree.layout_eq
+example : CReflect.CTypeLike (CStruct abi (Pair Nil Nil)) ScalarABI.CScalar := inferInstance
+example : (treeOf (CStruct abi (Pair Nil Nil))).layout = layoutOf (CStruct abi (Pair Nil Nil)) :=
+  HasLayoutTree.layout_eq
+
+example : HasLayoutTree (CStruct abi (Pair Nil Nil)) Nat := by
+  letI := FieldTrees.empty abi (Pair Nil Nil) Nat
+  infer_instance
+
+example : ¬ EmptyTags Number := fun h => h.absurd (0 : Fin 1)
+
+example : True := by
+  have : FieldTrees abi Number ScalarABI.CScalar := inferInstance
+  have : FieldTrees abi f Nat := inferInstance
+  fail_if_success have : HasLayoutTree (CStruct abi (Pair f Number)) Nat := inferInstance
+  trivial
+
+end Units
+
 section Abstract
 
 variable {Fam : Type _} (F : Fam) [Family.{_,0,0} F]
