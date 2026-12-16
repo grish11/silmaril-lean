@@ -25,6 +25,29 @@ local notation "J" => Implementation.model (implementation N)
 theorem support (v : Val N) : supp (𝔸 := N) (encode v) = supp v := by
   cases v <;> simp [encode, Val.supp_num]
 
+theorem standardNoPrivate (f : SEOp) (a : (Std.model N).ty (sig.esrc f)) (hf : f ≠ .alloc)
+    {w : Heap N} {O : Set (Res N ((Std.model N).ty (sig.etrg f) × Heap N))}
+    (h : (Std.mach N).step ⟨f, a⟩ w = some O) {o} (ho : o ∈ O) :
+    ∃ x u, o = Res.mk ∅ (x, u) := by
+  cases f with
+  | alloc => exact (hf rfl).elim
+  | read =>
+    obtain ⟨b, rfl⟩ := Std.readOnly_read a w O h
+    exact ⟨b, w, ho⟩
+  | write =>
+    obtain ⟨l, v⟩ := a
+    rw [Std.step_write, ite_eq_left (Std.write_ne_none (h.trans_ne (Option.some_ne_none _)))] at h
+    rw [← Option.some.inj h] at ho
+    exact ⟨_, _, ho⟩
+  | free =>
+    rw [Std.step_free, ite_eq_left (Std.free_ne_none (h.trans_ne (Option.some_ne_none _)))] at h
+    rw [← Option.some.inj h] at ho
+    exact ⟨_, _, ho⟩
+  | ch =>
+    rw [Std.step_ch] at h
+    rw [← Option.some.inj h] at ho
+    rcases ho with h | h <;> exact ⟨_, w, h⟩
+
 /-- Every outcome of a nonfresh operation is unrestricted, even away
 from its specification precondition (last clause of I5). -/
 theorem noPrivate (f : SEOp) (a : (J).ty (sig.esrc f)) (hf : f ≠ .alloc)
@@ -38,20 +61,9 @@ theorem noPrivate (f : SEOp) (a : (J).ty (sig.esrc f)) (hf : f ≠ .alloc)
     exact ⟨b, w, ho⟩
   | write =>
     obtain ⟨l, v⟩ := a
-    change (mach N).step ⟨SEOp.write, (l, encode v)⟩ w = _ at h
-    rw [Std.step_write, ite_eq_left (Std.write_ne_none (h.trans_ne (Option.some_ne_none _)))] at h
-    rw [← Option.some.inj h] at ho
-    exact ⟨_, _, ho⟩
-  | free =>
-    change (mach N).step ⟨SEOp.free, a⟩ w = _ at h
-    rw [Std.step_free, ite_eq_left (Std.free_ne_none (h.trans_ne (Option.some_ne_none _)))] at h
-    rw [← Option.some.inj h] at ho
-    exact ⟨_, _, ho⟩
-  | ch =>
-    change (mach N).step ⟨SEOp.ch, a⟩ w = _ at h
-    rw [Std.step_ch] at h
-    rw [← Option.some.inj h] at ho
-    rcases ho with h | h <;> exact ⟨_, w, h⟩
+    exact standardNoPrivate .write (l, encode v) hf h ho
+  | free => exact standardNoPrivate .free a hf h ho
+  | ch => exact standardNoPrivate .ch a hf h ho
 
 /-- Only free can release an address. This includes arbitrary
 representatives of an allocation exit. -/
