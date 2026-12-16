@@ -94,4 +94,19 @@ theorem uniform_commute {f g : Kind} {a : D.Input f} {b : D.Input g}
   rw [h d, funext (fun x => i x d), j d, funext (fun y => s y d)]
   exact independent D _ _ _ _ e e' sep _ fun x y => under D d (m x y)
 
+private theorem same_env {Γ : Ctx (sig D)} (γ : (spec D c).Env Γ) :
+    env (C := spec D c) (spec D c).impl.eop γ = γ := by
+  induction Γ with
+  | nil => rfl
+  | cons A Γ ih => exact Prod.ext (ih γ.1) rfl
+
+private theorem unchanged (p : (spec D c).Point L) : under D c p = p.eval.1 := by
+  unfold under point
+  rw [same_env]
+
+theorem models_uniform (c : Call D) : (spec D c).Models (uniform D c) := by
+  intro L p q F h
+  have e := h c
+  rwa [unchanged, unchanged] at e
+
 end Silmaril.SSA.PowersetC1.Proofs

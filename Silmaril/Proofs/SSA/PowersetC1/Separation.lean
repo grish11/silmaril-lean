@@ -102,17 +102,18 @@ private theorem distinct (a : Input D) :
   have := t ((), Heap.cell a.1 a.2) ⟨_, rfl, join_emp _⟩
   cases this _ rfl
 
-theorem not_proves (a : Input D) {G : (spec D c).Schemas}
+theorem not_at (a : Input D) {U : Set D.State} (hu : emp ∈ U)
+    {Q : Post D.State Bit} {fr : Bool} {G : (spec D c).Schemas}
     (hg : ∀ {L} (p q : (spec D c).Point L) F, G p q F → uniform D c p q F) :
-    ¬ (spec D c).Proves G false (forward D) (constant D) (fun _ _ => {emp}) (fun _ _ => {emp}) := by
+    ¬ (spec D c).EqDer G false fr
+      ⟨forward D, ((), a), .unit⟩ ⟨constant D, ((), a), .unit⟩ U Q := by
   intro h
   let d : Actions (spec D c) := (spec D (extra D)).impl.eop
   have m : (replace (spec D c) d).Models (transport d G) := by
     rintro _ _ _ _ ⟨p, q, k, rfl, rfl⟩
     exact hg p q _ k (extra D)
-  have e := equal_up (C := replace (spec D c) d) (valid_extra D) m
-    (change_model d (h ((), a) .unit))
-  have eq := e.2.2 emp ⟨emp, emp, rfl, trivial, join_emp _⟩ emp emp (join_emp _)
+  have e := equal_up (C := replace (spec D c) d) (valid_extra D) m (change_model d h)
+  have eq := e.2.2 emp ⟨emp, emp, hu, trivial, join_emp _⟩ emp emp (join_emp _)
   simp only [forward, constant, point, Spec.Point.eval, Spec.eval, Interp.interpL,
     Interp.interpP, Interp.var] at eq
   exact distinct D a eq

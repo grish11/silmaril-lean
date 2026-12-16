@@ -40,11 +40,19 @@ theorem equivalent (ok : (spec D c).Valid) :
     (spec D c).Equivalent (forward D) (constant D) (fun _ _ => {emp}) (fun _ _ => {emp}) :=
   Proofs.equivalent D c ok
 
+/-- Failure already at one fixed argument and any exit refinement. -/
+theorem not_at (a : Input D) {U : Set D.State} (hu : emp ∈ U)
+    {Q : Post D.State Bit} {fr : Bool} {G : (spec D c).Schemas}
+    (hg : ∀ {L} (p q : (spec D c).Point L) F, G p q F → uniform D c p q F) :
+    ¬ (spec D c).EqDer G false fr
+      ⟨forward D, ((), a), .unit⟩ ⟨constant D, ((), a), .unit⟩ U Q :=
+  Proofs.not_at D c a hu hg
+
 /-- No proof even with pointwise specialization, arbitrary covers,
 effectful simulation and all uniformly valid heap equations. -/
 theorem not_proves (a : Input D) {G : (spec D c).Schemas}
     (hg : ∀ {L} (p q : (spec D c).Point L) F, G p q F → uniform D c p q F) :
     ¬ (spec D c).Proves G false (forward D) (constant D) (fun _ _ => {emp}) (fun _ _ => {emp}) :=
-  Proofs.not_proves D c a hg
+  fun h => not_at D c a (U := {emp}) rfl hg (h ((), a) .unit)
 
 end Silmaril.SSA.PowersetC1

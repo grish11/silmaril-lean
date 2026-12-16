@@ -109,7 +109,7 @@ abbrev Leaves := ∀ {I : Type u} {Γ : Ctx S} {L : S.LTy}, Reg S Γ L → Reg S
   Pred C I Γ .reg → Pred C I Γ (.lab L) → Prop
 
 /-- The most liberal leaves obtained from pointwise schemas.
-One can restrict these to literal axiom and instruction instances. -/
+One can restrict these to instances of signature and instruction equations. -/
 def fromSchemas (G : C.Schemas) : Leaves.{u} C := fun t s U _ =>
   ∀ i γ, ∃ F, G ⟨t, γ, .unit⟩ ⟨s, γ, .unit⟩ F ∧ U i γ .unit ⊆ star F Set.univ
 

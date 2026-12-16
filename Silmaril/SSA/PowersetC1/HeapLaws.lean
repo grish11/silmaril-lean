@@ -63,4 +63,8 @@ theorem uniform_commute {f g : Kind} {a : D.Input f} {b : D.Input g}
     uniform D c p q (star ((D.spec.contract f a).pre e) ((D.spec.contract g b).pre e')) :=
   Proofs.uniform_commute D m e e' sep h i j s
 
+/-- Even the liberal leaf theory is consistent with every implementation. -/
+theorem models_uniform (c : Call D) : (spec D c).Models (uniform D c) :=
+  Proofs.models_uniform D c
+
 end Silmaril.SSA.PowersetC1
