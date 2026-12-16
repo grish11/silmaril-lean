@@ -89,8 +89,22 @@ heaps in the precondition. **Powerset** compares all their extensions.
   Each has a normal proof of the continuation at `Post[v,e,x] ∗ F`
   with the requested exits. Neither `e` nor `F` mentions `x`.
   Parameters are fresh for the program and exits. They are local to
-  each disjunct. Moving an unused binder over another disjunct
-  can erase that disjunct when the sort is empty.
+  each disjunct.
+* **S6 and the order of quantifiers.** [`typing_of_prenex`][prenex]
+  also accepts one shared prefix `∃ ys. ⋁ᵢ (Pre[v,eᵢ] ∗ Fᵢ)`.
+  [`PrenexExample.normal` and `no_prenex`][prenex] refute its necessity
+  under E1–E5, even with arbitrary new frames and ghosts. Add two
+  instructions on unit. The first takes a ghost `g` and changes
+  `entry(g)` to `exit(g)`. The second requires
+  `exit(c) ∨ ∃ y. exit(j(y))`. Type the composite under the analogous
+  disjunction of entries, using ghosts `c` and `j(y)` respectively.
+  In one test of the schemas the sort of `y` is empty, so a shared
+  prefix cannot bind it. In the other test only the second entry
+  passes. A ghost variable could supply its value, but the entire
+  resource is owned. At the empty resource the frame cannot exclude
+  a third ghost whose post defeats the second instruction. Both
+  tests respect E1–E5. They constrain finite proofs and make no
+  claim about which operations satisfy their contracts on real heaps.
 * **What entailment means here (§§1.3, 3.2, 4.2).** The note leaves
   the grammar open and lists expected properties of entailment.
   [`Entails (bare D)`][schemas] instantiates E1–E5 on finite sorted
@@ -265,7 +279,8 @@ Save the Lean block as `Models.lean`. From the repository root run
 
 ```sh
 for m in HeapDiscard.Thms FractionalInhale.Thms SegmentCoverage.Thms \
-         PowersetLaws.Thms PowersetFrame.Thms PowersetObservation.Thms PowersetSyntax.Heap; do
+         PowersetLaws.Thms PowersetFrame.Thms PowersetObservation.Thms \
+         PowersetSyntax.Heap PowersetSyntax.Prenex; do
   lake build --wfail +Silmaril.SSA.$m
   lake env leanchecker --fresh Silmaril.SSA.$m
 done
@@ -282,6 +297,7 @@ import Silmaril.SSA.PowersetLaws.Thms
 import Silmaril.SSA.PowersetFrame.Thms
 import Silmaril.SSA.PowersetObservation.Thms
 import Silmaril.SSA.PowersetSyntax.Heap
+import Silmaril.SSA.PowersetSyntax.Prenex
 
 open Silmaril.SSA
 
@@ -296,6 +312,12 @@ open Silmaril.SSA
 
 #print axioms PowersetSyntax.typing_iff_normal
 #check PowersetSyntax.op_inversion
+
+open PowersetSyntax PowersetSyntax.PrenexExample in
+example {B : Base} (E : Existing B) :
+    Typing (bare B.lang) (contracts E) (code B) [] (names B) (allowed .entry) (fun _ => .top) ∧
+    ¬ ∃ V, Entails (bare B.lang) (allowed .entry) V ∧ Prenex (step E) [] (names B) V (fun _ => .top) :=
+  ⟨(normal E).typing, no_prenex E _⟩
 
 open PowersetSyntax PowersetSyntax.Heaps in
 example (B : AssertionPowerset.HeapTheory.Data) [DecidableEq B.Loc] :
@@ -358,6 +380,7 @@ example : Conditions finiteOnly ∧ bind (ret ()) (fun _ => finiteOnly) ≠ fini
 [c4]: ../../../../../Silmaril/SSA/AssertionPowerset/HeapTheory/Thms.lean
 [exchange]: ../../../../../Silmaril/SSA/RegionExchange.md
 [integer]: ../../../../../Silmaril/SSA/PowersetLaws/Thms.lean
+[prenex]: ../../../../../Silmaril/SSA/PowersetSyntax/Prenex.lean
 [syntactic]: ../../../../../Silmaril/SSA/PowersetSyntax/Thms.lean
 [schemas]: ../../../../../Silmaril/SSA/PowersetSyntax/Logic.lean
 [syntacticHeap]: ../../../../../Silmaril/SSA/PowersetSyntax/Heap.lean
