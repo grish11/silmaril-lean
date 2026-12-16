@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Compiler.C.CLifting.Views.Layout
 public import Silmaril.Compiler.C.CLifting.Views.Machine
+public import Silmaril.Compiler.C.CLifting.Views.MLIR
 
 /-! # Source-checked types for the typed and void-pointer dialects -/
 

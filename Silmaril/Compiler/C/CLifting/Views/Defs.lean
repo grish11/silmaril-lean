@@ -104,4 +104,7 @@ def Checked (d : SSA.SQLite.CallsABI.Nominal.Dialect) (a : TypedProgram) : Prop 
   Signatures.Matches d.body a ∧ d.WF ∧
     (bodyTypes? a).any (fun ts => ts.all (d.allows .typed)) = true
 
+instance (d : SSA.SQLite.CallsABI.Nominal.Dialect) (a : TypedProgram) :
+    Decidable (Checked d a) := by unfold Checked Signatures.Matches; infer_instance
+
 end Silmaril.Compiler.C.CLifting.Views
