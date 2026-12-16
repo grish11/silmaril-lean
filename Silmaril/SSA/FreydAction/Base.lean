@@ -14,7 +14,11 @@ open scoped MonoidalCategory
 universe u v s w
 
 variable {V : Type u} [Category.{v} V] [CartesianMonoidalCategory V]
-  [HasFiniteCoproducts V] [DistributiveTensor V] {R A B D : V}
+  {R A B D : V}
+
+section Choice
+
+variable [HasFiniteCoproducts V] [DistributiveTensor V]
 
 /-- Use the inverse of the native left distributor to select a branch. -/
 noncomputable def contextCase (f : R ⊗ A ⟶ D) (g : R ⊗ B ⟶ D) : R ⊗ (A ⨿ B) ⟶ D :=
@@ -55,8 +59,37 @@ theorem contextZero_ext (f g : R ⊗ (⊥_ V) ⟶ D) : f = g :=
   abort := CartesianMonoidalCategory.snd _ _ ≫ initial.to _
   abort_ext := contextZero_ext
 
+end Choice
+
+section Image
+
+variable {K : Type s} [Category.{w} K] [HasFiniteCoproducts K]
+  [Distributive V] (J : V ⥤ K) [PreservesFiniteCoproducts J]
+
+/-- Compare the images of the chosen injections with the selected coproduct in K. -/
+noncomputable def imageSumIso (A B : V) : J.obj (A ⊕ₒ B) ≅ J.obj A ⨿ J.obj B :=
+  (imageColimit J A B).coconePointUniqueUpToIso (colimit.isColimit _)
+
+theorem imageSumIso_inl (A B : V) :
+    J.map (Distributive.inl A B) ≫ (imageSumIso J A B).hom = coprod.inl :=
+  (imageColimit J A B).comp_coconePointUniqueUpToIso_hom (colimit.isColimit _) ⟨.left⟩
+
+theorem imageSumIso_inr (A B : V) :
+    J.map (Distributive.inr A B) ≫ (imageSumIso J A B).hom = coprod.inr :=
+  (imageColimit J A B).comp_coconePointUniqueUpToIso_hom (colimit.isColimit _) ⟨.right⟩
+
+theorem image_desc {X : K} (f : J.obj A ⟶ X) (g : J.obj B ⟶ X) :
+    BinaryCofan.IsColimit.desc (imageColimit J A B) f g =
+      (imageSumIso J A B).hom ≫ coprod.desc f g := by
+  apply BinaryCofan.IsColimit.hom_ext (imageColimit J A B)
+  · rw [BinaryCofan.IsColimit.inl_desc]; simp [← Category.assoc, imageSumIso_inl]
+  · rw [BinaryCofan.IsColimit.inr_desc]; simp [← Category.assoc, imageSumIso_inr]
+
+end Image
+
 variable {C : Type s} [Category.{w} C] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
+  [HasFiniteCoproducts V] [DistributiveTensor V]
   [HasFiniteCoproducts C] [DistributivePremonoidalCategory C]
   (J : V ⥤ C) [DistributiveFreydCategory J]
 

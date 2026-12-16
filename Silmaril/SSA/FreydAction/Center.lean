@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.FreydAction.RoundTrip
-
 import Silmaril.Proofs.SSA.FreydAction.Center
 
 /-! # The comparison preserves each evaluation order and detects central computations -/
@@ -20,6 +19,21 @@ variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   {J : V ⥤ C} [FreydCategory J] {A B D : V}
 
 open SequentialFoundations (Computation)
+
+/-- Equality transports are central even when the tensor is only premonoidal. -/
+theorem central_eqToHom {K : Type s} [Category.{w} K] [PremonoidalCategory K]
+    {X Y : K} (h : X = Y) : IsCentral (eqToHom h) := by
+  subst Y
+  exact isCentral_id _
+
+theorem CentralTensor.of_eqToIso (h : ∀ X Y, J.obj X ⊗ J.obj Y = J.obj (X ⊗ Y))
+    (hc : ∀ X Y, Functor.StrongPremonoidal.tensorIso (J := J) X Y = eqToIso (h X Y)) :
+    CentralTensor J :=
+  ⟨fun X Y => by rw [hc]; exact central_eqToHom (h X Y)⟩
+
+theorem kleisliCentralTensor (M : Monad V) [M.Strong] :
+    CentralTensor (Kleisli.Adjunction.toKleisli M) :=
+  ⟨fun _ _ => isCentral_id _⟩
 
 namespace Representation
 
@@ -43,6 +57,17 @@ theorem exchange_iff (f : X ⟶ Y) (g : Z ⟶ W) :
 
 theorem central_iff (f : X ⟶ Y) : IsCentral (E.functor.map f) ↔ IsCentral f :=
   Proofs.central_iff E f
+
+/-- The categorical round trips use central comparison arrows as well. -/
+theorem unit_app_central (X : Computation F) : IsCentral (E.equivalence.unitIso.hom.app X) := by
+  change IsCentral ((eqToHom E.isomorphism.unit_eq).app X)
+  rw [eqToHom_app]
+  exact central_eqToHom _
+
+theorem counit_app_central (Y : C) : IsCentral (E.equivalence.counitIso.hom.app Y) := by
+  change IsCentral ((eqToHom E.isomorphism.counit_eq).app Y)
+  rw [eqToHom_app]
+  exact central_eqToHom _
 
 end Representation
 end SSA.FreydAction
