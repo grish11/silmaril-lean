@@ -137,3 +137,44 @@ condition is needed on those fixed frames because the proof projects a
 safe implementation run to the owned part, applies the specification
 triple in the empty frame and keeps the original implementation frame.
 There is no inference that arbitrary cuts fit every new frame.
+
+## Repeated elimination across frame changes and loop rounds
+
+`Overwrites` is a coinductive **syntax** condition. Each changed node
+writes once in the implementation and twice in the specification, at
+one fixed location through one view key. Each specification continuation
+has finite support. The condition on the two payloads is checked again
+at every node. Rewriting may continue forever or stop at an arbitrary
+common subtree. `overwrite_once` and `overwrites_bind` give constructors
+for clients. `last_step` keeps the writer current. `expand_related`
+composes a new gap with the existing clock instead of overwriting old
+messages. `overwrites_replay` proves refinement even for a nonterminating
+sequence of eliminations. It can feed both separation rules above.
+
+`overwrites_along` gives `AlongReplay` on the original environment.
+This includes all four moving-frame observations, with a visible final
+embedding for each exit. It requires safety on the short program’s
+part and `SeesOld` at each frame. The frame must leave x to the writer
+and all its views at x must refer to messages in the **original** log.
+`join_seesOld` discharges this when the frame fits the initial part.
+The other frame cells may change and the environment need not be nominal.
+The extra write is scheduled before the matching write in the same frame.
+Every short step costs one or two real steps. The proof keeps an
+intermediate configuration for divergence and replays each marked move.
+`along_trans` composes these observations.
+
+`writeRound` and `overwriteRound` are bodies for the existing
+`Tree.dagger`. Input-dependent payloads and control select return or
+another round. `overwrite_dagger` proves the syntax condition,
+`write_loop_safe` discharges safety, and `overwrite_loop_along` combines
+the results. `write_loop_diverges` constructs an infinite run when
+every round continues. `spin_pair` gives two such actual loops with
+constant payloads and the moving-frame comparison. Use `atLast_nonempty`
+for initial states. No fairness, finite unrolling bound or termination
+assumption is imposed.
+
+These repeated deletions are guarded by concrete writes. Arbitrary
+intervening computations between rewritten nodes, updates at noncurrent
+locations, and frames that begin to rely on newly issued timestamps
+are outside this rule. The general exact loop rules above have different
+hypotheses and preserve the full log.
