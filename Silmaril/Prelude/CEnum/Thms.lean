@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.CEnum.Flags
+public import Silmaril.Prelude.CEnum.Reflection.Defs
 import Silmaril.Proofs.Prelude.CEnum.Flags
 
 /-! # Discriminant laws and code-preserving inclusions -/

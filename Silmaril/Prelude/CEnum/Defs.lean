@@ -82,6 +82,22 @@ instance [CLayout.HasType (Code T)] : CLayout.HasType (Open T) :=
 abbrev pullback {U : Type v} (e : CEnum T) (f : U → T) : CEnum U :=
   { e with project := fun x => e.project (f x) }
 
+/-- Enumerate the closed tags. A payload source need not inhabit every arm,
+and many source values can project to the same tag. -/
+class Ordinal (T : Type u) [CEnum T] where
+  count : Nat
+  tagAt : Fin count → Tag T
+  index : Tag T → Fin count
+  name : Tag T → String
+  tagAt_index (t : Tag T) : tagAt (index t) = t
+  index_tagAt (i : Fin count) : index (tagAt i) = i
+
+/-- The projected source and its stored tag share one enumeration. -/
+abbrev Ordinal.pullback {U : Type v} [o : Ordinal T] (f : U → T) :
+    @Ordinal U (CEnum.pullback (inferInstanceAs (CEnum T)) f) :=
+  @Ordinal.mk U (CEnum.pullback (inferInstanceAs (CEnum T)) f) o.count
+    o.tagAt o.index o.name o.tagAt_index o.index_tagAt
+
 /-- Reuse a certified decoder, for example the arm lookup of a tagged union.
 The supplied projection, codes and decoder are retained definitionally. -/
 abbrev ofDecoder {U : Type v} {α β : Type} (variant : U → α)
