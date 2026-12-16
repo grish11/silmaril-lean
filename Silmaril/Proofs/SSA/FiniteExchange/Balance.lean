@@ -33,13 +33,17 @@ theorem debit_typed : Der specs effects (.reg .tot exits debit .top (grade .tick
     all_goals rintro _ (rfl | i)
     all_goals trivial
 
-theorem once_typed : Der specs effects (.reg .tot exits once .top (grade .tick)) := by
-  refine Der.subEffectReg (ε := effects.seq (Γ := []) (grade .tick) effects.one) ?_ ?_
+private theorem cmd_typed (c : Cmd) : Der specs effects (.reg .tot exits (.op (Op.cmd c) .unit (.exit .unit)) .top (grade c)) := by
+  refine Der.subEffectReg (ε := effects.seq (Γ := []) (grade c) effects.one) ?_ ?_
   · refine Der.conseq (Der.op (Sg := specs) (𝓔 := effects) (L := exits)
-      (f := Op.cmd .tick) (F := .emp) (ε := effects.one) .unit .unit ?_) ?_
+      (f := Op.cmd c) (F := .emp) (ε := effects.one) .unit .unit ?_) ?_
     · exact .conseq (.app .stoup .unit (pure_le _)) (fun _ _ _ => Set.mem_univ _)
     · exact fun _ w _ => ⟨w,emp,Set.mem_univ _,rfl,join_emp w⟩
   · exact Set.union_subset (Set.Subset.refl _) (Set.empty_subset _)
+
+theorem once_typed : Der specs effects (.reg .tot exits once .top (grade .tick)) := cmd_typed .tick
+
+theorem seal_typed : Der specs effects (.reg .tot exits commit .top (grade .seal)) := cmd_typed .seal
 
 abbrev arg := PUnit.unit
 abbrev tick : model.sig.Act := ⟨.inl (.cmd .tick),arg⟩
