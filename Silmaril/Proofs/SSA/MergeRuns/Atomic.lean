@@ -21,6 +21,32 @@ variable {𝔸 : Type*} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X
   {D B N : Finset 𝔸} {hs : List W} {qs : List E.Q} {ms : List (Finset 𝔸 × Bool)}
   {J : Tree S.R X → W → Prop}
 
+theorem atom_next {x : Tree S.R X} {g w v : W} (a : Atom M c h e k) (hj : Join h g w) (hs : M.Step c w B x v) :
+    B = ∅ ∧ x = e ∧ Join k g v := by
+  obtain ⟨f, κ, rfl, hnext⟩ := a.action
+  obtain ⟨_, rfl, st⟩ := hs.of_op_bind
+  exact (hnext hj).2 st
+
+theorem atom_persInv (a : Atom M c h e k) (hj : M.PersInv J) (he : J e k) :
+    M.PersInv (fun d i => (d = c ∧ i = h) ∨ J d i) := by
+  constructor
+  · rintro _ _ _ _ _ _ _ (⟨rfl, rfl⟩ | hi) j st
+    · obtain ⟨_, rfl, j'⟩ := atom_next a j st
+      exact ⟨_, j', .inr he⟩
+    · obtain ⟨_, j', hi'⟩ := hj.frame hi j st
+      exact ⟨_, j', .inr hi'⟩
+  · rintro _ _ _ _ _ _ _ _ _ _ _ (⟨rfl, rfl⟩ | hi) j st j' g g' fresh
+    · obtain ⟨rfl, rfl, jk⟩ := atom_next a j st
+      obtain rfl := join_cancel j' jk
+      exact a.mobile g g' fresh
+    · exact hj.move hi j st j' g g' fresh
+  · rintro _ _ _ _ _ _ (⟨rfl, rfl⟩ | hi) j node
+    · obtain ⟨_, _, eq, hnext⟩ := a.action
+      rw [eq, Tree.op, Tree.bind_node] at node
+      obtain rfl := Tree.node_act_inj node
+      exact (hnext j).1
+    · exact hj.safe hi j node
+
 /-- Use the same scheduling argument for the four original observations and a
 reachable fault at a particular environment state. -/
 private abbrev Test (E : Env 𝔸 W) (X : Type u) := AOb 𝔸 W E.Q X ⊕ E.Q

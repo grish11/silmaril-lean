@@ -20,6 +20,16 @@ variable {𝔸 : Type*} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X
   {M : Machine 𝔸 S W} {E : Env 𝔸 W} {c d e : Tree S.R X} {h i k : W} {q r : E.Q}
   {D : Finset 𝔸} {x : Tree S.R X}
 
+/-- Read off the residual and the preserved frame of an arbitrary step. -/
+theorem Atom.next {B : Finset 𝔸} {g w v : W} (a : Atom M c h e k) (hj : Join h g w) (hs : M.Step c w B x v) :
+    B = ∅ ∧ x = e ∧ Join k g v :=
+  Proofs.atom_next a hj hs
+
+/-- Add the configuration before the action to a persistent invariant for its suffix. -/
+theorem Atom.persInv {J : Tree S.R X → W → Prop} (a : Atom M c h e k) (hj : M.PersInv J) (he : J e k) :
+    M.PersInv (fun d i => (d = c ∧ i = h) ∨ J d i) :=
+  Proofs.atom_persInv a hj he
+
 /-- Delete the intermediate part for all observations, including a run that
 waits there forever. Endpoint names are known so the waits can be moved. -/
 theorem Atom.drop (a : Atom M c h x i) (b : Atom M x i e k) (s : Atom M d h e k)

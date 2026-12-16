@@ -25,12 +25,6 @@ variable {𝔸 : Type*} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X
   {c d e x : Tree S.R X} {t t' : Tree S.R Y} {L : Tree S.R Y → W → Prop}
   {h i j k p g u v w : W} {D B : Finset 𝔸}
 
-private theorem atom_next (a : Atom M c h e k) (hj : Join h g w) (hs : M.Step c w B x v) :
-    B = ∅ ∧ x = e ∧ Join k g v := by
-  obtain ⟨f, κ, rfl, hnext⟩ := a.action
-  obtain ⟨_, rfl, st⟩ := hs.of_op_bind
-  exact (hnext hj).2 st
-
 private theorem no_fault (a : Atom M c h e k) (hL : M.PersInv L) (ht : L t p)
     (hp : Join p u g) (hw : Join h g w) : ¬ AtFault M c t w := by
   rintro (⟨b, _, eq, hf⟩ | ⟨_, _, eq, hf⟩)
@@ -95,7 +89,7 @@ private theorem pending (hW : NomSepAlg.W1 𝔸 W) (hL : M.PersInv L) (a : Atom 
       rintro rfl hT p g v ht hp hw hv
       cases st with
       | left s =>
-        obtain ⟨rfl, rfl, jz⟩ := atom_next a hw s
+        obtain ⟨rfl, rfl, jz⟩ := a.next hw s
         rw [Finset.union_empty] at tail
         rw [Finset.empty_union]
         exact (finish hT ht hp hw hv jz).exits tail
@@ -116,7 +110,7 @@ private theorem pending (hW : NomSepAlg.W1 𝔸 W) (hL : M.PersInv L) (a : Atom 
       rintro hf rfl hT p g v ht hp hw hv
       cases st with
       | left s =>
-        obtain ⟨rfl, rfl, jz⟩ := atom_next a hw s
+        obtain ⟨rfl, rfl, jz⟩ := a.next hw s
         rw [Finset.union_empty] at tail
         exact (finish hT ht hp hw hv jz).fault ⟨_, _, _, tail, by simp, hf⟩
       | right s =>
@@ -142,7 +136,7 @@ private theorem pending (hW : NomSepAlg.W1 𝔸 W) (hL : M.PersInv L) (a : Atom 
     · exact .inr (.inl hb)
     cases st with
     | left s =>
-      obtain ⟨rfl, rfl, jz⟩ := atom_next a hw s
+      obtain ⟨rfl, rfl, jz⟩ := a.next hw s
       rw [Finset.union_empty] at tail
       exact done ((finish hT ht hp hw hv jz).div tail)
     | right s =>
