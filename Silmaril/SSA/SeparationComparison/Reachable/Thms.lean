@@ -1,0 +1,58 @@
+module
+
+public import Silmaril.SSA.SeparationComparison.Reachable.Defs
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Backed
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Current
+
+/-! Reachable release/acquire executions and exact heap equations for
+Neel Krishnaswami's *ssa-v2*, parallel §§9.2–9.6. New Silmaril proofs.
+See `NOTICES/KrishnaswamiSSA`. -/
+
+public section
+namespace SSA.SeparationComparison.Reachable
+open Nom Machine RA SepAlg HeapLaws Silmaril.SSA.RARawTriples
+
+variable {A V X : Type} [DecidableEq A] [Infinite A] [Nominal A V] [Nominal A X]
+
+section Backed
+
+variable {h k : WStore A V} {c d : Tree (raSig A V).R X} {B : Finset A}
+
+/-- A step of any supported RA node preserves the histories backing all positive views. -/
+theorem backed_step (init : Backed h.val) (st : (raW A V).Step c h B d k) : Backed k.val :=
+  Proofs.backed_step init st
+
+/-- Every finite run preserves backing, even across allocation and view collection. -/
+theorem backed_reaches (init : Backed h.val) (r : (raW A V).Reaches c h d k) : Backed k.val :=
+  Proofs.backed_reaches init r
+
+omit [Infinite A] in
+/-- Initially all private and published timestamps are zero. -/
+theorem backed_initial (D : Finset A) (p : Heap A) : Backed (start D p).val :=
+  Proofs.backed_initial D p
+
+end Backed
+
+section Current
+
+variable {τ x : A} {h g w : WStore A (Val A)} {H : Hist A (Val A)} {U P : View A} {v : Val A}
+
+/-- With local currency in a backed whole, exact read depends only on the peer histories. -/
+theorem peer_iff (j : Join h g w) (init : Backed w.val) (cur : Current h.val τ)
+    (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
+    (msg : H.msg (U.ts x) = some (v, P)) :
+    ExactRead x v U H ↔ ∀ y K, g.val.val y = some (.hist K) → P.ts y ≤ U.ts y :=
+  Proofs.peer_iff j init cur key hist msg
+
+/-- Global currency on a reachable store gives fixed and moving agreement on every part owning the two keys. -/
+theorem reachable_read {D : Finset A} {p : Heap A} {c d : Tree (raSig A (Val A)).R X}
+    (run : (raW A (Val A)).Reaches c (start D p) d w) (j : Join h g w) (cur : Current w.val τ)
+    (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
+    (msg : H.msg (U.ts x) = some (v, P)) :
+    (raW A (Val A)).Agree (lower τ (read x)) (Tree.ret v) {h} ∧
+      (raW A (Val A)).AgreeAlong (lower τ (read x)) (Tree.ret v) h :=
+  Proofs.reachable_read run j cur key hist msg
+
+end Current
+
+end SSA.SeparationComparison.Reachable
