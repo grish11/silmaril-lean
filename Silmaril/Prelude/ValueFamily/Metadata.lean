@@ -51,6 +51,14 @@ instance (priority := low) [Ordered F] : TagOrder F :=
     le_antisymm := fun _ _ h h' => Ordered.toFin_injective F (Fin.le_antisymm h h')
     le_total := fun s t => Fin.le_total (toFin F s) (toFin F t) }⟩
 
+/-- A separately supplied comparison can disagree with declaration order. -/
+def TagOrder.InOrder [Ordered F] [o : TagOrder F] : Prop :=
+  ∀ a b, @LE.le _ o.order a b ↔ toFin F a ≤ toFin F b
+
+theorem TagOrder.induced_inOrder [Ordered F] :
+    @InOrder _ F _ _ (instTagOrderOfOrdered F) :=
+  fun _ _ => Iff.rfl
+
 /-- Dense enumeration of just the positional tags. All remaining tags
 have no position and do not contribute to the count. -/
 class Positional [Positions F] where

@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Prelude.ValueFamily.Thms
+public import Silmaril.Prelude.ValueFamily.Metadata
+public import Mathlib.Basic.Finite.Defs
 public import Mathlib.Logic.Equiv.Basic
 
 /-! # Changing the representation of tags, payloads and carriers -/
@@ -9,6 +11,24 @@ public import Mathlib.Logic.Equiv.Basic
 namespace Silmaril.ValueFamily
 
 variable {Fam FamG : Type _} (F : Fam) (G : FamG) [Family F] [Family G]
+
+/-- Only a chosen order provides a computable enumeration. -/
+def Ordered.equivFin [o : Ordered F] : Tag F ≃ Fin o.count :=
+  ⟨o.toFin, o.fromFin, o.from_to, o.to_from⟩
+
+abbrev Ordered.ofEquivFin {n : Nat} (e : Tag F ≃ Fin n) : Ordered F :=
+  ⟨n, e, e.symm, e.symm_apply_apply, e.apply_symm_apply⟩
+
+theorem FiniteTags.iff_finite : FiniteTags F ↔ Finite (Tag F) :=
+  ⟨fun ⟨⟨o⟩⟩ => ⟨@Ordered.equivFin _ F _ o⟩, fun ⟨e⟩ => ⟨⟨Ordered.ofEquivFin F e⟩⟩⟩
+
+theorem Cardinality.nonempty_equivFin [c : Cardinality F] :
+    Nonempty (Tag F ≃ Fin c.count) := by
+  obtain ⟨o, h⟩ := c.exact_count
+  exact h ▸ ⟨@Ordered.equivFin _ F _ o⟩
+
+abbrev Cardinality.ofNonemptyEquivFin {n : Nat} (h : Nonempty (Tag F ≃ Fin n)) : Cardinality F :=
+  ⟨n, by obtain ⟨e⟩ := h; exact ⟨Ordered.ofEquivFin F e, rfl⟩⟩
 
 /-- The correspondence need not preserve order, names or storage. -/
 structure Reindex where

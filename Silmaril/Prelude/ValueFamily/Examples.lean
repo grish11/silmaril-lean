@@ -100,6 +100,18 @@ instance : Ordered Alias where
   fromFin i := i == 1
   from_to t := by cases t <;> rfl
   to_from i := by revert i; decide
+example : TagOrder.InOrder Alias := TagOrder.induced_inOrder Alias
+example : (Ordered.equivFin Alias true).val = 1 := rfl
+example : Finite (Tag Alias) := (FiniteTags.iff_finite Alias).mp inferInstance
+example : Nonempty (Tag Alias ≃ Fin 2) := Cardinality.nonempty_equivFin Alias
+
+abbrev reversed : Ordered Alias :=
+  ⟨2, fun t => cond t 0 1, fun i => i == 0, by intro t; cases t <;> rfl, by decide⟩
+
+example : ¬@TagOrder.InOrder _ Alias _ _ (@instTagOrderOfOrdered _ Alias _ reversed) := by
+  intro h
+  exact (by decide : ¬1 ≤ (0 : Nat)) ((h false true).mpr (by decide +kernel))
+
 instance : Intersection (Nat × Nat) Alias := ⟨fun t x => cond t x.2 x.1⟩
 example : Struct (Nat × Nat) Alias := inferInstance
 -- Repeat one finite field over an unbounded vocabulary.

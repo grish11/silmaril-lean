@@ -122,7 +122,17 @@ An ordered family also supplies the following weaker capabilities.
 | `TagOrder F` | A family-specific linear order, also usable on infinite tags |
 | `Positional F` | A dense inverse mapping for just the tags with positions |
 
-None of these alone synthesizes `Ordered F`. For example, `Fin 2 ⊕ String`
+`TagOrder.InOrder F` states that the selected comparison agrees with the
+declaration indices. `TagOrder.induced_inOrder` proves this only for the
+induced order. A custom comparison may reverse the indices.
+
+The optional `Transport` module exposes `Ordered.equivFin` and
+`Ordered.ofEquivFin`. `FiniteTags.iff_finite` connects to Mathlib's
+`Finite (Tag F)`. `Cardinality.nonempty_equivFin` and
+`Cardinality.ofNonemptyEquivFin` connect a count to the existence of a
+bijection of that size, without selecting one.
+
+None of the weaker capabilities alone synthesizes `Ordered F`. For example, `Fin 2 ⊕ String`
 can describe two positional arguments plus keyword-only arguments. Only the
 first two tags are counted by `Positional.count`. Its `index?` agrees with
 the position table and returns `none` on keywords.
