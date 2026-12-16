@@ -30,8 +30,8 @@ Two rules must be distinguished.
   threads stay eligible and one joins per turn. At turn `2k`, one of the
   `k+1` competitors present at turn `k` has escaped the last `k` choices.
   Its priority is at least as good as zero’s, so zero can lose every time.
-  This example is an availability trace. Realizability by a particular
-  fork/lock program is a separate question.
+  This availability trace cannot arise on the original blocking
+  scheduler, as the source-specific theorem below shows.
 - `Scheduled` uses absolute natural deadlines. Choose an eligible id
   with least deadline and reset it to the next turn number plus an
   arbitrary natural delay. Give new ids such a deadline too. Weak mode
@@ -65,6 +65,44 @@ The extension theorem allows resampling delays to replay the prefix.
 An infinite path witnesses fresh names per round. The theorem records
 the enabled sets, choices and endpoint without specifying the earlier
 delay values or a globally unique supply of names.
+
+## Enabled-only ageing on the original blocking scheduler
+
+Import [`Silmaril.SSA.FairPools.Ageing.Thms`](../../Silmaril/SSA/FairPools/Ageing/Thms.lean).
+**The proposed integer rule realizes exactly strong fairness on
+Krishnaswami’s source pools.** It works for all trees and arbitrarily
+many fresh forks. The general availability counterexample above
+cannot occur on these paths. This result depends on how a thread
+can lose eligibility.
+
+1. `Round.disables` keeps the acting id in the source’s classification
+   of turns. A live unselected thread keeps its tree. Its join target
+   cannot become a waiting target again. Ended children cannot step,
+   and a fresh fork cannot reuse a name still in the join node’s support.
+   Only a rival taking the same lock can disable the thread.
+2. Suppose a recurrently enabled thread is starved. Weak fairness
+   forces infinitely many losses of eligibility. The first loss
+   identifies a pending acquisition. The waiter’s priority eventually
+   becomes negative. All acquirers of that lock age together.
+   Among those with priority no greater than the waiter’s, each
+   disabling turn removes its winner. This finite set cannot gain
+   members through births, resets or arrivals from other actions.
+   This proves `Aged.strong`.
+3. Conversely, `Strong.ageing` counts the eligible losses before
+   the next selection, or all remaining eligible turns if there is no
+   such selection. Strong fairness makes this number finite.
+   `Path.aged_iff` and `Path.aged_iff_scheduled` identify the exact
+   infinite traces.
+
+`History.weigh` replays each finite history with arbitrary nonnegative
+terminal priorities, including a tie for a final faulting or divergent
+turn. `ageSelects_iff`, `ageExits_iff`, `ageFaults_iff` and
+`ageDiverges_iff` characterize the integer handler. `runAged_eq`
+equates its outcomes with `runFair .strong`. `runAged_out` compares
+them to the original effect tree under machine equivariance. The
+same reachable-bottom qualification applies. The turn classification
+adapts the reasoning in `lean/SSA/Thread/Pool.lean`. The proof about
+competition at a lock and the replay constructions are new.
 
 ## Waiting obligations
 
@@ -190,12 +228,24 @@ insufficient. This is a program in the source tree language with the
 Stage 8 CAS interpretation. It is distinct from the unbounded
 enabled-only ageing example.
 
+`fork_blocking` runs the **same** source tree with the original
+blocking lock table. On a reachable weakly fair suffix the only
+thread chosen is the parent, though the child is eligible on every
+other turn. Strong fairness forbids this schedule and hence so does
+the source integer rule. In contrast, `Trace.ageing` realizes
+both strongly fair physical CAS traces by the integer rule, counting
+blocked probes as turns. The child gets infinitely many turns there,
+yet never acquires the lock.
+
 ## Check
 
 ```sh
 lake build --wfail +Silmaril.SSA.FairPools.Thms
 make check CHECK_TARGETS=+Silmaril.SSA.FairPools.Thms
 lake env leanchecker --fresh Silmaril.SSA.FairPools.Thms
+lake build --wfail +Silmaril.SSA.FairPools.Ageing.Thms
+make check CHECK_TARGETS=+Silmaril.SSA.FairPools.Ageing.Thms
+lake env leanchecker --fresh Silmaril.SSA.FairPools.Ageing.Thms
 lake build --wfail +Silmaril.SSA.FairPools.Spin.Thms
 make check CHECK_TARGETS=+Silmaril.SSA.FairPools.Spin.Thms
 lake env leanchecker --fresh Silmaril.SSA.FairPools.Spin.Thms

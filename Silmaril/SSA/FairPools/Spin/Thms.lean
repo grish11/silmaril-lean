@@ -8,6 +8,7 @@ import Silmaril.Proofs.SSA.FairPools.Spin.Offers
 import Silmaril.Proofs.SSA.FairPools.Spin.Cycle
 import Silmaril.Proofs.SSA.FairPools.Spin.Contention
 import Silmaril.Proofs.SSA.FairPools.Spin.Fork
+import Silmaril.Proofs.SSA.FairPools.Spin.Blocking
 
 /-!
 # Fairness and starvation in Neel Krishnaswami's concurrent SSA
@@ -141,6 +142,22 @@ theorem fork_starvation (root : A) :
         ∃ p : Trace root PUnit, p.state 0 = e ∧ p.starves ℓ a ∧ p.fair .strong ∧
           p.propagates ∧ (if b then p.tagged else p.latest) :=
   Proofs.fork_starvation root
+
+/-- Both physical starvation traces in `fork_starvation` can therefore
+be realized by enabled-only ageing on the CAS pool. -/
+theorem Trace.ageing (h : p.fair .strong) : p.aged :=
+  Proofs.physical_age h
+
+/-- The identical program on the original blocking scheduler.
+Weak fairness permits the child to wait forever despite recurring eligibility. -/
+theorem fork_blocking {W : Type} [NomSepAlg A W] (M : Machine A (RAModelBridge.Sig A) W) (w : W) :
+    ∃ (ℓ a : A) (s : Scheduler A PUnit) (p : ℕ → Scheduler A PUnit × W),
+      ℓ ≠ a ∧ M.PoolReaches (St.init race) w s w ∧
+      Path M (s,w) p (fun _ => Thr.main) ∧ Scheduled .weak (fun k => (p k).1.enabled) (fun _ => Thr.main) ∧
+      (∀ k, (p k).1.tree (Sum.inl a) = some (Tree.op
+        (⟨.inr .acquire, ℓ⟩ : (thrSig A (RAModelBridge.Sig A)).Act))) ∧
+      Often (fun k => Sum.inl a ∈ (p k).1.enabled) :=
+  Proofs.fork_blocking M w
 
 end
 end SSA.FairPools.Spin
