@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.RADKL.Boundary.Defs
 import Silmaril.Proofs.SSA.RADKL.Update
+import Silmaril.Proofs.SSA.RADKL.Dilute
 
 /-! Sharp limits of the read-only comparison. -/
 
@@ -37,6 +38,14 @@ theorem separation :
 theorem strict :
     Included discard skip ∧ ¬ (raW ℕ Bool).Refines (lower discard) (lower skip) (compatible 1 Bool) :=
   Proofs.strict
+
+/-- Even inclusion of the abstract traces fails to imply pinned refinement. -/
+theorem abstract_strict :
+    Refines discard skip ∧ ¬ (raW ℕ Bool).Refines (lower discard) (lower skip) (compatible 1 Bool) :=
+  ⟨abstract_iff_concrete.mpr strict.1, strict.2⟩
+
+/-- Pure return can have a local publication after abstract closure. -/
+theorem dilute_return : Abstract skip diluted false ∧ diluted.Active := Proofs.dilute_return
 
 /-- All frames of one initial part do not suffice. A DKL interruption
 can publish a new value in the very history the pinned part owns. -/

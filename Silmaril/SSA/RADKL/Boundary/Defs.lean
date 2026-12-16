@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.RADKL.Bridge.Thms
+public import Silmaril.SSA.RADKL.Abstract.Thms
 
 /-! Single-location tests for the boundaries of the DKL comparison. -/
 
@@ -18,6 +18,13 @@ def initial : Mem 1 Bool := {old}
 noncomputable def pair (gap : ℚ) : Mem 1 Bool :=
   letI := Classical.decEq (Msg 1 Bool)
   {old, recent gap}
+
+/-- Same-value local update. It can arise abstractly even for pure return. -/
+def repeatMsg : Msg 1 Bool := {recent 0 with val := false}
+
+noncomputable def diluted : Trace 1 Bool :=
+  letI := Classical.decEq (Msg 1 Bool)
+  ⟨old.view, [(initial, {old, repeatMsg})], repeatMsg.view⟩
 
 def skip : Code 1 Bool Bool := .ret false
 

@@ -40,7 +40,7 @@ theorem discard_iff (rep : Represents c μ a h) (i : Fin n) (x : X) :
       exact next
 
 -- Single-location memories have no edges once endpoints are unique.
-private theorem one {μ : Mem 1 Bool} (inh : μ.Nonempty)
+theorem one {μ : Mem 1 Bool} (inh : μ.Nonempty)
     (seg : ∀ m ∈ μ, m.start < m.time)
     (apart : ∀ d ∈ μ, ∀ e ∈ μ, d ≠ e → d.time ≤ e.start ∨ e.time ≤ d.start) : ValidMem μ := by
   refine ⟨inh, seg, fun d hd e he _ => apart d hd e he, ?_, ?_⟩
