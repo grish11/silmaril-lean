@@ -94,10 +94,20 @@ example : PointerMeta.FullIn abi KernelTimespec CScalar := inferInstance
 example : PointerMeta.FullIn abi KernelItimerspec CScalar := inferInstance
 example : PointerMeta.FullIn abi FutexWaitv CScalar := inferInstance
 
-section
-local instance : PointerMeta.ArmInfo Sigval := ⟨fun _ => ⟨.free⟩⟩
+section FalseArm
+local instance : PointerMeta.ArmInfo Sigval := ⟨fun _ => some ⟨.free⟩⟩
 example : ¬ PointerMeta.Full Sigval CScalar := by decide +kernel
 example : ¬ PointerMeta.FullIn abi Sigval CScalar := of_decide_eq_false rfl
-end
+end FalseArm
+
+section FalseFields
+local instance : PointerMeta.Children Sigval := ⟨fun _ _ => ⟨.free⟩, .payloads⟩
+example : PointerMeta.eitherPaths Sigval = [] := rfl
+example : ¬ PointerMeta.NominalFree Sigval := fun h => by cases h (1 : Fin 2)
+example : ¬ PointerMeta.FullIn abi Sigval CScalar := of_decide_eq_false rfl
+example : pointerInfo (Vector Sigval 2) = .indirect := rfl
+example : PointerMeta.indirect Batch (0 : Fin 1) = [Batch.field.messages, Batch.field.notify] :=
+  rfl
+end FalseFields
 
 end Silmaril.LibC
