@@ -94,13 +94,9 @@ size of the remaining heap. This uses the pinned equation table. -/
 theorem Proofs.allocate_case :
     Der (specs N) (effects N) (.eqReg (boundary.star sized)
       (route exits (realize (model N) before)) (route exits (realize (model N) after)) sized) := by
-  have tested : Tested .emp (sized (N := N)) := by
-    rintro γ _ rfl
-    obtain ⟨w, hw⟩ := (Proofs.sized_inputs γ).1
-    exact ⟨w, w, join_comm (join_emp w), hw⟩
   have post : ((packed (boundary (N := N))).star sized.wk).Entails (packed (boundary.star sized)) := by
     rintro ⟨γ, a | b⟩ w h <;> exact h
-  refine route_der (φ := .one) (pinned_complete block_before block_after emp_named tested
+  refine route_der (φ := .one) (pinned_complete block_before block_after emp_named
     (fun _ w h => ⟨emp, w, rfl, h, join_comm (join_emp w)⟩) post before_local ?_ (oneLive_of_le le_rfl) ?_)
   · intro γ w hw
     rw [← same_tree]

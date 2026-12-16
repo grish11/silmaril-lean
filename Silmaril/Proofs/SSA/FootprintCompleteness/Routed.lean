@@ -53,14 +53,14 @@ theorem Proofs.pinned_routed_iff (hr : Block l.erase d n r) (hs : Block l.erase 
 non-upward exit assertions. -/
 theorem Proofs.routed_cover_iff {C F : Assn (model N) Γ} {V : Assn (model N) (l.erase :: Γ)}
     (hr : Block l.erase d n r) (hs : Block l.erase e m s)
-    (hc : Named C) (tested : Tested C P) (cover : P.Entails (C.star F))
+    (hc : Named C) (cover : P.Entails (C.star F))
     (post : (V.star F.wk).Entails (packed L)) (ok : LocalPost n r C V)
     (safe : ∀ γ w, w ∈ C.sat γ → ¬ (model N).M.Faults (s.den γ) w) :
     EqReg L (route l r) (route l s) P ↔
       Der (vectorSpecs N) (effects N) (.eqReg L (route l r) (route l s) P) := by
   refine ⟨fun h => ?_, fun he => sound he⟩
   have eq := (route_eq_iff L r s P .none).mp h
-  exact route_der (φ := .none) (cover_complete hr hs hc tested cover post ok safe
+  exact route_der (φ := .none) (cover_complete hr hs hc cover post ok safe
     (fun γ w hw => eq.2.2 γ w hw _ _ (join_emp w)))
 
 end SSA.FootprintCompleteness

@@ -32,6 +32,10 @@ The total size of the input and the number of possible subheaps are unrestricted
 def Based (k : ℕ) (P : Assn (model N) Γ) : Prop :=
   P.Entails ((small k P).star .top)
 
+/-- A minimal admissible heap has no proper admissible subheap at the same parameters. -/
+def MinimalInput (P : Assn (model N) Γ) (γ : (model N).env Γ) (w : Heap N) : Prop :=
+  w ∈ P.sat γ ∧ ∀ h g, Join h g w → h ∈ P.sat γ → h = w
+
 /-- Closure under disjoint heap extension at fixed parameters. -/
 def Upward (U : Assn (model N) Γ) : Prop := (U.star .top).Entails U
 

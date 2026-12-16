@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.FootprintCompleteness.Defs
+public import Silmaril.SSA.FootprintCompleteness.Basis.Thms
 public import Silmaril.SSA.FootprintCompleteness.Cancellation.Thms
 public import Silmaril.SSA.LocalOutcomes.Typing.Thms
 import Silmaril.Proofs.SSA.FootprintCompleteness.Blocks
@@ -43,22 +43,22 @@ theorem extend {Sg : Specs (model N)}
 /-- Bare comparisons on the large inputs suffice. Test the block actions
 for safety on the cores, and specify just the left post there. -/
 theorem cover_complete (hr : Block A d n r) (hs : Block A e m s)
-    (hc : Named C) (tested : Tested C P) (cover : P.Entails (C.star F))
+    (hc : Named C) (cover : P.Entails (C.star F))
     (post : (V.star F.wk).Entails U) (ok : LocalPost n r C V)
     (safe : ∀ γ w, w ∈ C.sat γ → ¬ (model N).M.Faults (s.den γ) w)
     (ha : ∀ γ w, w ∈ P.sat γ → (model N).M.out (r.den γ) w = (model N).M.out (s.den γ) w) :
     Der (vectorSpecs N) (effects N) (.eqReg (.arr A U φ) r s P) :=
-  Proofs.cover_complete hr hs hc tested cover post ok safe ha
+  Proofs.cover_complete hr hs hc cover post ok safe ha
 
 /-- The same conclusion in the pinned calculus when the left block
 has at most one live private name on the core. -/
 theorem pinned_complete (hr : Block A d n r) (hs : Block A e m s)
-    (hc : Named C) (tested : Tested C P) (cover : P.Entails (C.star F))
+    (hc : Named C) (cover : P.Entails (C.star F))
     (post : (V.star F.wk).Entails U) (ok : LocalPost n r C V)
     (safe : ∀ γ w, w ∈ C.sat γ → ¬ (model N).M.Faults (s.den γ) w) (hb : OneLive n r C)
     (ha : ∀ γ w, w ∈ P.sat γ → (model N).M.out (r.den γ) w = (model N).M.out (s.den γ) w) :
     Der (specs N) (effects N) (.eqReg (.arr A U φ) r s P) :=
-  Proofs.pinned_complete hr hs hc tested cover post ok safe hb ha
+  Proofs.pinned_complete hr hs hc cover post ok safe hb ha
 
 /-- For a bounded basis and an upward post, validity alone suffices.
 The precondition need not be upward and may admit arbitrarily large heaps. -/
