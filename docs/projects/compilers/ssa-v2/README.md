@@ -1,0 +1,187 @@
+# Neel Krishnaswami’s SSA calculi
+
+**Neel Krishnaswami** wrote *ssa-v2*, including its Lean development,
+proofs and accompanying notes. Silmaril publishes the adaptation with his
+permission. See the [notice](../../../../NOTICES/KrishnaswamiSSA/README.md)
+and [scholarly sources](papers.md). In particular, *The Denotational
+Semantics of SSA* is joint work by **Jad Ghalayini and Neel Krishnaswami**.
+The comparisons with existing Silmaril languages, new models and additional
+proofs are attributed separately below.
+
+The reference revision is `80df7eaef18731316a51ccf036a32b6eb662b033`
+on the history of `master`. This guide answers three questions independently.
+
+1. Where is the result stated in the notes?
+2. What does the pinned Lean development actually prove?
+3. Where can a Silmaril user import the result, and what remains to be proved?
+
+At the [audited Silmaril revision](checks.md#silmaril-results)
+all **495 pinned Lean topics** are available through
+[`Silmaril.SSA.Krishnaswami.Thms`](../../ssa-krishnaswami.md).
+The notes contain further arguments, alternative models and open
+questions. The checklists track this larger scope. Additional imports
+give [Krishnaswami’s later proofs](../../ssa-krishnaswami-extensions.md)
+on the original judgments and [new Silmaril results](checks.md#additional-results).
+
+## Find a result
+
+| To look up | Start here |
+| --- | --- |
+| File, dependency, section or theorem number | [All 545 source paths](files.tsv) · [all 28 notes by line range](sections.tsv) · [selected declarations by topic](declarations.tsv) |
+| A result outside the pinned import | [Selected declarations by claim and public import](extensions.tsv) · [verification](checks.md#additional-results) |
+| λ_iter, λ_lab, EEC†, categories, models, duality, completeness, lexical and ordinary SSA | [Sequential calculi](sequential.md) |
+| Nominal state, computation trees, ghost operations, assertion theories, theory morphisms, two threads, release/acquire (RA) | [Assertions and parallel execution](assertions.md) |
+| The current fork/join calculus, scheduler, separation logic, segments, pool observations, laws, adequacy and fairness | [Concurrent λ_lab](concurrent.md) |
+| Native LetSeq, LetCase, LetIter, LetPar, LetParCase, LetParIter, LambdaSSA, memory models, race UB and the SQLite dialect | [Silmaril interfaces and outstanding comparisons](integration.md) |
+| Which results changed, had counterexamples or gained hypotheses? | [Corrections](corrections.md) |
+| Which source and target checks have been run? | [Build, proof audit and update procedure](checks.md) |
+
+The source module `SSA.G.N` has path `lean/SSA/G/N.lean`. Its
+public Silmaril import is `Silmaril.SSA.Krishnaswami.G.N.Thms`.
+The declaration namespace stays `SSA`. For example, import
+[`Silmaril.SSA.Krishnaswami.Iter.Syntax.Thms`](../../../../Silmaril/SSA/Krishnaswami/Iter/Syntax/Thms.lean)
+to use `SSA.Tm.up_pure`. [Named term syntax](../ssa-label-syntax.md) is
+a Silmaril addition. For SSA blocks use
+[region syntax](../ssa-region-syntax.md). See [the header inventory](checks.md#checking-a-silmaril-checkout)
+for a way to resolve paths against any checkout, including earlier revisions.
+
+## Reading the checklists
+
+An empty box is an outstanding **comparison or proof obligation in this
+audit**. All the named pinned results in `declarations.tsv` are publicly
+available. Check the entire item only when its precise statement,
+hypotheses, public declarations and checking evidence have been identified.
+Split partially resolved items. Source theorem labels are local to their
+note and model. In particular, (S7) and (T2) have different scopes in
+the base and concurrent calculi.
+
+| Mark | Meaning at the reference revision |
+| --- | --- |
+| Named source result | Start from the indicated Lean definition or theorem. Verify its type before using it for the surrounding claims. |
+| **Hand** | There is a prose proof or argument to formalize. |
+| **Sketch** | The note proposes a design or incomplete argument. |
+| **Gap** | A formal statement, case, instance or comparison still needs evidence. |
+| **Negative** | Test a refutation or limitation. Preserve the counterexample and state the valid restricted result separately. |
+| **Open** | The source leaves the question or choice of formulation unsettled. |
+
+In `sections.tsv`, `note` abbreviates `notes/<note>.md`.
+The 1,009 inclusive, one-based intervals partition the 29,356 lines.
+A heading starts a range which ends before the next heading or indexed
+item. Adjacent ranges can belong to the same argument. `work` selects
+the main checklist heading. `Notes` also covers link definitions.
+`declarations.tsv` expands short checklist names to their fully qualified
+names and defining source topics. The index includes definitions,
+constructors and assumptions as well as theorems. Read a conditional
+theorem together with the obligations on its parameters.
+
+## Dependency order
+
+`files.tsv` includes 495 Lean topics and the `SSA` import root,
+28 Markdown notes, 14 PDFs and seven build or documentation support
+files. `imports` lists direct **source-local** edges as `G.N`.
+`@direct` denotes the rows marked `direct`. `depth` is zero for a
+topic without local imports and otherwise one plus the maximum depth
+of its imports. Use the file order induced by depth within and across
+groups. The graph of files is acyclic even though the larger groups
+depend on one another.
+
+| Work | Source groups and key dependencies |
+| --- | --- |
+| Syntax, models and sequential metatheory | `Iter`, `Lab`, `EEC`, `Cat`, then `Trans`, `Complete` and the categorical and relational parts of `Model`. The three syntaxes can be used without completeness. |
+| SSA presentations | `Lex` uses labels, translations and completeness. `Ord` connects blocks and dominance to the lexical presentation. |
+| Execution and assertions | `Nom` and `Dom`, then `Tree`, `Run`, `Ghost`, the heap and RA parts of `Model`, `Par` and `Ref`. Check the early dependencies on `Model` and `Thread` before dividing this work. |
+| Threads and concurrent theory | `Seg`, `Thread`, `Conc` and `Std` interleave. Separate machine safety, equality beside an environment, adequacy, and discharge of the laws by a specific model. |
+
+The root imports 421 topics directly and another 70 transitively.
+**Four lie outside its closure**. Importing `SSA.Std.MetaRewrite`
+also reaches `SSA.Conc.TermSim`, `SSA.Conc.MetaRewrite` and
+`SSA.Conc.MetaEtaVal`. These include product η, rewriting of typing
+and precision of newly created locks. Include all four in a release.
+
+## Results beyond the pin
+
+[The index](extensions.tsv) gives the replay revision of each
+selected Silmaril declaration through `0ade77f`. Links to later
+pull requests in the checklists identify further results for
+comparison, outside the replays described here.
+
+- [Pool equivalence and refinement](concurrent.md#pools) (P7–P8)
+  cover **unbounded** typed thread trees. The [interpretation of resumptions](concurrent.md#segments)
+  distinguishes safe representatives from arbitrary supported trees.
+  [Typed contexts](concurrent.md#adequacy) admit a common program
+  on token-independent fillings. Inner equations give equal
+  scheduler outcomes in these contexts, including divergence.
+- [Krishnaswami’s later proofs](concurrent.md#thread-laws) give eight
+  more thread laws, a converse for embedded trees and uniformity
+  for typed thread equality. The adaptations preserve the pinned
+  safety rules. There is also a [revised safety and subtyping
+  interface](../../ssa-krishnaswami-revised.md). A new counterexample
+  rules out the original unrestricted `forkJoin` field.
+  Silmaril proves the four fork equations on typed inputs.
+  [Standard soundness](concurrent.md#adequacy) covers **every**
+  pinned concurrent derivation, including the 15 typed laws.
+  Pool equality alone cannot preserve all three effect predicates.
+- The [heap slice](assertions.md#heaps) supports commutative strong
+  monads in both total and partial modes. [Local outcomes and
+  independence](assertions.md#executions) (M12, M8) hold under
+  the additional locality hypothesis on specified actions.
+- [Fair scheduling](concurrent.md#fairness) preserves finite exits
+  and faults. Divergence can arise inside one turn or along a
+  fair infinite path. Thread fairness alone cannot rule out
+  repeatedly reading a stale message.
+- [Certified RA pools](assertions.md#ra) agree with the standard
+  scheduler on exits, faults and divergence. Replacing the abstract
+  locks with private CAS words preserves exits and faults. Repeated
+  failed probes can introduce divergence.
+- [Local spawning regions](assertions.md#parallel) now have a
+  sequential image after closing, even when a loop spawns children.
+  [Historical assertion models](assertions.md#transformers)
+  distinguish validity on the precondition from validity under
+  all frames. See the [flowchart results](assertions.md#morphisms)
+  for the boundary between pure transitions and specified actions.
+- [Native equations](integration.md#let-family) separate historical
+  LetIter and LambdaSSA rules from inherited λ_lab equality.
+  [Pure uniformity](concurrent.md#judgements) can yield an equation
+  underivable in the pinned inner concurrent calculus.
+
+## Outstanding comparisons
+
+- [Concurrent effects](concurrent.md#adequacy) and
+  [deadlock observations](concurrent.md#pools). A law on the
+  four pool observations may identify programs with different
+  possibilities of blocking.
+- [Theory morphisms and completeness](assertions.md#morphisms)
+  beyond exact implementation maps, fixed heap models and
+  single-exit blocks. For earlier [assertion semantics](assertions.md#transformers),
+  distinguish equation validity on the precondition from validity
+  under every frame.
+- [Weak-memory refinements](assertions.md#ra) beyond a specified
+  history comparison and [fairness](concurrent.md#fairness)
+  of memory and lock acquisition.
+- [General models](sequential.md#models) and the precise relation
+  between [lexical SSA](sequential.md#lexical) and the paper calculus.
+
+## Later revisions
+
+[The comparison](corrections.md#after-the-pin) records later work by
+Krishnaswami on effects, lock precision and thread laws. See the
+[changed paths through dc29232](delta.tsv) and
+[further changes through 6f25f34](delta-later.tsv).
+The [changes through 2a270df](delta-typing.tsv) include
+[decisions 41–43](corrections.md#preconditions-and-typing) on
+preconditions, unreachable exits and facts passed to fork children, the
+[restricted fork–join proof](corrections.md#restricted-fork-and-join)
+and the
+[proposed ghost calculus](corrections.md#proposed-ghost-calculus).
+The [changes through 98dd29c](delta-uniformity.tsv) cover
+[pool uniformity](corrections.md#pool-uniformity) and
+[decision 44](corrections.md#decision-44), which defers
+relational reasoning and keeps observation and choice.
+The [statement comparison through 28edfc9](delta-fork.tsv) includes
+[the new fork rules and decision 45](corrections.md#fork-preconditions-and-choice).
+See [decision 46 and the repaired aggregate](corrections.md#decision-46)
+for the seven modifications through `dd05345` and
+[precondition rewriting](corrections.md#rewriting-under-the-precondition)
+for the next eleven paths through `eedafd0`.
+The three indices `files.tsv`, `sections.tsv` and `declarations.tsv`
+stay tied to the reference revision.
