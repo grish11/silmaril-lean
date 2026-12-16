@@ -1,5 +1,5 @@
 module
 
-public import Silmaril.SSA.IndexedParallel.Semantics
+public import Silmaril.SSA.IndexedParallel.Profiles
 
-/-! # Finite parallel binders for native LetParIter -/
+/-! # Indexed parallel syntax and equivalent presentations of native LetParIter -/

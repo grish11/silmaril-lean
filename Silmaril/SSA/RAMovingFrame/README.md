@@ -217,3 +217,35 @@ exit inclusion up to `LogOrder`, and preservation of may-divergence.
   continuation to follow fresh representatives of the specification.
   This theorem compares nominal outcomes at a fixed initial state.
   It imposes no syntactic restriction on the code inside a round.
+
+## Unused reads (§9.5e.4) and allocation
+
+`introduce_read` proves that an unused read before **any** continuation
+refines the continuation under `LogRefAt false`. The part must contain
+the reader's view and the history. Eliminating the read requires more.
+`QuietRead` says that some readable message carries a view already
+dominated pointwise by the reader. Choosing it leaves the store
+unchanged. `eliminate_read` and `eliminate_read_along` validate elimination
+before any finitely supported continuation in the original exact orders,
+including all moving frames. `eliminate_read_iff` proves necessity even
+in the view-only order for an enabled standalone discarded read.
+
+`Downward` requires every view, including views in messages, to dominate
+the message it points to in each present history. `downward_quiet`
+uses well-formedness to find that message. `Stamped` requires each
+message's view to carry its own timestamp at the publishing location.
+`downward_step` preserves both properties on the concrete machine.
+The stamp is used for successful CAS. The allocation case requires
+`AllocReady`. `downward_reaches` gives preservation throughout any
+allocation-free tree, including arbitrary loop iterations.
+
+Freshness alone does **not** preserve the proposed invariant.
+`downward_alloc_iff` gives the exact additional condition for fresh
+allocation. Every old view must dominate the allocating thread's view,
+which is published at timestamp zero of the new history.
+`allocation_counterexample` constructs a well-formed, downward,
+self-stamped store with a writer at time one and another thread at
+time zero. A real allocation by the writer then forces the other
+thread's first read of the fresh key to advance its view at the old
+key. The invariant and standalone elimination both fail. This
+qualifies the outline in §9.5(e) without changing the pinned machine.

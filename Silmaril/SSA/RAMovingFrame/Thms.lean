@@ -2,6 +2,9 @@ module
 
 public import Silmaril.SSA.RAMovingFrame.Defs
 import Silmaril.Proofs.SSA.RAMovingFrame.Frozen
+import Silmaril.Proofs.SSA.RAMovingFrame.Read
+import Silmaril.Proofs.SSA.RAMovingFrame.Allocate
+import Silmaril.Proofs.SSA.RAMovingFrame.Down
 import Silmaril.Proofs.SSA.RAMovingFrame.Nominal
 import Silmaril.Proofs.SSA.RAMovingFrame.Fixed
 import Silmaril.Proofs.SSA.RAMovingFrame.Rename
@@ -494,5 +497,67 @@ theorem logRefAt_dagger {f g : X → Tree (raSig A V).R (Y ⊕ X)}
     (body : ∀ z h, (z, h) ∈ I → LogRefAt shift (f z) (g z) h) (init : (z, h) ∈ I) :
     LogRefAt shift (Tree.dagger f z) (Tree.dagger g z) h :=
   Proofs.SSA.RAMovingFrame.logRefAt_dagger hf hg hi back body init
+
+/-! ## Unused reads and downward-pointing views -/
+
+variable {U : View A} {y : A}
+
+/-- Introduce an unused read before any continuation, up to movement of views alone. -/
+theorem introduce_read (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H)) :
+    LogRefAt false (ignoreRead τ x c) c h :=
+  Proofs.SSA.RAMovingFrame.introduce_read key hist
+
+omit [Infinite A] in
+/-- A downward-pointing thread view can reread its current message. -/
+theorem downward_quiet (down : Downward h.val) (key : h.val.val τ = some (.view U))
+    (hist : h.val.val x = some (.hist H)) : QuietRead h.val τ x :=
+  Proofs.SSA.RAMovingFrame.downward_quiet down key hist
+
+/-- Eliminate a readable, dominated message in every compatible fixed frame. -/
+theorem eliminate_read (q : QuietRead h.val τ x) (hc : Tree.FinSupp A c) :
+    (raW A V).Refines c (ignoreRead τ x c) {h} :=
+  Proofs.SSA.RAMovingFrame.eliminate_read q hc
+
+/-- Eliminate the same read beside *arbitrary* changing frames, for the
+upstream exact order and all four of its observations. -/
+theorem eliminate_read_along (q : QuietRead h.val τ x) (hc : Tree.FinSupp A c) :
+    (raW A V).RefAlong c (ignoreRead τ x c) h :=
+  Proofs.SSA.RAMovingFrame.eliminate_read_along q hc
+
+/-- For the standalone discarded read at an enabled key, the local
+visibility premise is also necessary, even for the weaker view order. -/
+theorem eliminate_read_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H)) :
+    LogRefAt false (Tree.ret ()) (ignoreRead τ x (Tree.ret ())) h ↔ QuietRead h.val τ x :=
+  Proofs.SSA.RAMovingFrame.eliminate_read_iff key hist
+
+/-- Exactly when a fresh allocation preserves downward-pointing views.
+Every prior view at the new key is zero, where the allocator publishes U. -/
+theorem downward_alloc_iff (down : Downward h.val) (key : h.val.val τ = some (.view U))
+    (fresh : y ∉ supp h.val) (v : V) :
+    Downward (h.val.put y (some (.hist (Hist.empty.add 0 (v, U))))) ↔
+      ∀ a c M, h.val.val a = some c → c.HasView M → ∀ x, U.ts x ≤ M.ts x :=
+  Proofs.SSA.RAMovingFrame.downward_alloc_iff down key fresh v
+
+/-- A successful fresh allocation on the ordinary well-formed machine can
+destroy downward closure and invalidate unused-read elimination. -/
+theorem allocation_counterexample (τ σ x : A) (ht : τ ≠ x) (hs : σ ≠ x) (ne : σ ≠ τ) (v : V) :
+    ∃ (h k : WStore A V) (y : A), Downward h.val ∧ Stamped h.val ∧ (∃ H, h.val.val x = some (.hist H)) ∧
+      y ∉ supp h.val ∧ (raW A V).Step (Tree.op (⟨.alloc, (τ, v)⟩ : (raSig A V).Act))
+        h {y} (Tree.ret y) k ∧
+      ¬ Downward k.val ∧ ¬ LogRefAt false (Tree.ret ()) (ignoreRead σ y (Tree.ret ())) k :=
+  Proofs.SSA.RAMovingFrame.allocation_counterexample τ σ x ht hs ne v
+
+/-- Downward closure and self-stamped messages are preserved by all
+actions when the allocator respects existing views. -/
+theorem downward_step (down : Downward h.val) (stamp : Stamped h.val) (ready : AllocReady c h)
+    (st : (raW A V).Step c h B d k) : Downward k.val ∧ Stamped k.val :=
+  Proofs.SSA.RAMovingFrame.downward_step down stamp ready st
+
+/-- Without allocation no global dominance premise is needed, even for
+an unbounded number of reads, writes, CAS, joins and forks. -/
+theorem downward_reaches (down : Downward h.val) (stamp : Stamped h.val)
+    (actions : Acts (fun a : (raSig A V).Act => a.kind ≠ .alloc) c)
+    (r : (raW A V).Reaches c h d k) : Downward k.val ∧ Stamped k.val :=
+  Proofs.SSA.RAMovingFrame.downward_reaches down stamp actions r
 
 end Silmaril.SSA.RAMovingFrame

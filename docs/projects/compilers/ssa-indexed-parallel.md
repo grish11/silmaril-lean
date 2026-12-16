@@ -64,6 +64,105 @@ equations of continuations because every flat environment is covered.
 `eval_letPar_reduct` and `eval_letPar_hom` give the signature and strict
 model morphism laws.
 
+## Two ways to present signatures
+
+[`Term`](../../../Silmaril/SSA/IndexedParallel/Syntax.lean) is an
+intrinsically typed syntax. It retains all the native sequential,
+case and iteration constructors. `par` forms the packed parallel
+result. `bindPar` uses the flat continuation scope. At any depth a
+parallel node can use a spelling from the selected profile.
+
+| Profile | Parallel node spellings |
+| --- | --- |
+| `binary` | Empty and binary |
+| `unaryBinary` | Empty, unary and binary |
+| `indexed` | Indexed at every arity |
+| `mixed` | Empty and binary alongside arbitrary indexed nodes |
+
+[`Term.expand_quote`](../../../Silmaril/SSA/IndexedParallel/Expansion.lean)
+recovers each exact native derivation. `Term.expand_map` and
+`Term.quote_map` commute with typed opcode relabelling, including
+propositional transports of instruction source and target types.
+`Term.indexed_not_injective` exhibits the obstruction to a raw inverse.
+A unary fork of unit and unit itself are distinct nodes.
+`Term.split` therefore takes the kernel quotient of *exact expansion*.
+`Term.class_roundTrip` recovers the original class. This quotient
+retains the distinction between different derivations and between
+syntactically different endpoints of a generated equation.
+
+1. For any fixed native type system and effect set,
+   [`sentences`](../../../Silmaril/SSA/IndexedParallel/Institution.lean)
+   gives a bijection at each signature with the original LetParIter
+   equation sentences. `map_equate` identifies the institution's
+   action with structural relabelling on both representatives.
+   `toNative` is a natural isomorphism into the existing
+   `LetParIter.Institution.inst`. `coInsIso` packages both directions
+   over the identity signature functor. `compare` and `compare_trans`
+   compare any profiles coherently. All models and strict arrows are
+   retained. `reduct` identifies the full model functor of each
+   signature arrow.
+2. For simple types `Ty α`,
+   [`Profiles.presented`](../../../Silmaril/SSA/IndexedParallel/Profiles.lean)
+   takes the existing `IndexedLambdaSSA.Signatures.equivalence p α ε`
+   as an argument. This allows nested products **and** coproducts
+   in the [indexed signature category](../../../Silmaril/SSA/IndexedLambdaSSA/Institution/Signatures.lean).
+   Arrows preserve expanded endpoints and exact effects.
+   `Profiles.forward` and `Profiles.backward` compare institutions
+   along the signature equivalence. `Profiles.roundTrip` and
+   `Profiles.nativeRoundTrip` identify the composite corridors with
+   transport along the unit and inverse counit. `Profiles.between`
+   changes both profiles. Term judgments are at normalized types.
+
+The following client compares signatures and programs together.
+
+```lean
+module
+
+import Silmaril.SSA.IndexedParallel.Thms
+import Silmaril.SSA.IndexedLambdaSSA.Institution.Signatures
+
+/-! # Simple-type signatures and indexed parallel syntax together -/
+
+namespace Silmaril.SSA.IndexedParallel
+
+open CategoryTheory Silmaril.Isotope
+open LetIter.ProofRelevant.Semantics
+open IndexedProducts (Profile)
+open IndexedLambdaSSA.Signatures (Sign equivalence reindex)
+
+universe u v w
+variable (ν : Type w) [DecidableEq ν] (p q : Profile)
+  {α ε : Type u} [Subtyping (Ty α)] [TypeModel.{u, v} (Ty α)] [Bot ε]
+
+example :
+    reindex p (institution ν p) ≅
+      ((equivalence p α ε).trans (equivalence q α ε).symm).functor ⋙
+        reindex q (institution ν q) :=
+  Profiles.between ν p (equivalence p α ε) q (equivalence q α ε)
+
+end Silmaril.SSA.IndexedParallel
+```
+
+## Translation validation
+
+The [direct evaluator](../../../Silmaril/SSA/IndexedParallel/Eval.lean)
+recurses on the indexed tree. In particular a flat binder consumes
+the returned tuple without going through native destructuring.
+`Term.eval_expand` equates this interpreter with native evaluation.
+`Term.eval_hom` and `Term.eval_reduct` cover changes of models and
+signatures. `sat_equate` computes institution truth by direct evaluation
+at **all** free and bound environments. `validate` accepts a native
+generated equation at bottom purity as a certificate for a candidate.
+There is no decision procedure for arbitrary program equivalence here.
+
+The [read-only regression](../../../Silmaril/Proofs/SSA/IndexedParallel/Regression.lean)
+joins two reads around a unit field. Selecting the wrong numeric slot
+changes the answer from 3 to 9. `wrong_slot` refutes the indexed
+sentence, `wrong_native` excludes a generated native equation, and
+`translated_wrong_slot` refutes the sentence after tagging primitive
+instructions. `canonical` validates the quoted expansion.
+`blocked` checks that ignoring a result does not skip its effect.
+
 ## Scope
 
 A model fixes the value interpretation and supplies a lawful monad,
@@ -76,5 +175,5 @@ operations, scheduler traces and locks require separate comparisons.
 
 ```sh
 lake build --wfail +Silmaril.SSA.IndexedParallel.Thms
-make check CHECK_TARGETS='+Silmaril.SSA.IndexedParallel.Thms'
+make check CHECK_TARGETS='+Silmaril.SSA.IndexedParallel.Thms +Silmaril.Proofs.SSA.IndexedParallel.Regression'
 ```
