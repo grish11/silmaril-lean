@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Polling.Defs
 import Silmaril.Proofs.SSA.FairPools.Polling.Samples
+import Silmaril.Proofs.SSA.FairPools.Polling.Program
 import Silmaril.Proofs.SSA.FairPools.Polling.Publication
 import Silmaril.Proofs.SSA.FairPools.Polling.Examples
 import Silmaril.Proofs.SSA.FairPools.Polling.Steps
@@ -97,6 +98,16 @@ theorem flag_publishes (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak) :
     ∃ a t b, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
       0 < b ∧ p.state (t+1) = afterWrite root a x b :=
   Proofs.flag_publishes h0 hf
+
+/-- The parent eventually reads the exact timestamp written by the fresh child.
+No separate hypotheses about publication, memory validity or the child’s reads are needed. -/
+theorem flag_returns (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak)
+    (hs : Samples p Thr.main x obs) (hm : Propagates p x obs) :
+    ∃ a t b k, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
+      0 < b ∧ p.state (t+1) = afterWrite root a x b ∧ t < k ∧
+      p.pick k = Thr.main ∧ obs k = some b ∧
+      (p.state (k+1)).pool.tree Thr.main = some (Tree.ret PUnit.unit) :=
+  Proofs.flag_returns h0 hf hs hm
 
 end
 end SSA.FairPools.Polling
