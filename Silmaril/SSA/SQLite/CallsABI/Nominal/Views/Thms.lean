@@ -64,7 +64,6 @@ theorem pointer_roundtrip (d : Dialect) (ctx : PtrContext Id) (spec : PtrSpec)
     reconstruct? d ctx spec p.voidPtr = some ⟨p, ok⟩ :=
   (reconstruct_spec ..).2 rfl
 
-
 private theorem site_eq {e f : CallsABI.Env} (s : CallsABI.Site e) (t : CallsABI.Site f)
     (env : e = f) (decl : s.decl = t.decl) :
     (⟨e, s⟩ : Sigma CallsABI.Site) = ⟨f, t⟩ := by
@@ -77,5 +76,12 @@ specific operation. Any machine observer of that pair can be transported. -/
 theorem void_site {b : Body} (s : Site b) :
     (⟨b.voidPtr.eraseEnv, s.voidPtr.erase⟩ : Sigma CallsABI.Site) = ⟨b.eraseEnv, s.erase⟩ :=
   site_eq _ _ (void_env b) (void_decl s.decl)
+
+/-- Both views use exactly the same handler and finite-return relation.
+The dependent types coincide by the machine declaration equality. -/
+theorem void_call {b : Body} (s : Site b) {W E : Type} (m : CallsABI.Model W E) :
+    HEq (s.voidPtr.erase.call m) (s.erase.call m) := by
+  change HEq (m s.decl.voidPtr.erase).run (m s.decl.erase).run
+  rw [void_decl]
 
 end Silmaril.SSA.SQLite.CallsABI.Nominal
