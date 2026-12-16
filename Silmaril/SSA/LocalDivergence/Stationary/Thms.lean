@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.LocalDivergence.Stationary.Defs
 import Silmaril.Proofs.SSA.LocalDivergence.Switch
 import Silmaril.Proofs.SSA.LocalDivergence.Boundary
+import Silmaril.Proofs.SSA.LocalDivergence.Cuts
 
 /-! Divergence at feedback boundaries of Neel Krishnaswami’s pools. -/
 
@@ -51,5 +52,25 @@ theorem reachable_separation {T : Tbl A W F} {o : Option F} (hsd : sd ⊆ D)
     ∃ K σ b r, (sys M sem E).Reach (D, Cfg.one T t (Tree.dagger c a) p o, q) (K, σ, q') ∧
       Separation M sem J sd c c' τ E t K σ q' b r :=
   Proofs.reachable_separation H hle hsd ha hj hs hf hd hn
+
+include H hle in
+/-- Forward projected round order implies full pool order of the two
+finite loops with bottom continuations. -/
+theorem cut_order (n : ℕ) (hsd : sd ⊆ D)
+    (ha : Supports (↑D : Set A) (Tree.ret a : Tree (thrSigF A F S).R Y)) (hj : (a, p) ∈ J D) :
+    Le M sem D (Tree.cutOff c (fun _ => ⊥) n a) (Tree.cutOff c' (fun _ => ⊥) n (τ a)) p :=
+  Proofs.cut_order H hle n hsd ha hj
+
+include H hle in
+/-- In one *fixed* good context, all target approximations diverge
+without environment moves. This includes actual divergence before the
+cut and divergence at the artificial bottom of the cut. -/
+theorem stationary_cuts (hsd : sd ⊆ D)
+    (ha : Supports (↑D : Set A) (Tree.ret a : Tree (thrSigF A F S).R Y)) (hj : (a, p) ∈ J D)
+    (ht : σ.pool.val t = some (Tree.dagger c a, p))
+    (hk : Known E D σ q) (hg : Good M sem D σ (E.part q)) (hd : (sys M sem E).Div (D, σ, q))
+    (n : ℕ) :
+    (sys M sem E).Div (D, σ.setThr t (Tree.cutOff c' (fun _ => ⊥) n (τ a)) p, q) :=
+  Proofs.stationary_cuts H hle hsd ha hj ht hk hg hd n
 
 end SSA.LocalDivergence
