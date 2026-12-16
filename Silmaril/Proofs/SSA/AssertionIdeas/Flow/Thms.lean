@@ -116,4 +116,25 @@ theorem separates_A_C (h : H) :
     exact (Catastrophic.wp_pure _).mpr (Set.mem_univ _)
   exact ((Catastrophic.wp_iff _).mp (hf .step _ _ _ adm () (Set.mem_univ ((), h)))).1
 
+theorem emp_local {L V : Type} : Local (Ghost.guard {Heap.empty (L := L) (V := V)} (ret ())) := by
+  apply (local_guard_iff _ _).mpr
+  rintro a b _ split rfl
+  exact Heap.ext fun l => (split l).elim (fun e => e.1) (fun e => e.2.symm)
+
+/-- Exact empty-heap test, freely varying local action. Only safety
+at entry is needed. Add any postcondition schema valid throughout
+this class, with no restriction on the intermediate derivation. -/
+theorem heap_targetC {L V : Type} (C : Contracts (State.tests (Heap L V)) Action)
+    (common : ∀ f : Beh (Heap L V) Unit, Local f → f Heap.empty ≠ ⊤ → Valid C id (inst f)) :
+    (∀ f : Beh (Heap L V) Unit, f Heap.empty ≠ ⊤ →
+      Equation Set.univ (run Heap.empty id f once) (run Heap.empty id f twice)
+        (fun _ => {Heap.empty})) ∧
+    ¬ Der C.theory ((symbols Heap.empty).label once) ((symbols Heap.empty).label twice) := by
+  have skip : Local (ret () : Beh (Heap L V) Unit) := by
+    apply (local_iff _).mpr
+    intro Q
+    exact Set.Subset.antisymm (by rw [raw_ret]; exact triple_ret Q ()) (wp_subset_raw ..)
+  exact ⟨fun f ok => (typed_iff Heap.empty f).mpr ok,
+    not_derivable (common _ skip (Catastrophic.pure_ne_top _)) Heap.empty⟩
+
 end Silmaril.Proofs.SSA.AssertionIdeas.Flow

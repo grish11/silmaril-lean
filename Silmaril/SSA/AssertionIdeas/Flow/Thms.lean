@@ -63,4 +63,18 @@ theorem separates_A_C (h : H) :
     ¬ Der (skipContracts H).theory ((symbols h).label once) ((symbols h).label twice) :=
   Proofs.SSA.AssertionIdeas.Flow.separates_A_C h
 
+theorem emp_local {L V : Type} : Local (Ghost.guard {Heap.empty (L := L) (V := V)} (ret ())) :=
+  Proofs.SSA.AssertionIdeas.Flow.emp_local
+
+/-- Exact empty-heap test, freely varying local action. Only safety
+at entry is needed. Add any postcondition schema valid throughout
+this class, with no restriction on the intermediate derivation. -/
+theorem heap_targetC {L V : Type} (C : Contracts (State.tests (Heap L V)) Action)
+    (common : ∀ f : Beh (Heap L V) Unit, Local f → f Heap.empty ≠ ⊤ → Valid C id (inst f)) :
+    (∀ f : Beh (Heap L V) Unit, f Heap.empty ≠ ⊤ →
+      Equation Set.univ (run Heap.empty id f once) (run Heap.empty id f twice)
+        (fun _ => {Heap.empty})) ∧
+    ¬ Der C.theory ((symbols Heap.empty).label once) ((symbols Heap.empty).label twice) :=
+  Proofs.SSA.AssertionIdeas.Flow.heap_targetC C common
+
 end Silmaril.SSA.AssertionIdeas.Flow
