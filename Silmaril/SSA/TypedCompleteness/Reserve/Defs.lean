@@ -14,7 +14,6 @@ open Nom SepAlg Ref SSA.Std HeapTypicality
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig}
 
-
 /-- Default initializer for a cell whose value will be supplied later. -/
 def zero : Tm sig .pure Γ (.base .val) := Tm.pop (S := sig) (.num 0) .unit
 

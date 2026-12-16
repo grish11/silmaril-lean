@@ -15,7 +15,6 @@ open Silmaril.SSA.AssertionCompleteness (realize)
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
-
 variable {Y Z : sig.Ty} {f : SEOp} (v : Tm sig .pure Γ (sig.esrc f))
 
 -- Both prefixes return the pair (original action result, reserved cell).

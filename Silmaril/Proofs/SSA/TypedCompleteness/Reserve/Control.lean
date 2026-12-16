@@ -15,7 +15,6 @@ open Silmaril.SSA.AssertionCompleteness (realize)
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
-
 variable {Y Z : sig.Ty}
 
 theorem let_move (v : Tm sig .pure Γ Y) (r : T (X :: Y :: Γ) A) :

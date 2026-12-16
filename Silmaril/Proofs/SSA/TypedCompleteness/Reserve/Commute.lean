@@ -15,7 +15,6 @@ open Silmaril.SSA.AssertionCompleteness (realize)
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
-
 open Core.Proofs (R)
 open TypedCompleteness.Proofs (realize_ren)
 variable {f : SEOp} (v : Tm sig .pure Γ (sig.esrc f)) {P : Assn (model N) Γ}

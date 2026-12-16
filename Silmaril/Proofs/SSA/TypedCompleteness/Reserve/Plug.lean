@@ -18,7 +18,6 @@ open Silmaril.SSA.AssertionCompleteness (realize)
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
-
 open Core.Proofs (R agree)
 open Existing.Proofs (sound)
 open Silmaril.SSA.AssertionCompleteness (heapStraight)
