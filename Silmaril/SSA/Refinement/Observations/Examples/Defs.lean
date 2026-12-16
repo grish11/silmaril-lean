@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.Refinement.Observations.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PsiRoLaws.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PoolClosed6.Thms
+public import Silmaril.SSA.Krishnaswami.Thread.PoolLawNewlock.Thms
 
 /-!
 # A blocked base action in a named pool
@@ -29,8 +30,8 @@ local instance tokens : SepAlg (Tok ℕ PUnit) :=
 local instance parts : SepAlg (Part ℕ World PUnit) :=
   (inferInstance : NomSepAlg ℕ (Part ℕ World PUnit)).toSepAlg
 
-/-- No table entries are needed in the distinguishing starts. -/
-def sem : PUnit → Set (Part ℕ World PUnit) := fun _ => Set.univ
+/-- The only formula denotes the empty resource, a precise lock invariant. -/
+noncomputable def sem : PUnit → Set (Part ℕ World PUnit) := fun _ => {emp}
 
 /-- Hold the unique base token. Any fitting frame has no base token. -/
 noncomputable def owned : Part ℕ World PUnit := (.held, emp)
@@ -50,5 +51,9 @@ noncomputable def withResult (d : Program) : Config :=
 This test is deliberately not closed under putting siblings in the environment. -/
 def outTest : Test ℕ sig World PUnit PUnit :=
   fun σ disabled => disabled ∧ σ.out.dom ≠ ∅ ∧ σ.pool.val 0 = some (wait ⊥, owned)
+
+/-- Allocate a lock with the empty invariant, destroy it and return unit. -/
+noncomputable def temporary : Program :=
+  newlockN PUnit.unit fun ℓ => destroyN ℓ (Tree.ret PUnit.unit)
 
 end SSA.Refinement.Observations.Examples

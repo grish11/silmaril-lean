@@ -74,7 +74,7 @@ private theorem empty_no_step (he : σ.pool.dom = ∅) : ¬ (sys M sem E).step (
   | mk _ st _ => exact Finset.notMem_empty _ (he ▸ st.mem_pool)
 
 omit [∀ k, Nominal A (S.Arg k)] [Nominal A X] in
-private theorem shape (hf : Fits sem (Cfg.one (S := S) T t (Tree.ret x) p o) (E.part q))
+theorem return_shape (hf : Fits sem (Cfg.one (S := S) T t (Tree.ret x) p o) (E.part q))
     (hr : (sys M sem E).Reach (D, Cfg.one T t (Tree.ret x) p o, q) v) :
     (∃ T', v.2.1 = Cfg.one T' t (Tree.ret x) p o ∧ Fits sem v.2.1 (E.part v.2.2)) ∨
       v.2.1.pool.dom = ∅ := by
@@ -97,7 +97,7 @@ omit [∀ k, Nominal A (S.Arg k)] [Nominal A X] in
 theorem return_no_div (hf : Fits sem (Cfg.one (S := S) T t (Tree.ret x) p o) (E.part q))
     {q' : E.Q} : ¬ DivAt M sem E D (Cfg.one T t (Tree.ret x) p o) q q' := by
   rintro ⟨D', ρ, hr, hz⟩
-  rcases shape hf hr with ⟨_, rfl, _⟩ | he
+  rcases return_shape hf hr with ⟨_, rfl, _⟩ | he
   · rcases hz.unfold with hb | ⟨_, hs, hdiv⟩
     · exact one_not_bot (Ne.symm (Tree.bot_ne_ret x)) hb
     · obtain ⟨_, _, rfl⟩ := return_step hs
@@ -111,7 +111,7 @@ theorem return_no_test (hf : Fits sem (Cfg.one (S := S) T t (Tree.ret x) p o) (E
     (sep : Separates tests) {P : Test A S W F X} (hP : P ∈ tests) {q' : E.Q} :
     ¬ At M sem P E D (Cfg.one T t (Tree.ret x) p o) q q' := by
   rintro ⟨D', ρ, hr, hl, _, test⟩
-  rcases shape hf hr with ⟨T', rfl, fit⟩ | he
+  rcases return_shape hf hr with ⟨T', rfl, fit⟩ | he
   · obtain ⟨v, hs⟩ := return_enabled (M := M) (D := D') fit
     have hn : ¬ Disabled (sys M sem E) (D', Cfg.one T' t (Tree.ret x) p o, q') :=
       fun h => h v (.inl hs)

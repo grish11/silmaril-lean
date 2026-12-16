@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.Refinement.Observations.Examples.Defs
 import Silmaril.Proofs.SSA.Refinement.Observations.Blocked
 import Silmaril.Proofs.SSA.Refinement.Observations.Obstruction
+import Silmaril.Proofs.SSA.Refinement.Observations.Temporary
 
 /-!
 # Testing open-pool refinement in Neel Krishnaswami's token machine
@@ -53,5 +54,18 @@ theorem obstruction :
     ¬ PoolOrder (mach ℕ) sem {dead, outTest} idle {0, 1} (withResult (wait ⊥))
       ((withResult (wait ⊥)).setThr 0 (wait (Tree.ret PUnit.unit)) owned) .unit :=
   Proofs.obstruction
+
+/-- A private fresh lock can be created and destroyed before return in the extended order. -/
+theorem temporary_equiv :
+    Order (mach ℕ) sem {dead} (fun _ => ∅) ∅ temporary (Tree.ret PUnit.unit) owned ∧
+    Order (mach ℕ) sem {dead} (fun _ => ∅) ∅ (Tree.ret PUnit.unit) temporary owned :=
+  Proofs.temporary_equiv
+
+/-- The temporary lock is gone from the table, but its name is still known at the end. -/
+theorem temporary_fresh :
+    ∃ B ℓ, ℓ ∉ ({0, 1} : Finset ℕ) ∧ ℓ ∈ B ∧ (sys (mach ℕ) sem idle).SReach
+      ({0, 1}, Cfg.one Tbl.nil 0 temporary owned none, .unit)
+      (B, Cfg.oneRet Tbl.nil 0 PUnit.unit owned none, .unit) :=
+  Proofs.temporary_fresh
 
 end SSA.Refinement.Observations.Examples

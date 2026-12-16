@@ -18,6 +18,11 @@ attribute [local instance] Examples.parts Examples.tokens
 variable {d f : Program} {E : Pool.Env ℕ World PUnit PUnit} {D : Finset ℕ}
   {σ : Config} {q : E.Q} {t : ℕ} {T : Tbl ℕ World PUnit} {o : Option PUnit}
 
+theorem sem_equivariant (π : FinPerm ℕ) (φ : PUnit) (r : Part ℕ World PUnit)
+    (h : r ∈ sem φ) : π • r ∈ sem (π • φ) := by
+  obtain rfl : r = emp := h
+  exact smul_eq_of_fixes_supp (by simp [supp_emp])
+
 private theorem whole {g w : World} (h : Join owned.1 g w) : w = .held := by
   rcases h with ⟨e, _⟩ | ⟨_, rfl⟩
   · cases e

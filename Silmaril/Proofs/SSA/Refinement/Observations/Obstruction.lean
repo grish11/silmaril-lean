@@ -102,6 +102,6 @@ theorem obstruction :
   have ht : (withResult (wait ⊥)).pool.val 0 = some (wait ⊥, owned) := FMap.val_single_self _ _
   refine ⟨out_separates, fun hf => ?_, h, hk, hg, ht, bad_replacement⟩
   exact bad_replacement (h.replace tok_w1 mach_persAct mach_equivariant mach_noInvent
-    (fun _ _ _ _ => Set.mem_univ _) hf (Finset.empty_subset _) ht hk hg (stopOk_empty _))
+    sem_equivariant hf (Finset.empty_subset _) ht hk hg (stopOk_empty _))
 
 end SSA.Refinement.Observations.Proofs
