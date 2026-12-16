@@ -18,22 +18,27 @@ open Silmaril.SSA.RAMovingFrame
 variable {τ ρ x y : A} {v : Val A} {w k : WStore A (Val A)} {B : Finset A}
 
 omit [Infinite A] in
-private theorem supported (τ y : A) (acq : Bool) :
+theorem smul_probe (π : FinPerm A) (ht : π τ = τ) (y : A) (acq : Bool) (x : A) :
+    π • probe τ y acq x = probe τ (π y) acq (π x) := by
+  have rd : π • Tree.op (R := (raSig A (Val A)).R) (load τ y) = Tree.op (load τ (π y)) := by
+    rw [Tree.smul_op]
+    change Tree.op (R := (raSig A (Val A)).R) (load (π τ) (π y)) = _
+    rw [ht]
+  cases acq with
+  | false => rw [probe_false, probe_false, rd]
+  | true =>
+    rw [probe_true, probe_true, Tree.smul_node]
+    change Tree.node (load (π τ) (π x)) (fun _ => π • Tree.op (R := (raSig A (Val A)).R) (load τ y)) = _
+    rw [ht, rd]
+
+omit [Infinite A] in
+theorem support_probe (τ y : A) (acq : Bool) :
     FunSupports (↑({τ, y} : Finset A) : Set A) (probe τ y acq) := by
   intro π fix x
   have ht : π τ = τ := fix _ (by simp)
   have hy : π y = y := fix _ (by simp)
-  have keep : π • Tree.op (R := (raSig A (Val A)).R) (load τ y) = Tree.op (load τ y) := by
-    rw [Tree.smul_op]
-    change Tree.op (R := (raSig A (Val A)).R) (load (π τ) (π y)) = Tree.op (load τ y)
-    rw [ht, hy]
-  cases acq with
-  | false => rw [probe_false, probe_false, keep]
-  | true =>
-    rw [probe_true, probe_true, Tree.smul_node]
-    change Tree.node (load (π τ) (π x)) (fun _ => π • Tree.op (R := (raSig A (Val A)).R) (load τ y)) = _
-    rw [ht, keep]
-    rfl
+  change π • probe τ y acq x = probe τ y acq (π x)
+  rw [smul_probe π ht, hy]
 
 omit [DecidableEq A] [Infinite A] in
 private theorem program_eq (τ ρ y : A) (v : Val A) (acq : Bool) :
@@ -59,7 +64,7 @@ theorem context_values (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val
   obtain ⟨xy, _, _, key, hx, _⟩ := ready
   have xt : x ≠ τ := by rintro rfl; rw [key] at hx; cases hx
   have apart : Disjoint ({x} : Finset A) {τ, y} := by simp [xt, xy]
-  exact ⟨_, k, e.bind (supported τ y acq) apart tail⟩
+  exact ⟨_, k, e.bind (support_probe τ y acq) apart tail⟩
 
 theorem context_safe (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) (acq : Bool) :
     let M := raW A (Val A)
@@ -87,17 +92,24 @@ theorem context_safe (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A
 
 -- Renaming a representative cannot change a number. Thus the stale
 -- result also separates the nominal observations of the composed programs.
-theorem context_not_refAt (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) :
-    ¬ (raW A (Val A)).RefAt ((publish ρ y v).bind (probe τ y false))
-      ((publish ρ y v).bind (probe τ y true)) (seed τ ρ y) := by
+theorem stale_not_ref {f : Bool → Tree (raSig A (Val A)).R (Val A)}
+    (values : ∀ acq b, (∃ B k, (raW A (Val A)).Exits (f acq) w B b k) ↔
+      b = .num 1 ∨ (acq = false ∧ b = .num 0))
+    (safe : ¬ (raW A (Val A)).Faults (f true) w) :
+    ¬ (raW A (Val A)).RefAt (f false) (f true) w := by
   intro ref
-  obtain ⟨B, w, e⟩ := (context_values tr ty ry v false (.num 0)).mpr (.inr ⟨rfl, rfl⟩)
-  have inc := (ref.resolve_left (context_safe tr ty ry v true).1).2.1
+  obtain ⟨B, w, e⟩ := (values false (.num 0)).mpr (.inr ⟨rfl, rfl⟩)
+  have inc := (ref.resolve_left safe).2.1
   obtain ⟨N, b, k, run, eq⟩ := inc _ ⟨B, _, w, e, rfl⟩
-  have one := (context_values tr ty ry v true b).mp ⟨N, k, run⟩
+  have one := (values true b).mp ⟨N, k, run⟩
   obtain rfl := one.resolve_right fun a => Bool.noConfusion a.1
   obtain ⟨π, renamed, _⟩ := Res.mk_eq_mk.mp eq
   have bad : Val.num (𝔸 := A) 0 = Val.num 1 := congrArg Prod.fst renamed
   cases bad
+
+theorem context_not_refAt (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) :
+    ¬ (raW A (Val A)).RefAt ((publish ρ y v).bind (probe τ y false))
+      ((publish ρ y v).bind (probe τ y true)) (seed τ ρ y) :=
+  stale_not_ref (context_values tr ty ry v) (context_safe tr ty ry v true).1
 
 end SSA.SeparationComparison.Reachable.Proofs

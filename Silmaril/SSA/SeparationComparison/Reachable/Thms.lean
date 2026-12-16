@@ -7,6 +7,7 @@ import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Publish
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Part
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Context
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Setup
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Program
 
 /-! Reachable release/acquire executions and exact heap equations for
 Neel Krishnaswami's *ssa-v2*, parallel §§9.2–9.6. New Silmaril proofs.
@@ -112,6 +113,32 @@ theorem setup_exists (τ : A) (D : Finset A) :
     ∃ y ρ, τ ≠ ρ ∧ τ ≠ y ∧ ρ ≠ y ∧ Disjoint ({y, ρ} : Finset A) D ∧
       (raW A (Val A)).Exits (setup τ) (start {τ} Heap.empty) {y, ρ} (y, ρ) (seed τ ρ y) :=
   Proofs.setup_exists τ D
+
+/-- Both programs reach exactly the same publication exit, which satisfies `six_reachable`. -/
+theorem program_reaches (τ : A) (v : Val A) :
+    let M := raW A (Val A)
+    ∃ y ρ x w, τ ≠ ρ ∧ τ ≠ y ∧ ρ ≠ y ∧
+      M.Exits (publish ρ y v) (seed τ ρ y) {x} x w ∧
+      ∀ acq, M.Reaches (program τ v acq) (start {τ} Heap.empty) (probe τ y acq x) w :=
+  Proofs.program_reaches τ v
+
+/-- From one view and an empty heap the acquire forces 1. Without it 0 is also possible. -/
+theorem program_values (τ : A) (v : Val A) (acq : Bool) (b : Val A) :
+    (∃ B w, (raW A (Val A)).Exits (program τ v acq) (start {τ} Heap.empty) B b w) ↔
+      b = .num 1 ∨ (acq = false ∧ b = .num 0) :=
+  Proofs.program_values τ v acq b
+
+/-- Neither fixed schedule from the empty heap faults or diverges. -/
+theorem program_safe (τ : A) (v : Val A) (acq : Bool) :
+    let M := raW A (Val A)
+    ¬ M.Faults (program τ v acq) (start {τ} Heap.empty) ∧
+      ¬ M.Diverges (program τ v acq) (start {τ} Heap.empty) :=
+  Proofs.program_safe τ v acq
+
+/-- Omitting the acquire fails exact refinement even when the peer and both locations are bound. -/
+theorem program_not_refAt (τ : A) (v : Val A) :
+    ¬ (raW A (Val A)).RefAt (program τ v false) (program τ v true) (start {τ} Heap.empty) :=
+  Proofs.program_not_refAt τ v
 
 end Publish
 
