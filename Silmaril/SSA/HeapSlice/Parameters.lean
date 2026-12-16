@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.HeapSlice.Limits
-public import Silmaril.SSA.Krishnaswami.Model.HeapMachine.Thms
+public import Silmaril.SSA.Krishnaswami.Model.HeapMachine.Part1.Thms
 
 /-!
 # Pure parameters, points-to and predicate objects

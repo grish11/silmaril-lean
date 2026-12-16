@@ -1,7 +1,8 @@
 module
 
 public import Silmaril.SSA.HeapSlice.Limits
-public import Mathlib.CategoryTheory.Comma.Over.Basic
+public import Mathlib.CategoryTheory.Limits.Constructions.Over.Connected
+public import Mathlib.CategoryTheory.Limits.Shapes.Pullback.IsPullback.Basic
 
 /-! # Comparison with Mathlib's slice of nominal sets (§2.1) -/
 
@@ -54,5 +55,25 @@ def overEquivalence : Family A W ≌ Over (nominalSet A W) where
   unitIso := Iso.refl _
   counitIso := Iso.refl _
   functor_unitIso_comp _ := rfl
+
+open Limits
+
+instance : PreservesLimitsOfShape WalkingCospan (forget A W) :=
+  inferInstanceAs (PreservesLimitsOfShape WalkingCospan
+    ((overEquivalence A W).functor ⋙ Over.forget _))
+
+instance : ReflectsLimitsOfShape WalkingCospan (forget A W) :=
+  inferInstanceAs (ReflectsLimitsOfShape WalkingCospan
+    ((overEquivalence A W).functor ⋙ Over.forget _))
+
+variable {A W} {P X Y Z : Family A W}
+
+theorem forget_mono_iff (f : X ⟶ Y) : Mono ((forget A W).map f) ↔ Mono f :=
+  (mono_iff_injective _).trans (mono_iff_injective f).symm
+
+theorem forget_pullback_iff (l : P ⟶ X) (r : P ⟶ Y) (f : X ⟶ Z) (g : Y ⟶ Z) :
+    IsPullback ((forget A W).map l) ((forget A W).map r) ((forget A W).map f) ((forget A W).map g) ↔
+      IsPullback l r f g :=
+  ⟨fun h => h.of_map_of_faithful (forget A W), fun h => h.map (forget A W)⟩
 
 end Silmaril.SSA.HeapSlice

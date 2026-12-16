@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.SSA.HeapSlice.Separation.Defs
+public import Silmaril.SSA.HeapSlice.Images
+public import Silmaril.SSA.HeapSlice.Parameters
 import Silmaril.Proofs.SSA.HeapSlice.Separation
 
 /-! # The laws of separating conjunction and the fibrewise obstruction (§2.6) -/
@@ -44,5 +46,14 @@ theorem heapStar_iff (w : Heap A) :
     (separation A (Heap A)).star P Q w ↔
       ∃ h g : Heap A, P h ∧ Q g ∧ Disjoint h.dom g.dom ∧ w = Heap.union h g :=
   (separation A (Heap A)).star_iff P Q w
+
+/-- One inhabited location suffices for the obstruction. -/
+theorem heap_no_fiberwise_star (a : A) :
+    ¬∃ op : product (omega A (Heap A)) (omega A (Heap A)) ⟶ omega A (Heap A),
+      ∀ P Q : Assertion A (Heap A), lift _ _ (characteristic P) (characteristic Q) ≫ op =
+        characteristic ((separation A (Heap A)).star P Q) := by
+  apply (laws A (Heap A)).no_fiberwise_star (Heap.single a (.num 0))
+  intro e; have h : (Heap.single a (.num 0)).dom = ∅ := congrArg Heap.dom e
+  simp at h
 
 end Silmaril.SSA.HeapSlice
