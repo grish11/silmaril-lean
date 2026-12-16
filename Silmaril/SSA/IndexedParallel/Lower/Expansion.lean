@@ -50,6 +50,14 @@ theorem expand_abort {h : t.HasCase} (a : Term t p P Γ β (CaseTypes.zero h)) :
 theorem expand_quote (ht : t ≠ .iter) (p : Profile) (a : Expr t P Γ β A) : (Term.quote ht p a).expand = a :=
   Proofs.expand_quote ht p a
 
+/-- Opcode relabelling is functorial even before taking classes. -/
+@[simp] theorem map_id (a : Term t p P Γ β A) : a.map (𝟙 P) = a :=
+  Proofs.term_map_id a
+
+theorem map_comp {R : InstrSig τ ε} (σ : P ⟶ Q) (θ : Q ⟶ R) (a : Term t p P Γ β A) :
+    (a.map σ).map θ = a.map (σ ≫ θ) :=
+  Proofs.term_map_comp σ θ a
+
 theorem expand_map (σ : P ⟶ Q) (a : Term t p P Γ β A) :
     (a.map σ).expand = a.expand.map σ :=
   Proofs.expand_map σ a
