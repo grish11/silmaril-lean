@@ -14,30 +14,34 @@ open Silmaril.SSA.SimpleProfiles.Nominal (Schema Ptr Cell Origin Objects First n
 open CallsABI.Nominal (Dialect PtrContext PtrSpec DataPtr Extent Location Block)
 
 variable {d : Dialect} {ctx : PtrContext Nat} {os : Objects} {ps : Pointers Nat}
+variable {keys : List (String × BitVec 64)}
 variable {spec : PtrSpec} {x : Location Nat} {block : Block} {p out : BitVec 64}
 
 /-- Recover the same origin in the profile interpreter. -/
 private theorem recover {s : Schema} (ptr : Ptr s) (ext : Extent)
-    (shared : SharedObjects ctx os) (fits : ctx.fits spec p x block)
+    (shared : SharedObjects ctx os keys) (fits : ctx.fits spec p x block)
+    (included : (spec.tag, p) ∈ keys)
     (space : spec.space = 0) (tag : spec.tag = ptr.tag) (size : spec.extent = ext)
     (valid : ext.valid) :
     ∃ o, os.recover? ptr ext p = some o ∧ o.val.loc = x := by
-  have look := shared.2 _ _ _ _ space fits
+  obtain ⟨n, capacity, look⟩ := shared.2 _ _ _ _ included space fits
+  rw [size] at capacity
   rw [tag] at look
-  let o : Origin := ⟨ptr.tag, 0, x, block⟩
+  let o : Origin := ⟨ptr.tag, 0, x, block, n⟩
   have ok : o.valid os ptr ext p := by
-    refine ⟨rfl, rfl, fits_nonzero fits, valid, fits.2.1.symm, ?_⟩
+    refine ⟨rfl, rfl, fits_nonzero fits, ⟨valid, capacity⟩, fits.2.1.symm, ?_⟩
     rw [shared.1, ← space, ← size]
     exact fits.1
   exact ⟨⟨o, ok⟩, by simp [Objects.recover?, look, o, ok], rfl⟩
 
 private theorem cell_live {s : Schema} (c : Cell s)
-    (shared : SharedObjects ctx os) (fits : ctx.fits spec p x block)
+    (shared : SharedObjects ctx os keys) (fits : ctx.fits spec p x block)
+    (included : (spec.tag, p) ∈ keys)
     (space : spec.space = 0) (tag : spec.tag = c.ptr.tag) (size : spec.extent = c.extent)
     (valid : c.extent.valid)
     (bounds : c.extent.contains ⟨byteCount c.value.val.erase, byteCount c.value.val.erase⟩ c.off) :
     c.live os p = true := by
-  obtain ⟨o, ok, _⟩ := recover c.ptr c.extent shared fits space tag size valid
+  obtain ⟨o, ok, _⟩ := recover c.ptr c.extent shared fits included space tag size valid
   simp [Cell.live, ok, bounds]
 
 private theorem ready {packet : DataPtr Nat "void"} {t off align}
@@ -54,7 +58,7 @@ private theorem ready {packet : DataPtr Nat "void"} {t off align}
   rw [← bits]
   exact Tagged.ready_of_within spec.tag t fits.1 small bounds baseAlign offAlign
 
-theorem length_guards (shared : SharedObjects ctx os)
+theorem length_guards (shared : SharedObjects ctx os [("sqlite3_str", p)])
     (ok : ps.Valid d ctx Examples.sqlite3_str_length (p, ())) (nz : p ≠ 0#64) :
     Ready (span ctx ps.src) .i32 p 24 .eight ∧ nChar.live os p := by
   obtain ⟨packet, src, hp⟩ := accepted_packet ok.1
@@ -62,9 +66,9 @@ theorem length_guards (shared : SharedObjects ctx os)
   change ctx.fits (object "sqlite3_str" ⟨32, 8⟩ true) p x b at fits
   rw [src]
   exact ⟨ready origin fits rfl (by decide) (by decide) (by decide) (by decide),
-    cell_live nChar shared fits rfl rfl rfl (by decide) (by decide)⟩
+    cell_live nChar shared fits (.head _) rfl rfl rfl (by decide) (by decide)⟩
 
-theorem file_guards (shared : SharedObjects ctx os)
+theorem file_guards (shared : SharedObjects ctx os [("MemJournal", p), ("sqlite_int64", out)])
     (ok : ps.Valid d ctx Examples.memjrnlFileSize (p, out, ())) :
     (Ready (span ctx ps.src) .i64 p 24 .eight ∧ endpoint.live os p) ∧
     (Ready (span ctx ps.dst) .i64 out 0 .eight ∧ sizeOut.live os out) := by
@@ -77,15 +81,15 @@ theorem file_guards (shared : SharedObjects ctx os)
     rw [BitVec.add_zero] at fits
     rw [src]
     exact ⟨ready origin fits rfl (by decide) (by decide) (by decide) (by decide),
-      cell_live endpoint shared fits rfl rfl rfl (by decide) (by decide)⟩
+      cell_live endpoint shared fits (.head _) rfl rfl rfl (by decide) (by decide)⟩
   · obtain ⟨packet, dst, hp⟩ := accepted_packet ok.2
     obtain ⟨x, b, origin, fits⟩ := Access.root_fits hp (.inr rfl)
     change ctx.fits (cell "sqlite_int64" 8 true) out x b at fits
     rw [dst]
     exact ⟨ready origin fits rfl (by decide) (by decide) (by decide) (by decide),
-      cell_live sizeOut shared fits rfl rfl rfl (by decide) (by decide)⟩
+      cell_live sizeOut shared fits (.tail _ (.head _)) rfl rfl rfl (by decide) (by decide)⟩
 
-theorem mutex_live (shared : SharedObjects ctx os)
+theorem mutex_live (shared : SharedObjects ctx os [("sqlite3_mutex", p), ("pthread_mutex_t", p)])
     (ok : ps.Valid d ctx Examples.pthreadMutexEnter (p, ())) : mutex.live os p := by
   obtain ⟨_, _, hp⟩ := accepted_packet ok.1
   let child : PtrSpec := ⟨"pthread_mutex_t", 0, ⟨40, 8⟩, false, true, true⟩
@@ -94,8 +98,8 @@ theorem mutex_live (shared : SharedObjects ctx os)
   change ctx.fits (object "sqlite3_mutex" ⟨40, 8⟩) p x b at root
   change ctx.fits child (p + 0#64) x b at sub
   rw [BitVec.add_zero] at sub
-  obtain ⟨a, ha, ax⟩ := recover mutex.parent mutex.outer shared root rfl rfl rfl (by decide)
-  obtain ⟨c, hc, cx⟩ := recover mutex.child mutex.inner shared sub rfl rfl rfl (by decide)
+  obtain ⟨a, ha, ax⟩ := recover mutex.parent mutex.outer shared root (.head _) rfl rfl rfl (by decide)
+  obtain ⟨c, hc, cx⟩ := recover mutex.child mutex.inner shared sub (.tail _ (.head _)) rfl rfl rfl (by decide)
   simp [First.live, ha, hc, ax, cx]
 
 end Silmaril.Proofs.SSA.SQLite.LLVMLifting.Views

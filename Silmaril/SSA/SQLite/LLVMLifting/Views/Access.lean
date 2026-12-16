@@ -93,10 +93,11 @@ def Pointers.Valid (ps : Pointers Id) (d : Dialect) (ctx : PtrContext Id)
 
 /-- Agreement of snapshot inputs. The profile looks up a unique
 allocation and offset by tag and address. Distinct tags may alias. -/
-def SharedObjects (ctx : PtrContext Nat) (os : SimpleProfiles.Nominal.Objects) : Prop :=
+def SharedObjects (ctx : PtrContext Nat) (os : SimpleProfiles.Nominal.Objects)
+    (keys : List (String × BitVec 64)) : Prop :=
   os.live = ctx.live 0 ∧ ∀ spec bits x block,
-    spec.space = 0 → ctx.fits spec bits x block →
-    os.origin spec.tag bits = some ⟨spec.tag, 0, x, block⟩
+    (spec.tag, bits) ∈ keys → spec.space = 0 → ctx.fits spec bits x block →
+    ∃ n, spec.extent.size ≤ n ∧ os.origin spec.tag bits = some ⟨spec.tag, 0, x, block, n⟩
 
 /-- Project the argument tuple without dropping, permuting or merging
 parameters. The inverse for used pointers requires the snapshot checks. -/
