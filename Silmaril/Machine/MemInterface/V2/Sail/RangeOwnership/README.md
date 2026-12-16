@@ -87,3 +87,82 @@ example {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
 lake build --wfail +Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Thms
 lake env leanchecker --fresh Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Thms
 ```
+
+## Split ranges and a fork/join client
+
+For a **block** inside an arbitrary program, `block_permissions`
+needs `At`, a list of actual visible `MixedScheduler.Issue` steps,
+and an SC execution with the same replies. It requires no `Static`
+check on the trees outside the block. `realize` adds the protocol
+readiness and addressability checks and constructs a raw schedule
+and a checked schedule for every base and policy. This block result
+alone cannot exclude a race across other, private turns.
+
+[Bytes](Bytes/Thms.lean) uses the points-to formulas of
+`lean/SSA/Std/Fml.lean`. Give `Bytes.body l v d n` a family of
+pure location terms `l`, a byte view `v` indexed by absolute address,
+and the interval `[d,d+n)`. Apply `.fml k` to supply a precise
+source formula at level `k`.
+
+- `split` and `singleton` rewrite the source assertions, so the
+  parts can appear in separate fork preconditions or lock invariants.
+  The terms still rename with the environment. No equivariance of
+  arithmetic on names is assumed.
+- `Resolved` says each term in the interval denotes the indicated
+  numeric address **at this input**. Under it, `meaning` characterizes
+  the exact standard heap and empty tokens. `whole` compares its
+  values to the full-share `RangeCSL.slice` projection. The result
+  does not embed fractional readers into the standard heap.
+- `adjacent` joins the concrete heaps. `nonalias` excludes overlap
+  of separate nonempty ranges. `store_frame` constructs a real
+  standard write and preserves the frame. `permission` extracts
+  permissions on an entire subrange of an accounted slot.
+
+[Adjacent](Adjacent/Thms.lean) extends the idea of
+Krishnaswami’s `Std.child1` in `lean/SSA/Std/Example.lean`.
+The [two-input program](Adjacent/Defs.lean) starts from two zero
+bytes. Its derivation `derived` uses the source partial or total
+rules. `pre_range` identifies the precondition with a split range
+and the root obligation. `pre_disjoint` rules out aliased inputs.
+`certified` obtains the pool witness from the partial derivation.
+
+| Turn | Ownership and observable effect |
+| --- | --- |
+| Spawn child `a+2` | Give it byte `a`. Keep byte `a+1` and the join handle. |
+| Two writes, either order | Child stores 1, parent stores 2. `separated` checks disjoint footprints and absence of a happens-before edge between the adjacent writes. |
+| Finish and join | Collect the child's cell. `read_ordered` orders its store before the parent’s load through join. |
+| Read and exit | Return 1 with both updated cells. `exits` preserves the word, return and heap in the RA bridge and the original scheduler. |
+
+`drf` quantifies over **all** feasible prefixes and tentative final
+offers. Independently, `runs` witnesses **both** orders for every pair
+with `a+1 < 2^64`. This condition ensures each request can be issued.
+No lock, hand-written permission sequence or race premise is used.
+
+```lean
+module
+import Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Adjacent.Thms
+
+open Silmaril.Machine.MemInterface.V2.Sail
+open RangeOwnership RaceUB InfiniteScheduler
+
+example (p : Policy) (b : RaceLadder.Model) :
+    ¬ Fault (Protocol.schedule (raw 0)) id p (RangeOwnership.step b)
+      (Adjacent.initial 8) (origin b (Adjacent.bytes 8)) :=
+  Adjacent.drf 8 p b
+
+example (first : Bool) :
+    ∃ B d, MixedScheduler.Path 0 (Adjacent.source 8) (Adjacent.word 8 first) B d ∧
+      SchedulerRA.agrees (Adjacent.result 8) d.mem.heap ∧
+      SSA.RAModelBridge.Exits 0 (Adjacent.source 8) B (.num 1) d ∧
+      (SSA.Std.model Nat).Mt.withSched.Exits (SSA.run (Adjacent.source 8).pool)
+        (Adjacent.heap 8) B (.num 1) d.mem.heap :=
+  Adjacent.exits 8 first (by decide)
+
+#print axioms Bytes.permission
+#print axioms Adjacent.derived
+```
+
+```sh
+lake build --wfail +Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Adjacent.Thms
+lake env leanchecker --fresh Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Adjacent.Thms
+```

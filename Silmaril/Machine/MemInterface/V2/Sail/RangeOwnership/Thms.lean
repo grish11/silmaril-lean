@@ -4,6 +4,7 @@ public import Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Defs
 public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.RawRuns
 public import Silmaril.SSA.Krishnaswami.Std.AxAgree.Thms
 public import Silmaril.SSA.SeparationInstitution.ReleaseAcquire.Languages
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RangeOwnership.Blocks
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RangeOwnership.Streams
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RangeOwnership.Typing
 
@@ -149,5 +150,22 @@ theorem raw_iff (fixed : Static (q 0).1) (start : At root (q 0).1 m o) :
 theorem raw_iff_sc (fixed : Static (q 0).1) (start : At root (q 0).1 m o) :
     RawRuns b root q k m ↔ RawRuns .sc root q k m :=
   (raw_iff fixed start).trans (raw_iff fixed start).symm
+
+open MixedScheduler (Issue Ready Transfer)
+
+/-- Inside arbitrary larger programs an SC block of visible source turns
+needs no static restriction on the surrounding trees. -/
+theorem block_permissions {q q' : Site X} {v : Mem} (inv : At root q m o)
+    (pool : Execution (Issue root) q es q') (sc : Execution Protocol.step m es v) :
+    ∃ r, Execution Transfer o es r ∧ At root q' v r :=
+  Proofs.block_permissions inv pool sc
+
+/-- Construct successful raw and checked schedules for such a block,
+given the lifecycle, mutex and addressability checks. -/
+theorem realize {v : Mem} (inv : At root x.1 m o) (pool : Execution (Issue root) x.1 es y.1)
+    (ready : Execution Ready x.2 es y.2) (sc : Execution Protocol.step m es v) :
+    Visible.Runs (Protocol.schedule (raw root)) x es y ∧
+    ∃ r, At root y.1 v r ∧ ∀ b p, MixedScheduler.Checked b p root (label x o) (label y r) m es v :=
+  Proofs.realize inv pool ready sc
 
 end Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership
