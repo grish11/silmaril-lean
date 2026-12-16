@@ -18,6 +18,21 @@ variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
 variable {l : sig.LTy} {r : RTm (model N) Γ l .reg}
 
+theorem allocStep (v : Tm sig .pure Γ (.base .val))
+    (r : RTm (model N) (.base .loc :: Γ) l .reg) (γ : (model N).env Γ) (w : Heap N) (x : N)
+    (hw : x ∉ supp w) (hg : x ∉ supp γ) :
+    (model N).M.Step ((RTm.op SEOp.alloc v r).den γ) w {x} (r.den (γ, x))
+      (w.set x ((model N).val v γ)) := by
+  let q := w.set x ((model N).val v γ)
+  have sub : {x} ⊆ supp (𝔸 := N) (x, q) := by
+    rw [supp_prod, supp_name]
+    exact Finset.subset_union_left
+  exact
+    ⟨⟨.inl SEOp.alloc, (model N).val v γ⟩, _, _, x, AllocationFreshness.alloc_node v r γ,
+      step_alloc _ _, ⟨x, hw, fun h => hg (supp_val v γ h), rfl⟩, sub,
+      ⟨_, (RTm.op SEOp.alloc v r).supports_den γ, Finset.disjoint_singleton_left.mpr hg⟩,
+      Finset.disjoint_singleton_left.mpr hw, rfl⟩
+
 /-- A successful run never shrinks the domain and at an allocation
 head can be chosen to grow it strictly. -/
 private theorem growth (hc : Chain r) (γ : (model N).env Γ) (w : Heap N) :
@@ -30,14 +45,7 @@ private theorem growth (hc : Chain r) (γ : (model N).env Γ) (w : Heap N) :
     have hw : x ∉ supp w := fun h => hx (Finset.mem_union_left _ h)
     have hg : x ∉ supp γ := fun h => hx (Finset.mem_union_right _ h)
     let q := w.set x ((model N).val v γ)
-    have sub : {x} ⊆ supp (𝔸 := N) (x, q) := by
-      rw [supp_prod, supp_name]
-      exact Finset.subset_union_left
-    have st : (model N).M.Step ((RTm.op SEOp.alloc v r).den γ) w {x} (r.den (γ, x)) q :=
-      ⟨⟨.inl SEOp.alloc, (model N).val v γ⟩, _, _, x, AllocationFreshness.alloc_node v r γ,
-        step_alloc _ _, ⟨x, hw, fun h => hg (supp_val v γ h), rfl⟩, sub,
-        ⟨_, (RTm.op SEOp.alloc v r).supports_den γ, Finset.disjoint_singleton_left.mpr hg⟩,
-        Finset.disjoint_singleton_left.mpr hw, rfl⟩
+    have st := allocStep v r γ w x hw hg
     obtain ⟨B, a, u, ha, hq, _⟩ := ih (γ, x) q
     have hs : w.dom.card < q.dom.card := by
       rw [show q.dom = insert x w.dom from Heap.set_dom ..,
