@@ -147,5 +147,17 @@ def Trace.starves (p : Trace root PUnit) (ℓ a : A) : Prop :=
   (∀ k, Waiting (p.state k) (Sum.inl a) ℓ ∧ ¬ p.wins (Sum.inl a) ℓ k) ∧
     Often (fun k => OpenAt (p.state k) ℓ ∧ p.wins Thr.main ℓ k)
 
+/-- Closed source program. Allocate a lock, take it and fork.
+The parent releases and reacquires forever. The child waits once. -/
+def race : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
+  Tree.node ⟨.inr .newlock, PUnit.unit⟩ fun ℓ =>
+    Tree.node ⟨.inr .acquire, ℓ⟩ fun _ =>
+      Tree.node ⟨.inr .fork, PUnit.unit⟩
+        (Sum.elim (fun _ => contender ℓ) (fun _ => Tree.op (⟨.inr .acquire, ℓ⟩ : (thrSig A (RAModelBridge.Sig A)).Act)))
+
+/-- No preallocated lock, child thread or message. -/
+def startRace (root : A) : State A PUnit :=
+  snap (St.init race) FMap.empty (Memory.initial Heap.empty) {root}
+
 end
 end SSA.FairPools.Spin
