@@ -44,4 +44,12 @@ private def delayed (_ : Unit) : Row Bool (Unit ⊕ Unit)
 example : loop (fun x => row (delayed x)) () (fun _ => true) false = false := by
   decide +kernel
 
+-- Equal faults satisfy untyped equivalence, but fail both typings.
+example :
+    let M := machine (fun _ => true) (fun _ => none)
+    letI : DecidableEq (M.impl.lty Flow.exit) := inferInstanceAs (DecidableEq Unit)
+    M.equates Flow.once Flow.twice = true ∧
+      M.compare Flow.once Flow.twice (fun _ _ => true) (fun _ _ => true) = false := by
+  decide +kernel
+
 end Silmaril.SSA.AssertionIdeas.Finite

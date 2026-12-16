@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.AssertionIdeas.Allocation.Thms
 public import Silmaril.SSA.AssertionIdeas.Calls.Thms
+public import Silmaril.SSA.AssertionIdeas.Finite.Checks
 public import Silmaril.SSA.AssertionIdeas.Rules.Thms
 public import Silmaril.SSA.AssertionIdeas.Worked.Thms
 
