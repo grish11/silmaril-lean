@@ -13,12 +13,12 @@ come from Krishnaswami's pinned development. See the accompanying README.
 
 @[expose] public section
 
-universe u v
+universe u v a b
 
 namespace Silmaril.SSA.ModelPurity.Metalanguage
 
 /-- First-order types. Computation types can occur anywhere, including inside other computations. -/
-inductive Ty (Base : Type) where
+inductive Ty (Base : Type a) where
   | base : Base → Ty Base
   | unit
   | prod : Ty Base → Ty Base → Ty Base
@@ -28,13 +28,13 @@ inductive Ty (Base : Type) where
 
 /-- A primitive may have any domain and codomain, including a computation type. -/
 structure Sig where
-  Base : Type
-  Op : Ty Base → Ty Base → Type
+  Base : Type a
+  Op : Ty Base → Ty Base → Type b
 
 /-- A term in context `Γ` with result type `A`. Contexts are products.
 `seq u t` substitutes `u` for the whole context of `t`.
 Only `bind` takes the result of a computation into the context. -/
-inductive Tm (S : Sig) : Ty S.Base → Ty S.Base → Type where
+inductive Tm (S : Sig.{a, b}) : Ty S.Base → Ty S.Base → Type (max a b) where
   | op {Γ A} : S.Op Γ A → Tm S Γ A
   | id {Γ} : Tm S Γ Γ
   | seq {Γ Δ A} : Tm S Γ Δ → Tm S Δ A → Tm S Γ A
@@ -67,6 +67,26 @@ def mapLast (Γ : Ty S.Base) (v : Tm S A B) : Tm S (.prod Γ A) (.prod Γ B) :=
 def split (s : Tm S Γ (.sum A B)) (l : Tm S (.prod Γ A) C)
     (r : Tm S (.prod Γ B) C) : Tm S Γ C :=
   .seq (.pair .id s) (.branches l r)
+
+/-- Sequence with a continuation that uses only the value just bound. -/
+def kleisli (f : Tm S Γ (.comp A)) (g : Tm S A (.comp B)) : Tm S Γ (.comp B) :=
+  .bind f (.seq .snd g)
+
+/-- Apply a map to a computation's result. -/
+def map (f : Tm S A B) : Tm S (.comp A) (.comp B) :=
+  .kleisli .id (.ret f)
+
+/-- Sequence the two layers of a nested computation. -/
+def join (A : Ty S.Base) : Tm S (.comp (.comp A)) (.comp A) :=
+  .kleisli .id .id
+
+/-- Retain a parameter while running a computation on the second component. -/
+def carry (Γ : Ty S.Base) (f : Tm S A (.comp B)) : Tm S (.prod Γ A) (.comp (.prod Γ B)) :=
+  .bind (.seq .snd f) (.ret (.keep .fst B))
+
+/-- Pair a parameter with the result of an input computation. -/
+def strength (Γ A : Ty S.Base) : Tm S (.prod Γ (.comp A)) (.comp (.prod Γ A)) :=
+  .carry Γ .id
 
 end Tm
 
@@ -127,7 +147,7 @@ variable {V : Type u} [Category.{v} V] [CartesianMonoidalCategory V] [Distributi
 variable {T : StrongMonad V}
 
 /-- The type interpretation, including the action of the monad on objects. -/
-def Ty.obj {Base : Type} (T : StrongMonad V) (b : Base → V) : Ty Base → V
+def Ty.obj {Base : Type a} (T : StrongMonad V) (b : Base → V) : Ty Base → V
   | .base X => b X
   | .unit => 𝟙_ V
   | .prod X Y => Ty.obj T b X ⊗ Ty.obj T b Y

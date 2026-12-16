@@ -46,6 +46,36 @@ every strong monad on a cartesian distributive base. -/
 theorem sound {f g : Tm S Γ A} (d : Eqv f g) : I.eval f = I.eval g :=
   I.sound_of_validates (fun h => False.elim h) d
 
+/-- Returning the context itself gives the monad unit. -/
+theorem eval_unit (A : Ty S.Base) :
+    I.eval (.ret (.id (Γ := A))) = T.unit (I.obj A) :=
+  (T.unit_eq_ret _).symm
+
+/-- Sequencing without retaining the context gives Kleisli composition. -/
+theorem eval_kleisli (f : Tm S Γ (.comp A)) (g : Tm S A (.comp B)) :
+    I.eval (f.kleisli g) = I.eval f ≫ T.ext (I.eval g) :=
+  Proofs.SSA.ModelPurity.Metalanguage.eval_kleisli I f g
+
+/-- Mapping a function over a computation gives the functor action. -/
+theorem eval_map (f : Tm S A B) :
+    I.eval f.map = T.map (I.eval f) :=
+  Proofs.SSA.ModelPurity.Metalanguage.eval_map I f
+
+/-- Flattening nested computations gives the monad multiplication. -/
+theorem eval_join (A : Ty S.Base) :
+    I.eval (.join A) = T.μ.app (I.obj A) :=
+  Proofs.SSA.ModelPurity.Metalanguage.eval_join I A
+
+/-- Carrying a parameter gives the action in the Kleisli Freyd category. -/
+theorem eval_carry (Γ : Ty S.Base) (f : Tm S A (.comp B)) :
+    I.eval (f.carry Γ) = I.obj Γ ◁ I.eval f ≫ T.str (I.obj Γ) (I.obj B) :=
+  Proofs.SSA.ModelPurity.Metalanguage.eval_carry I Γ f
+
+/-- Carrying a parameter through an input computation gives the specified strength. -/
+theorem eval_strength (Γ A : Ty S.Base) :
+    I.eval (.strength Γ A) = T.str (I.obj Γ) (I.obj A) :=
+  Proofs.SSA.ModelPurity.Metalanguage.eval_strength I Γ A
+
 end Interp
 
 namespace Derives

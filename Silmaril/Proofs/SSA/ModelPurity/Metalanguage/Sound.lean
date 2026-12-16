@@ -65,4 +65,40 @@ theorem sound (h : I.Validates H) {f g : Tm S Γ A} (d : Derives H f g) :
     simp only [Interp.eval, eval_keep]
     exact T.toIndexedFreyd.bind_assoc (I.eval f) (I.eval g) (I.eval k)
 
+/-! Identify the derived do-terms using the comparison with the Freyd category. -/
+
+theorem eval_kleisli (f : Tm S Γ (.comp A)) (g : Tm S A (.comp B)) :
+    I.eval (f.kleisli g) = I.eval f ≫ T.ext (I.eval g) := by
+  let u := snd (I.obj Γ) (I.obj A)
+  let p : I.obj Γ ⟶ T.obj (I.obj A) := I.eval f
+  let q : I.obj A ⟶ T.obj (I.obj B) := I.eval g
+  exact (congrArg (T.bind p) (T.toFreyd_toIndexed_reidx u q).symm).trans
+    ((T.toFreyd_toIndexed_bind _ _).symm.trans (T.toFreyd.comp_eq_bind p q).symm)
+
+theorem eval_map (f : Tm S A B) :
+    I.eval f.map = T.map (I.eval f) := by
+  rw [Tm.map, eval_kleisli]
+  exact (Category.id_comp _).trans (T.ext_ret (I.eval f))
+
+theorem eval_join (A : Ty S.Base) :
+    I.eval (.join A) = T.μ.app (I.obj A) := by
+  rw [Tm.join, eval_kleisli]
+  change 𝟙 _ ≫ T.ext (𝟙 (T.obj (I.obj A))) = _
+  simp [StrongMonad.ext]
+
+theorem eval_carry (Γ : Ty S.Base) (f : Tm S A (.comp B)) :
+    I.eval (f.carry Γ) = I.obj Γ ◁ I.eval f ≫ T.str (I.obj Γ) (I.obj B) := by
+  let u := snd (I.obj Γ) (I.obj A)
+  let p : I.obj A ⟶ T.obj (I.obj B) := I.eval f
+  let k := T.ret (fst (I.obj Γ) (I.obj A) ▷ I.obj B)
+  simp only [Tm.carry, Interp.eval, eval_keep]
+  exact (congrArg (fun v => T.bind v k) (T.toFreyd_toIndexed_reidx u p).symm).trans
+    ((T.toFreyd_toIndexed_bind _ _).symm.trans (T.toFreyd.act_eq_bind (I.obj Γ) p).symm)
+
+theorem eval_strength (Γ A : Ty S.Base) :
+    I.eval (.strength Γ A) = T.str (I.obj Γ) (I.obj A) := by
+  rw [Tm.strength, eval_carry]
+  change I.obj Γ ◁ 𝟙 (T.obj (I.obj A)) ≫ T.str (I.obj Γ) (I.obj A) = _
+  simp
+
 end Silmaril.Proofs.SSA.ModelPurity.Metalanguage
