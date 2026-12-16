@@ -27,6 +27,12 @@ def Policy.summary (policy : Policy) (alternatives : Info) : Info :=
 
 variable (T : Type) [HasShape T]
 
+/-- A heterogeneous provider can tabulate evidence at the variant's declared type. -/
+class ArmInfo where
+  child : (v : (shapeOf T).variants.Index) → HasPointerInfo ((shapeOf T).variants.type v)
+
+instance (priority := low) : ArmInfo T := ⟨fun _ => ⟨.unknown⟩⟩
+
 /-- Each entry is indexed by the actual declared field type. -/
 class Children where
   child : (v : (shapeOf T).variants.Index) → (i : ((shapeOf T).fields v).Index) →

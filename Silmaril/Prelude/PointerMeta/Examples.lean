@@ -89,6 +89,8 @@ instance : Children Choice where
     split <;> infer_instance
   policy := .payloads
 
+instance : ArmInfo Choice := ⟨fun v => Children.child (T := Choice) v (0 : Fin 1)⟩
+
 example : (directPaths Choice).map (Path.ordinal Choice) = [(0, 0)] := by decide +kernel
 example : (indirectPaths Choice).map (Path.ordinal Choice) = [(1, 0)] := by decide +kernel
 example : (eitherPaths Choice).map (Path.ordinal Choice) = [(0, 0), (1, 0)] := by decide +kernel
