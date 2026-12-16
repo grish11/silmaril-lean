@@ -27,6 +27,14 @@ theorem eval_pure (n : Naming M Δ) (i : Inputs Γ Δ) (v : Tm S .pure Γ A)
     eval n i (.let_ v.up k) = eval n (i.cons u) k :=
   Proofs.eval_pure n i v u h k
 
+/-- At any actual input a call exposes its symbol and argument,
+even when its continuation has no possible replies. -/
+theorem interp_call (M : Model S) (γ : M.interp.ctx Γ) (f : S.EOp) (x : Var Γ (S.esrc f))
+    (k : Tm S .imp (S.etrg f :: Γ) C) :
+    M.interp.interp (.let_ (.eop f (.var x)) k) γ =
+      Tree.node (R := M.Reply) ⟨f, M.interp.var x γ⟩ (fun y => M.interp.interp k (γ, y)) :=
+  Proofs.interp_call M γ f x k
+
 theorem eval_call (n : Naming M Δ) (i : Inputs Γ Δ) (f : S.EOp) (x : Var Γ (S.esrc f))
     (k : Tm S .imp (S.etrg f :: Γ) C) :
     eval n i (.let_ (.eop f (.var x)) k) =

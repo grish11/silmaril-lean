@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.ExpressionReflection.Separation.Defs
+import Silmaril.SSA.ExpressionReflection.Consistency.Thms
 
 /-! Compare two focused terms, answering pure calls consistently
 and descending through pairs of matching effectful calls. -/
@@ -212,5 +213,16 @@ theorem separate {a b : Tm S .imp Γ C} (hn : F ≠ .iter) (ha : F.fits a) (hb :
     ∃ (M : Model S) (γ : M.interp.ctx Γ), M.interp.interp a γ ≠ M.interp.interp b γ := by
   by_contra! e
   exact h (complete hn ha hb (fun M => funext (e M)))
+
+/-- In a possible context, distinct effectful call symbols can never
+be identified, regardless of how their continuations behave. -/
+theorem first_call {f g : S.EOp} {x : Var Γ (S.esrc f)} {y : Var Γ (S.esrc g)}
+    {k : Tm S .imp (S.etrg f :: Γ) C} {l : Tm S .imp (S.etrg g :: Γ) C}
+    (h : Possible Γ) (e : Eqv (.let_ (.eop f (.var x)) k) (.let_ (.eop g (.var y)) l)) :
+    f = g := by
+  obtain ⟨M, ⟨γ⟩⟩ := (possible_iff_model Γ).mp h
+  have q := congrFun (M.interp.sound e) γ
+  erw [interp_call, interp_call] at q
+  exact congrArg Sigma.fst (Tree.node_act_inj q)
 
 end SSA.ExpressionReflection.Proofs

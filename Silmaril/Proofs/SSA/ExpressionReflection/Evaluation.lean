@@ -37,17 +37,26 @@ theorem eval_pure (n : Naming M Δ) (i : Inputs Γ Δ) (v : Tm S .pure Γ A)
   erw [eval_let, h', Tree.ret_bind, eval, point_cons]
   rfl
 
+/-- At any actual input a call exposes its symbol and argument,
+even when its continuation has no possible replies. -/
+theorem interp_call (M : Model S) (γ : M.interp.ctx Γ) (f : S.EOp) (x : Var Γ (S.esrc f))
+    (k : Tm S .imp (S.etrg f :: Γ) C) :
+    M.interp.interp (.let_ (.eop f (.var x)) k) γ =
+      Tree.node (R := M.Reply) ⟨f, M.interp.var x γ⟩ (fun y => M.interp.interp k (γ, y)) := by
+  change Tree.bind
+    (Tree.bind (Tree.ret (M.interp.var x γ))
+      (fun z => Tree.node (R := M.Reply) (X := (S.etrg f).interp M.base) ⟨f, z⟩ Tree.ret))
+    (fun y => M.interp.interp k (γ, y)) = _
+  erw [Tree.ret_bind, Tree.bind_node]
+  congr 1
+  funext y
+  exact Tree.ret_bind _ _
+
 theorem eval_call (n : Naming M Δ) (i : Inputs Γ Δ) (f : S.EOp) (x : Var Γ (S.esrc f))
     (k : Tm S .imp (S.etrg f :: Γ) C) :
     eval n i (.let_ (.eop f (.var x)) k) =
       Tree.node (R := M.Reply) ⟨f, mapData n _ (i x)⟩ (fun y => M.interp.interp k (point n i, y)) := by
-  have h : eval n i (.eop f (.var x)) = Tree.node (R := M.Reply) ⟨f, mapData n _ (i x)⟩ Tree.ret := by
-    change Tree.bind (eval n i (.var x)) (fun z => Tree.node (R := M.Reply) (X := (S.etrg f).interp M.base) ⟨f, z⟩ Tree.ret) = _
-    erw [eval_var, Tree.ret_bind]
-  erw [eval_let, h, Tree.bind_node]
-  congr 1
-  funext y
-  exact Tree.ret_bind _ _
+  erw [eval, interp_call, point_var]
 
 theorem eval_read (n : Naming M Δ) (i : Inputs Γ Δ) (p : S.POp) (x : Var Γ (S.psrc p))
     (u : Data Δ (S.ptrg p)) (h : M.op p (mapData n _ (i x)) = mapData n _ u)

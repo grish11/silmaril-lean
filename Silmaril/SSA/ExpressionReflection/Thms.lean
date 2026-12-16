@@ -41,6 +41,12 @@ The signature and the input and result types are arbitrary. -/
 theorem value_iff : ValueEq v w ↔ Eqv v.up w.up :=
   ⟨ExprEq.sound, reflect (Fragment.fits_up _ v) (Fragment.fits_up _ w)⟩
 
+/-- Equivalently, translate using Krishnaswami's λ_lab return continuation. -/
+theorem lab_iff (ha : F.fits a) (hb : F.fits b) :
+    ExprEq F a b ↔
+      LEqv (a.C (.app (.stoup (L := .arr A)) (.var .z))) (b.C (.app .stoup (.var .z))) :=
+  (Iff.intro ExprEq.sound (reflect ha hb)).trans Eqv.iff_C
+
 /-- The action-tree models alone characterize derivability at either
 loop-free bound. This makes no completeness claim for looping endpoints. -/
 theorem models_iff (hn : F ≠ .iter) (ha : F.fits a) (hb : F.fits b) :
