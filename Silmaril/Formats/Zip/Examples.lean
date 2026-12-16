@@ -44,6 +44,22 @@ private def stream64 : ByteArray := ⟨#[
   5, 6, 0, 0, 0, 0, 1, 0, 1, 0, 78, 0, 0, 0, 84, 0, 0, 0, 7, 0,
   97, 114, 99, 104, 105, 118, 101 ]⟩
 
+private def libarchive64 : ByteArray := ⟨#[
+  80, 75, 3, 4, 45, 0, 8, 0, 8, 0, 0, 0, 33, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 11, 0, 24, 0, 97, 114, 99, 104, 105, 118, 101, 46, 116, 120,
+  116, 117, 120, 11, 0, 1, 4, 0, 0, 0, 0, 4, 0, 0, 0, 0, 85, 84, 5, 0,
+  1, 0, 0, 0, 0, 75, 76, 74, 78, 1, 0, 80, 75, 7, 8, 17, 205, 130, 237, 6,
+  0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 80, 75, 1, 2, 45,
+  3, 45, 0, 8, 0, 8, 0, 0, 0, 33, 0, 17, 205, 130, 237, 6, 0, 0, 0, 4,
+  0, 0, 0, 11, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 164, 129, 0, 0, 0,
+  0, 97, 114, 99, 104, 105, 118, 101, 46, 116, 120, 116, 117, 120, 11, 0, 1, 4, 0, 0,
+  0, 0, 4, 0, 0, 0, 0, 85, 84, 5, 0, 1, 0, 0, 0, 0, 80, 75, 6, 6,
+  44, 0, 0, 0, 0, 0, 0, 0, 45, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 81, 0, 0, 0,
+  0, 0, 0, 0, 95, 0, 0, 0, 0, 0, 0, 0, 80, 75, 6, 7, 0, 0, 0, 0,
+  176, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 80, 75, 5, 6, 0, 0, 0, 0,
+  1, 0, 1, 0, 81, 0, 0, 0, 95, 0, 0, 0, 0, 0 ]⟩
+
 #guard (archive? classic).any fun a =>
   a.tail.count == 2 && a.tail.comment == "archive".toUTF8 && a.tail.wide.isNone &&
   a.entries.head?.any fun e =>
@@ -63,6 +79,30 @@ private def stream64 : ByteArray := ⟨#[
     e.central.header.wideSizes && e.central.resolved.sizes.uncompressedSize == 3 &&
     e.descriptor.any fun d => d.bytes == stream64.extract 60 84
 
+#guard (archive? libarchive64).any fun a =>
+  a.tail.wide.isSome && a.entries.head?.any fun e =>
+    !e.central.header.wideSizes && e.header.compressedSize == 0 &&
+    e.payload.start == 65 && e.payload.stop == 71 &&
+    e.descriptor.any fun d =>
+      d.bytes == libarchive64.extract 71 95 && d.values == (0xed82cd11,6,4)
+
+#guard (archive? libarchive64).any fun a => a.entries.head?.any fun e =>
+  let bare := libarchive64.extract 0 71 ++ libarchive64.extract 75 95
+  (Entry.read? bare 91 91 e.central).any (fun x => x.descriptor.any (·.bytes.size == 20)) &&
+  (Entry.read? bare 91 90 e.central).isNone
+
+#guard [71,75,83,91].all fun pos => (archive? (libarchive64.set! pos 255)).isNone
+
+#guard (archive? stream64).any fun a => a.entries.head?.any fun e =>
+  let narrow := stream64.extract 0 60 ++ stream32.extract 40 56
+  (Entry.read? narrow 76 76 e.central).isNone
+
+private def maximumCount : ByteArray :=
+  (List.range 4).foldl (fun b i => b.set! (176 + 8 + i) 255) classic
+
+#guard (Tail.read? maximumCount 176).any fun t => t.wide.isNone && t.count == 65535
+#guard (archive? maximumCount).isNone
+
 private def reversed : ByteArray :=
   classic.extract 0 71 ++ classic.extract 129 176 ++ classic.extract 71 129 ++ classic.extract 176 205
 
@@ -80,7 +120,7 @@ private def unsigned32 : ByteArray :=
 #guard (Descriptor.read? false (stream32.extract 40 52)).any (·.values.1 == 0x08074b50)
 #guard (Descriptor.read? false (stream64.extract 64 84)).isNone
 
-#guard [classic, stream32, stream64].all fun b =>
+#guard [classic, stream32, stream64, libarchive64].all fun b =>
   (List.range b.size).all fun n => (archive? (b.extract 0 n)).isNone
 
 #guard [(0,0), (6,1), (14,1), (26,255), (28,255), (30,98), (33,3),

@@ -66,7 +66,10 @@ in increasing file-offset order. Payloads are spans in the original input.
   at least 44 bytes. Extensible blocks use a 16-bit ID and a **32-bit** length.
 * Directory parsing consumes the declared span exactly, including optional
   archive-extra and digital-signature records. Entry count is bounded by the
-  available bytes divided by 46 before iteration.
+  available bytes divided by 46 before iteration. When the directory ends
+  immediately before the ordinary end record, both count fields may literally
+  equal 65,535. When a ZIP64 tail intervenes, 0xffff can instead stand for
+  the wide count.
 * Local records must tile the area before the directory starting at byte zero.
   Names, flags, method, sizes and CRC must agree with the directory. With bit 3,
   local CRC and sizes may also be zero. The descriptor must match the directory.
@@ -74,10 +77,11 @@ in increasing file-offset order. Payloads are spans in the original input.
   as `Flags.utf8`. Names and comments remain byte strings.
 * `Descriptor` is an untagged C union over four packed records. Its maximum
   storage is 24 bytes. `Descriptor.bytes` emits only the active arm. A ZIP64
-  **size** sentinel in either header selects 64-bit sizes. The gap between
-  payload end and the next record then determines signature presence, even if
-  an unsigned descriptor's CRC is itself 0x08074b50. Descriptor sizes are
-  compressed first.
+  **size** sentinel in either header requires 64-bit sizes. Without a size
+  sentinel, the exact span between payload end and the next record selects
+  the width. This admits libarchive's 24-byte ZIP64 descriptors on small
+  entries. The span also determines signature presence, even if an unsigned
+  descriptor's CRC is itself 0x08074b50. Descriptor sizes are compressed first.
 
 [Extra fields](../../../Silmaril/Formats/Zip/Extra.lean) retain their original
 IDs, order and data, including unknown IDs. Ordinary extras use 16-bit lengths.
@@ -117,21 +121,32 @@ lake env leanchecker --fresh Silmaril.Formats.Zip.Examples
 ```
 
 The [fixture check](../../../scripts/archive-wire/fixtures.py) reproduces and
-reopens the five byte arrays in the Lean examples using CPython 3.13.5 on Linux
+reopens five byte arrays in the Lean examples using CPython 3.13.5 on Linux
 and zlib 1.3.1. A nonseekable output forces descriptors. Temporarily lowering
 Python's ZIP64 size threshold exercises a full ZIP64 tail on three data bytes.
 The all-flags gzip fixture extends a library-written header and is independently
-checked by zlib. The Lean tests reject every strict prefix of these fixtures,
+checked by zlib. Pass `--bsdtar` to reproduce the sixth fixture with libarchive
+3.7.4. All six are embedded in the Lean tests, which reject every strict prefix,
 exercise corrupt lengths, signatures, offsets and checksums, and show that
 payload corruption can pass a framing check.
+
+For the [large count regression](../../../scripts/archive-wire/count.py), run
+`python3 -I scripts/archive-wire/count.py`. It writes two temporary archives
+with distinct empty entries, reopens them with Python, and runs the full Lean
+reader. Both ordinary end records contain 0xffff in each count field. Only
+the 65,536-entry archive has a ZIP64 tail. The small Lean regression also
+rejects a two-entry directory that claims 65,535 entries.
 
 | Fixture | Bytes | SHA-256 |
 | --- | ---: | --- |
 | classic | 205 | `835ae953e1b43c971d6aa76c6b2b30dc6198c23393c46a2a5b31863e2a5a2d4c` |
 | stream32 | 143 | `eab0d32901e50eb77e69b06e60eb54bb95fea99ff767efab6cf7f051128b63ca` |
 | stream64 | 267 | `6eaab52f65fae46f8605f114aff75fb8c757597f07d9bc9986283cd3c626eeff` |
+| libarchive64 | 274 | `795e38102f8e9f1ddba4d485d68165cf72ec48b2690dbd86fae5a0f088fbc697` |
 | named | 25 | `a6e931a3abeaf08fd579425e78cd800f5b2a3f55d55483972eae3f5810331330` |
 | allFlags | 38 | `f0178e4231f230cd3fc77524db7727a1440f8a0e859d5f901f3806a7e3df02b9` |
+| 65,535 entries | 5,613,812 | `4a36eae24f0701d14562fd40b26ae46f167f3298ff5d644afd7cd2397c9872fc` |
+| 65,536 entries | 5,613,974 | `c115b4adee9f544a8da6f7c86ff693e0a133d95dd5bfa8bde6eaf548f26c6506` |
 
 ## References
 

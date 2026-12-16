@@ -45,7 +45,7 @@ def Tail.read? (b : ByteArray) (endPos : Nat) : Option (Tail b.size) := do
   let comment := b.extract p b.size
   let classic : Span := ⟨e.directoryOffset.toNat, e.directorySize.toNat⟩
   let ordinary := e.disk == 0 && e.directoryDisk == 0 && e.entriesHere == e.entries &&
-    e.entries != 0xffff && e.directorySize != 0xffffffff && e.directoryOffset != 0xffffffff
+    e.directorySize != 0xffffffff && e.directoryOffset != 0xffffffff
   if ordinary && classic.stop == endPos then
     if h : classic.Fits b.size then return ⟨e, comment, none, e.entries.toNat, classic, h⟩
     else none
@@ -130,8 +130,9 @@ def Entry.read? (b : ByteArray) (directoryStart stop : Nat) (c : Central) :
   guard (payload.stop ≤ stop)
   let mut descriptor := none
   if Flags.descriptor h.flags then
-    guard (stop - payload.stop ≤ 24)
-    let wide := h.compressedSize == 0xffffffff || c.header.wideSizes
+    let n := stop - payload.stop
+    guard (n ≤ 24)
+    let wide := h.compressedSize == 0xffffffff || c.header.wideSizes || n == 20 || n == 24
     let d ← Descriptor.read? wide (b.extract payload.stop stop)
     guard (d.values == (c.header.crc32, r.sizes.compressedSize, r.sizes.uncompressedSize))
     descriptor := some d

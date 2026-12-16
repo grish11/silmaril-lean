@@ -1,8 +1,13 @@
+import argparse
 import gzip
 import hashlib
 import io
+import os
 from pathlib import Path
 import re
+import subprocess
+import tarfile
+import tempfile
 import zipfile
 import zlib
 from unittest.mock import patch
@@ -44,6 +49,21 @@ def make_gzip():
     return named, full
 
 
+def make_libarchive():
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "input.tar"
+        output = Path(tmp) / "output.zip"
+        with tarfile.open(source, "w") as archive:
+            info = tarfile.TarInfo("archive.txt")
+            info.size = 4
+            archive.addfile(info, io.BytesIO(b"abcd"))
+        subprocess.run(["bsdtar", "--format", "zip", "-cf", output, "--options",
+                        "zip:zip64", f"@{source}"], env={**os.environ, "TZ": "UTC"}, check=True)
+        with zipfile.ZipFile(output) as archive:
+            assert archive.read("archive.txt") == b"abcd"
+        return output.read_bytes()
+
+
 def check(topic, name, actual):
     root = Path(__file__).resolve().parents[2] / "Silmaril/Formats"
     source = (root / topic / "Examples.lean").read_text(encoding="utf-8")
@@ -55,10 +75,15 @@ def check(topic, name, actual):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bsdtar", action="store_true", help="also reproduce the libarchive fixture")
+    options = parser.parse_args()
     check("Zip", "classic", make_zip(False, False))
     check("Zip", "stream32", make_zip(True, False))
     with patch.object(zipfile, "ZIP64_LIMIT", 2):
         check("Zip", "stream64", make_zip(True, True))
+    if options.bsdtar:
+        check("Zip", "libarchive64", make_libarchive())
     named, full = make_gzip()
     check("Compression/Gzip/Wire", "named", named)
     check("Compression/Gzip/Wire", "allFlags", full)
