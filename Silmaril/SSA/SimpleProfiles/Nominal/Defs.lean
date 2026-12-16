@@ -79,6 +79,22 @@ structure Cell (s : Schema) where
   value : s.spec.Sort
   layout : s.cell? ptr.tag place = some (extent, off, value.val)
 
+/-- Check the proposed binding of an observed byte access to a nominal
+member. Width agreement alone cannot establish this binding. -/
+def Schema.recoverCell? (s : Schema) (tag : String) (place : Place)
+    (value : SortTy) (raw : SQLite.CallsABI.Ty) (off : Nat) :
+    Option { c : Cell s // s.WF ∧ c.ptr.tag = tag ∧ c.place = place ∧
+      c.value.val = value ∧ c.value.val.erase = raw ∧ c.off = off } :=
+  if ok : s.WF ∧ SortTy.ptr tag ∈ s.spec.types ∧ value ∈ s.spec.types ∧ value.erase = raw then
+    match s.cell? tag place with
+    | none => none
+    | some (ext, _, _) =>
+      if layout : s.cell? tag place = some (ext, off, value) then
+        some ⟨⟨⟨tag, ok.2.1⟩, place, ext, off, ⟨value, ok.2.2.1⟩, layout⟩,
+          ok.1, rfl, rfl, rfl, ok.2.2.2, rfl⟩
+      else none
+  else none
+
 /-- Only the address of a declared, zero-offset embedded member may
 change nominal pointer sort without changing the address bits. -/
 structure First (s : Schema) where

@@ -14,6 +14,11 @@ open SQLite.CallsABI.Nominal (Extent eraseArgs eraseRet wrapRet erase_wrap)
 
 variable {s : Schema} {α W E : Type}
 
+/-- Complete for metadata describing an actual cell of this schema. -/
+theorem recoverCell_complete (ok : s.WF) (c : Cell s) :
+    (s.recoverCell? c.ptr.tag c.place c.value.val c.value.val.erase c.off).isSome := by
+  simp [Schema.recoverCell?, ok, c.ptr.known, c.value.property, c.layout]
+
 theorem recover_source (os : Objects) (p : Ptr s) (ext : Extent) (addr : BitVec 64)
     (o : { o : Origin // o.valid os p ext addr })
     (ok : os.recover? p ext addr = some o) :
@@ -46,6 +51,16 @@ theorem runMemory_eq (os : Objects) (g : Grants) (p : Tree (s.opaque .mem) α)
     runMemory os g p h = (forget p).runMem g h :=
   Proofs.SSA.SimpleProfiles.Nominal.runMemory_eq os g p live h
 
+/-- Eliminate a reload through the same nominal cell in any continuation.
+The store retains the shared metadata check, even on rejection. -/
+theorem forward_cell (os : Objects) (g : Grants) (h : Heap) (c : Cell s) (p : BitVec 64)
+    (v : c.value.val.erase.Val) (next : c.value.val.erase.Val → Tree (s.opaque .mem) α)
+    (rd : Allowed g.reads c.value.val.erase p c.off) :
+    runMemory os g (.ask (.write c) (p, v, ()) fun _ =>
+      .ask (.read c) (p, ()) next) h =
+    runMemory os g (.ask (.write c) (p, v, ()) fun _ => next v) h :=
+  Proofs.SSA.SimpleProfiles.Nominal.forward_cell os g h c p v next rd
+
 theorem runHelpers_forget (os : W → Objects) (m : Model W E) (p : Tree (s.opaque .calls) α)
     (w : W) (tr : List E) (r : α) (w' : W) (ok : runHelpers os m p w tr r w') :
     (forget p).runCalls m w tr r w' :=
@@ -55,6 +70,10 @@ theorem checked_frame (os : Objects) (g : Grants) (p : Tree (s.opaque .mem) α)
     (h h' : Heap) (a : α) (ok : runMemory os g p h = some (a, h'))
     (i : Nat) (outside : ∀ region ∈ g.writes, ¬region.contains i) : h' i = h i :=
   runMem_frame g (forget p) h h' a (runMemory_forget os g p h (a, h') ok) i outside
+
+theorem erase_pure {ε : _root_.SSA.Eff} (p : Program s .pure ε) (args : s.spec.self.sig.Args) :
+    eraseRet _ (p.pureResult args) = (forget (p.tree (eraseArgs _ args))).value :=
+  erase_wrap _ _
 
 /-- Lower the typed interface without discarding any of the object checks. -/
 theorem erase_memory {ε : _root_.SSA.Eff} (p : Program s .mem ε)

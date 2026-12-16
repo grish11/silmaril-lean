@@ -109,6 +109,18 @@ theorem runMemory_eq (os : Objects) (g : Grants) (p : Tree (s.opaque .mem) α)
       funext ⟨⟨⟩, mid⟩
       exact ih () live.2 mid
 
+theorem forward_cell (os : Objects) (g : Grants) (h : Heap) (c : Cell s) (p : BitVec 64)
+    (v : c.value.val.erase.Val) (next : c.value.val.erase.Val → Tree (s.opaque .mem) α)
+    (rd : Allowed g.reads c.value.val.erase p c.off) :
+    runMemory os g (.ask (.write c) (p, v, ()) fun _ =>
+      .ask (.read c) (p, ()) next) h =
+    runMemory os g (.ask (.write c) (p, v, ()) fun _ => next v) h := by
+  simp only [runMemory, readField, writeField, Tree.runMem]
+  by_cases ok : c.live os p
+  · by_cases wr : Allowed g.writes c.value.val.erase p c.off <;>
+      simp [ok, rd, wr, load_store_self]
+  · simp [ok]
+
 theorem runHelpers_forget (os : W → Objects) (m : Model W E) (p : Tree (s.opaque .calls) α)
     (w : W) (tr : List E) (r : α) (w' : W) (ok : runHelpers os m p w tr r w') :
     (forget p).runCalls m w tr r w' := by

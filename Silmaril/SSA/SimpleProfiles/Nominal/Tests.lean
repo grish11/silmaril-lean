@@ -1,0 +1,109 @@
+module
+
+import Silmaril.SSA.SimpleProfiles.Nominal.Thms
+
+/-! # Local sorts, invalid retagging and missing provenance -/
+
+namespace Silmaril.SSA.SimpleProfiles.Nominal.Tests
+
+open SQLite.CallsABI.Nominal (Block)
+
+/-! Removing a local-only type leaves the ABI unchanged. -/
+
+private def missingLocal : Schema :=
+  { fileSize with spec := { fileSize.spec with types := fileSize.spec.types.erase .i64 } }
+
+example : missingLocal.spec.self = fileSize.spec.self ∧
+    missingLocal.spec.WF ∧ ¬ missingLocal.WF := by decide +kernel
+
+example : ¬ ∃ t : missingLocal.spec.Sort, t.val = .i64 := by
+  rintro ⟨⟨_, allowed⟩, rfl⟩
+  exact (by decide +kernel : .i64 ∉ missingLocal.spec.types) allowed
+
+example : (fileSize.recoverCell? "MemJournal" (.field ["endpoint", "iOffset"])
+    .i64 .i64 24).isSome := by decide +kernel
+
+example : (fileSize.recoverCell? "MemJournal" (.field ["endpoint", "iOffset"])
+    .i64 .i64 16).isNone := by decide +kernel
+
+-- Both nominal tags are admitted and erase to .ptr. Only FileChunk is the field's pointee.
+example : (fileSize.recoverCell? "MemJournal" (.field ["pFirst"])
+    (.ptr "FileChunk") .ptr 16).isSome ∧
+    (fileSize.recoverCell? "MemJournal" (.field ["pFirst"])
+      (.ptr "MemJournal") .ptr 16).isNone := by decide +kernel
+
+-- A pointer-valued field is not an embedded record. Following it requires another load.
+example : fileSize.cell? "MemJournal" (.field ["pFirst", "pNext"]) = none := by decide +kernel
+
+example : (fileSize.recoverCell? "FileChunk" (.field ["pNext"])
+    (.ptr "FileChunk") .ptr 0).isSome := by decide +kernel
+
+/-! A single live block, with metadata supplied explicitly. -/
+
+private def block : Block := ⟨64, 80⟩
+
+private def object (tag : String) (space := 0) (off := 0) : Origin :=
+  ⟨tag, space, ⟨1, off⟩, block⟩
+
+private def table (o : Origin) : Objects where
+  live id := if id = 1 then some block else none
+  origin _ _ := some o
+
+private def good := table (object "sqlite3_str")
+private def empty : Objects := ⟨fun _ => none, fun _ _ => none⟩
+
+example : nChar.live good 64#64 := by decide +kernel
+example : nChar.live (table (object "sqlite3_mutex")) 64#64 = false := by decide +kernel
+example : nChar.live (table (object "sqlite3_str" 1)) 64#64 = false := by decide +kernel
+example : nChar.live (table (object "sqlite3_str" 0 4)) 68#64 = false := by decide +kernel
+example : nChar.live (table (object "sqlite3_str" 0 56)) 120#64 = false := by decide +kernel
+example : nChar.live { good with live := empty.live } 64#64 = false := by decide +kernel
+example : nChar.live good 72#64 = false := by decide +kernel
+example : nChar.live good 0#64 = false := by decide +kernel
+
+private def h : Heap := store (fun _ => 0) .i32 88 42#32
+private def g : Grants := ⟨[⟨88, 4⟩], []⟩
+
+example : (versionProgram.pureResult ()).bits = 3054001#32 := rfl
+
+-- A null branch does not attempt recovery.
+example : (runMemory empty ⟨[], []⟩ (lengthProgram.tree (0#64, ())) h).map Prod.fst =
+    some 0#32 := rfl
+
+example : (lengthProgram.memoryResult good g (⟨64#64⟩, ()) h).map (fun z => z.1.bits) =
+    some 42#32 := rfl
+
+-- Plain byte permission cannot replace object metadata or vice versa.
+example : ((forget (lengthProgram.tree (64#64, ()))).runMem g h).isSome ∧
+    (runMemory empty g (lengthProgram.tree (64#64, ())) h).isNone ∧
+    (runMemory good ⟨[], []⟩ (lengthProgram.tree (64#64, ())) h).isNone := by decide +kernel
+
+-- Both mutex views can have valid aligned addresses and still disagree on provenance.
+private def locks (childId : Nat) : Objects where
+  live _ := some block
+  origin tag _ :=
+    let id := if tag = "sqlite3_mutex" then 1 else childId
+    some ⟨tag, 0, ⟨id, 0⟩, block⟩
+
+example : mutex.live (locks 1) 64#64 ∧ mutex.live (locks 2) 64#64 = false := by decide +kernel
+
+example {W E : Type} (m : SQLite.CallsABI.Model W E) (w w' : W) (tr : List E) :
+    ¬ runHelpers (fun _ => locks 2) m (enterProgram.tree (64#64, ())) w tr () w' := by
+  rw [enter_checked]
+  exact fun ok => (by decide +kernel : ¬mutex.live (locks 2) 64#64) ok.1
+
+-- Exact aliases with consistent origins are allowed.
+private def aliased : Objects :=
+  { good with
+    origin := fun tag _ =>
+      some (object tag 0 (if tag = "sqlite_int64" then 24 else 0)) }
+
+private def journalGrants : Grants := ⟨[⟨88, 8⟩], [⟨88, 8⟩]⟩
+
+example (heap : Heap) :
+    runMemory aliased journalGrants (fileProgram.tree (64#64, 88#64, ())) heap =
+      some (0#32, heap) := by
+  erw [file_checked _ _ _ _ _ (by decide +kernel) (by decide +kernel), ← fileSize_tree]
+  exact fileSize_alias _ _ _ _ (by decide +kernel) (by decide +kernel) rfl
+
+end Silmaril.SSA.SimpleProfiles.Nominal.Tests
