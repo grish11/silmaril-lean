@@ -1,7 +1,9 @@
 module
 
-import Silmaril.Prelude.ValueFamily.Slots
+import Silmaril.Prelude.ValueFamily.CStruct.Thms
+import Silmaril.Prelude.ValueFamily.Layout
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Thms
+import ValueFixture
 
 open Silmaril ValueFamily
 open Formats.Sqlite.File.Header (Raw)
@@ -47,6 +49,18 @@ instance : SlotMap Octets Raw.Field.slots where
 
 theorem index (f : Raw.Field) : SlotMap.index Octets Raw.Field.slots f = f :=
   Raw.Field.slots.from_to f
+
+local instance (abi : ScalarABI.Target) : FieldLayouts abi Octets :=
+  FieldLayouts.ofProviders abi Octets (Raw.Field.providers abi)
+
+local instance (abi : ScalarABI.Target) : FieldTrees abi Octets ScalarABI.CScalar :=
+  FieldTrees.ofProviders abi Octets (Raw.Field.providers abi)
+
+theorem rebind (abi : ScalarABI.Target) :
+    Nonempty (CReflect.CTypeLikeIn abi (CStruct abi Octets) ScalarABI.CScalar) ∧
+    layoutOf (CStruct abi Octets) = layoutIn abi Raw :=
+  ⟨⟨inferInstance⟩, CStruct.layout_ofProviders abi Octets (Raw.Field.providers abi)
+    (Raw.Field.group abi) (CReflect.CTypeLikeIn.agrees (abi := abi) (T := Raw)).2⟩
 
 theorem conflict :
     letI : Labels Octets := ⟨fun _ => some "magic"⟩
