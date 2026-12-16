@@ -64,6 +64,14 @@ theorem pointer_roundtrip (d : Dialect) (ctx : PtrContext Id) (spec : PtrSpec)
     reconstruct? d ctx spec p.voidPtr = some ⟨p, ok⟩ :=
   (reconstruct_spec ..).2 rfl
 
+/-- Eliminate the cast at a valid pointer, preserving the continuation
+including its trace, state and access to allocation identity. -/
+theorem use_void {W E R : Type} (d : Dialect) (ctx : PtrContext Id) (spec : PtrSpec)
+    (p : DataPtr Id spec.tag) (ok : p.valid d ctx spec)
+    (k : { q : DataPtr Id spec.tag // q.valid d ctx spec } → Rel W E R) :
+    useVoid d ctx spec p.voidPtr k = k ⟨p, ok⟩ := by
+  rw [useVoid, pointer_roundtrip d ctx spec p ok]
+
 private theorem site_eq {e f : CallsABI.Env} (s : CallsABI.Site e) (t : CallsABI.Site f)
     (env : e = f) (decl : s.decl = t.decl) :
     (⟨e, s⟩ : Sigma CallsABI.Site) = ⟨f, t⟩ := by
