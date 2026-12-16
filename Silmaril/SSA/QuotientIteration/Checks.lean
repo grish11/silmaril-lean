@@ -1,6 +1,6 @@
 module
 
-import Silmaril.SSA.QuotientIteration.Laws.Thms
+import Silmaril.SSA.QuotientIteration.Transport.Thms
 import Silmaril.SSA.QuotientIteration.Fork.Thms
 import Silmaril.SSA.QuotientIteration.Positive.Thms
 import Silmaril.SSA.QuotientIteration.NameLoss.Thms
@@ -44,4 +44,24 @@ example : Positive.loop = Typed.seq hyp (Typed.round_mono (Positive.pos_mono Uni
     Positive.body.proj (Typed.resume Positive.loop) :=
   Typed.dagger_fix hyp (Positive.pos_mono PC) (Positive.pos_mono Unit) Positive.body.proj
 
+-- Arbitrary loop bodies may merge their two discrete states. Only the
+-- quotient square is required, even when the representatives differ.
+private def collapse : PC → Unit := fun _ => ()
+private theorem supportedCollapse : FsFun ℤ collapse := FsFun.const ()
+
+example (f : Arrow M sem Unit (Unit ⊕ Unit)) (g : Arrow M sem PC (Unit ⊕ PC))
+    (sq : ∀ z, f.run () = (Arrow.seq hyp g (Arrow.rename collapse supportedCollapse)).run z) (z : PC) :
+    (Arrow.dagger hyp f).run () = (Arrow.dagger hyp g).run z :=
+  Arrow.dagger_discrete hyp (t := collapse) (by rintro π (⟨⟩ | ⟨⟩) <;> rfl) sq z
+
 end Silmaril.SSA.QuotientIteration.Fork
+
+namespace Silmaril.SSA.QuotientIteration.NameLoss
+
+open _root_.SSA Pool.PoolTraces.Uniformity
+open scoped Pool.PoolTraces.Uniformity
+
+example (s : Finset ℤ) : ¬ Pool.KeepsNames (W := World) (Fml := ℤ) s Set.univ forgetKey :=
+  fun names => separates (Arrow.dagger_keepsNames hyp names commutes (0, 0))
+
+end Silmaril.SSA.QuotientIteration.NameLoss

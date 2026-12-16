@@ -50,7 +50,8 @@ There is no assumption that every representative of an eligible class is safe.
 * `Arrow.dagger_fix`, `dagger_nat` and `dagger_codiag` give unfolding,
   composition on exits and flattening of nested loops. `dagger_pure_left`
   returns immediately. `dagger_pure_right` produces the class of bottom
-  even when the state changes at every silent round.
+  even when the state changes at every silent round. `dagger_dinat`
+  allows regrouping alternating rounds.
 * `Arrow.dagger_injective` proves uniformity for a finitely supported
   injection `t : Z → X`. Equality of the bodies after reindexing is
   required only in the quotient. `dagger_factors` also allows many-to-one
@@ -65,6 +66,29 @@ There is no assumption that every representative of an eligible class is safe.
 Uniformity for arbitrary many-to-one maps from a quotient square alone
 is **false even on this safe domain**. Neither progress nor fairness is
 assumed.
+
+### Which parts of uniformity survive?
+
+Import [Transport.Thms](Transport/Thms.lean). Write `g` for the source
+body on `Z`, `f` for the target body on `X` and `t : Z → X` for a
+finitely supported map. Assume that, for every input `z`, running
+`g z` and applying `t` to feedback gives the same **pool class** as
+`f (t z)`. The target loop starts at `t z`.
+
+| Declaration in `Arrow` | Result |
+| --- | --- |
+| `dagger_compare` | The target's observations are included in the source's for all four tests. Termination and finite environment coverage agree in both directions. This holds for **any** pair of safe lifts at every part, from one common finite set of known names. |
+| `dagger_keepsNames` | Full equality if all names lost by `t` belong to one finite parameter set. |
+| `dagger_discrete` | Full equality for a discrete source state space, including many-to-one maps. The target may carry names. |
+| `dagger_of_preserved` | Full equality at a given input if one source lift preserves a supported feedback invariant under which the parameters, the mapped value and the owned part account for every source name. The initial input and empty part must satisfy the invariant. |
+| `dagger_of_invariant`, `dagger_of_invariant_rev` | Use a `Pool.UnifHyp` or `Pool.UnifHypRev` directly. Both use `Pool.KeepsNames` on the source invariant. |
+
+These are new quotient applications of
+[Neel Krishnaswami's later comparison theorems](../../../docs/projects/ssa-pool-comparison.md#source-correspondence).
+The original pool rules are `Pool.Le.unif'`, `showsFin_unif_equiv` and
+`Pool.Equiv.unif`. The revised hypothesis implies the pinned one by
+`UnifHypRev.toPinned`. The resulting classes always belong to the
+original quotient. The premises do not require a square of equal trees.
 
 ### Forgetting a private name
 
