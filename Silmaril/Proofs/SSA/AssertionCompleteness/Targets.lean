@@ -44,48 +44,59 @@ theorem exit_den (γ : I.env Γ) : (realize I Flow.exit.term).den γ = Tree.ret 
   simp [c, Tree.ret_bind]
 
 private theorem immediate {l : S.LTy} (L : Ref.LTyR I Γ l) :
-    Ref.Der sg e (.eqLab L (.fix .stoup (.fst .stoup)) .stoup L) := by
+    ∃ d : Ref.Der sg e (.eqLab L (.fix .stoup (.fst .stoup)) .stoup L), ControlEq d := by
   have hx : Ref.Der sg e (.lab .part L (.fix .stoup (.fst .stoup)) L) :=
     .fix .stoup (.fst .stoup)
   have hy : Ref.Der sg e (.lab .part L (.fst (.pair .stoup (.fix .stoup (.fst .stoup)))) L) :=
     .fst (.pair .stoup hx)
-  exact (hx.fixBeta hy).transLab (.andBeta1 hy .stoup)
+  have ha : ControlEq (hx.fixBeta hy) := .fixBeta (d1 := hx) (d2 := hy)
+  have hb : ControlEq (Ref.Der.andBeta1 hy .stoup) := .andBeta1 (d1 := hy) (d2 := .stoup)
+  exact ⟨_, ha.transLab hb⟩
 
 theorem flow_complete (a b : Flow) (P : Ref.Assn I Γ)
     (h : Equivalent (realize I a.term) (realize I b.term) P) :
-    Ref.Der sg e (.eqReg (.arr .unit .top .none) (realize I a.term) (realize I b.term) P) := by
+    ∃ d : Ref.Der sg e (.eqReg (.arr .unit .top .none) (realize I a.term) (realize I b.term) P),
+      ControlEq d := by
   let L : Ref.LTyR I Γ (.arr .unit) := .arr .unit .top .one
-  let D (a b : Flow) := Ref.Der sg e (.eqReg L (realize I a.term) (realize I b.term) P)
-  have ret : D .exit .jump :=
-    ((immediate L).congApp (v := .unit) (v' := .unit) (fun _ => rfl)).conseqEq
-      (fun _ _ _ => trivial)
+  let D (a b : Flow) := ∃ d : Ref.Der sg e (.eqReg L (realize I a.term) (realize I b.term) P),
+    ControlEq d
+  obtain ⟨_, hret⟩ := immediate (sg := sg) (e := e) L
+  have ret : D .exit .jump := by
+    have eq := hret.congApp (v := .unit) (v' := .unit) (h2 := fun _ => rfl)
+    exact ⟨_, eq.conseqEq (P' := P) (h2 := fun _ _ _ => trivial)⟩
+  obtain ⟨_, ret⟩ := ret
   have loop : D .repeat .repeat := by
     have ht : Ref.Der sg e (.lab .part L (.fix .stoup (.snd .stoup)) L) :=
       .fix .stoup (.snd .stoup)
-    exact ((ht.app .unit (Fx.one_le (e.fx e.one))).conseq (fun _ _ _ => trivial)).reflReg
+    have hr := (ht.app .unit (Fx.one_le (e.fx e.one))).conseq (P' := P) (fun _ _ _ => trivial)
+    exact ⟨_, ControlEq.reflReg (d1 := hr)⟩
   have shape (x : Flow) (γ : I.env Γ) :
       (realize I x.term).den γ = Tree.ret .unit ∨ (realize I x.term).den γ = ⊥ := by
     cases x
     · exact .inl rfl
     · exact .inl (exit_den γ)
     · exact .inr (spin_den γ)
-  suffices d : D a b from d.effEq rfl
+  suffices d : D a b by
+    obtain ⟨hd, h⟩ := d
+    exact ⟨_, h.effEq (d1 := hd) (L' := .arr .unit .top .none) (h2 := rfl)⟩
   by_cases hp : ∃ γ, (P.sat γ).Nonempty
   · obtain ⟨γ, hw⟩ := hp
     have eq := (equivalent_iff P (shape a) (shape b)).mp h γ hw
     have hj : (realize I Flow.jump.term).den γ = Tree.ret .unit := rfl
     have hr : (realize I Flow.repeat.term).den γ = ⊥ := spin_den γ
     cases a <;> cases b
-    · exact ret.symmReg.transReg ret
-    · exact ret.symmReg
+    · exact ⟨_, ret.symmReg.transReg ret⟩
+    · exact ⟨_, ret.symmReg⟩
     · exact (Tree.bot_ne_ret _ (hr.symm.trans (eq.symm.trans hj))).elim
-    · exact ret
-    · exact ret.transReg ret.symmReg
+    · exact ⟨_, ret⟩
+    · exact ⟨_, ret.transReg ret.symmReg⟩
     · exact (Tree.bot_ne_ret _ (hr.symm.trans (eq.symm.trans (exit_den γ)))).elim
     · exact (Tree.bot_ne_ret _ (hr.symm.trans (eq.trans hj))).elim
     · exact (Tree.bot_ne_ret _ (hr.symm.trans (eq.trans (exit_den γ)))).elim
     · exact loop
-  · exact (Ref.Der.botEq ..).conseqEq (fun γ w hw => (hp ⟨γ, w, hw⟩).elim)
+  · have bot : ControlEq (Ref.Der.botEq (Sg := sg) (𝓔 := e) (L := L)
+        (realize I a.term) (realize I b.term)) := .botEq
+    exact ⟨_, bot.conseqEq (P' := P) (h2 := fun γ w hw => (hp ⟨γ, w, hw⟩).elim)⟩
 
 theorem unguarded_nonunique (I : Ref.Model N S W) :
     let t : Ref.RTm I [] (.prod (.arr .unit) (.arr .unit)) (.lab (.arr .unit)) := .snd .stoup

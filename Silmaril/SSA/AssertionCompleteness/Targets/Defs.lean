@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.Krishnaswami.Ref.Sound.Thms
+public import Silmaril.SSA.AssertionCompleteness.Targets.Rules
 public import Silmaril.SSA.Krishnaswami.Std.Specs.Thms
 
 /-!
@@ -95,13 +95,13 @@ def C1 (i : K) (sg : Ref.Specs (M i).model) (e : Ref.EffAlg (M i).model) : Prop 
     (∀ j, A.Valid j L r s P) →
     Ref.Der sg e (.eqReg (A.post i L) (realize (M i).model r) (realize (M i).model s) (A.pre i P))
 
-/-- C3 for the port's full rule set. Take all interpretations of the actions
-as the class. No region axioms are supplied to the derivation. -/
+/-- C3 for the structural, congruence, value and fix rules. Take all
+interpretations of the actions as the class. Typings use no region axioms. -/
 def C3 (i : K) (sg : Ref.Specs (M i).model) (e : Ref.EffAlg (M i).model) : Prop :=
   ∀ {Γ l} (L : A.Post Γ l) (r s : Reg S Γ l) (P : A.Pre Γ),
     unitActions r → unitActions s → (∀ j, A.Valid j L r s P) →
-    Ref.Der { sg with ax := fun _ _ _ _ => False } e
-      (.eqReg (A.post i L) (realize (M i).model r) (realize (M i).model s) (A.pre i P))
+    ∃ d : Ref.Der { sg with ax := fun _ _ _ _ => False } e
+      (.eqReg (A.post i L) (realize (M i).model r) (realize (M i).model s) (A.pre i P)), ControlEq d
 
 end Language
 

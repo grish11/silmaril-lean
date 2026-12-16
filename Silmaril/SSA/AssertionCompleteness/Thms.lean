@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.AssertionCompleteness.Defs
 public import Silmaril.SSA.AssertionCompleteness.Targets.Defs
+public import Silmaril.SSA.AssertionCompleteness.Schema.Thms
 import Silmaril.Proofs.SSA.AssertionCompleteness.Observation
 import Silmaril.Proofs.SSA.AssertionCompleteness.Search
 import Silmaril.Proofs.SSA.AssertionCompleteness.Structural
@@ -134,7 +135,8 @@ theorem Pointers.not_typical : ¬ Pointers.language.Typical false :=
 /-- C3 on the three basic one-label flowcharts, for every precondition. -/
 theorem flow_complete {sg : Ref.Specs I} {e : Ref.EffAlg I} (a b : Flow) (P : Ref.Assn I Γ)
     (h : Equivalent (realize I a.term) (realize I b.term) P) :
-    Ref.Der sg e (.eqReg (.arr .unit .top .none) (realize I a.term) (realize I b.term) P) :=
+    ∃ d : Ref.Der sg e (.eqReg (.arr .unit .top .none) (realize I a.term) (realize I b.term) P),
+      ControlEq d :=
   Proofs.flow_complete a b P h
 
 /-- The back edge alone satisfies the unfolding equation at *every*
