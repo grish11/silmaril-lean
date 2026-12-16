@@ -61,10 +61,10 @@ instance sound (E : CEffAlg (Std.thr A)) (Ax : CAx (Std.thr A)) : Sound (proofs 
 
 theorem close_wlp :
     Concurrent.entry (Open.wlp (F.lower r) L) ≤ wlp (logic F) r (Concurrent.exit L) :=
-  partial_iff_le_wlp.mp (of_valid F (Open.partial_iff.mpr fun _ _ h => h) le_rfl)
+  partial_iff_le_wlp.mp (of_valid F Open.wlp_valid le_rfl)
 
 theorem close_wp (hd : Concurrent.Discharged L) :
     Concurrent.entry (Open.wp (F.lower r) L) ≤ wp (logic F) r (Concurrent.exit L) :=
-  total_iff_le_wp.mp (of_valid_total F (Open.total_iff.mpr fun _ _ h => h) le_rfl hd)
+  total_iff_le_wp.mp (of_valid_total F Open.wp_valid le_rfl hd)
 
 end Silmaril.SSA.TypedHoare.ReleaseAcquire
