@@ -1,11 +1,12 @@
 module
 
-public import Silmaril.SSA.HeapTypicality.Defs
+public import Silmaril.SSA.HeapTypicality.Terms.Thms
 public import Silmaril.SSA.Krishnaswami.Par.Only.Thms
 import Silmaril.Proofs.SSA.HeapTypicality.Rigidity
 import Silmaril.Proofs.SSA.HeapTypicality.Transfer
+import Silmaril.Proofs.SSA.HeapTypicality.Criterion
 
-/-! C1 for fixed data, assertions and finite heaps, including recursive real regions. -/
+/-! Neel Krishnaswami’s C1 and C2 for fixed data, assertions and finite heaps. -/
 
 public section
 
@@ -36,5 +37,15 @@ theorem eqReg_transfer (hs : I.Specified) {Γ : Ctx sig} {l : sig.LTy}
 There is no locality, termination or loop-free premise. -/
 theorem typical : (language N).Typical (distinguished N) :=
   Proofs.typical
+
+/-- C1 with the derivation oracle at the standard model is equivalent to
+representability of partially correct terms and faithfulness of the
+quotient in any one specified implementation. -/
+theorem criterion (J : Class N) :
+    (language N).C1 (distinguished N) (specs N) (effects N) ↔
+      ∀ {Γ l} (L : LTyR (model N) Γ l) (P : Assn (model N) Γ),
+        (∀ r, TypReg L (realize (model N) r) P → ∃ t : Terms.Region L P, t.term = r) ∧
+          Function.Injective (Terms.interpret (L := L) (P := P) J) :=
+  Proofs.criterion J
 
 end SSA.HeapTypicality

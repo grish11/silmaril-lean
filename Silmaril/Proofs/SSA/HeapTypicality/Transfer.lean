@@ -59,6 +59,11 @@ private theorem out_eq {X : Type} [Nominal N X] {t : (model N).T X} {w : Heap N}
   have hd : I.model.M.Diverges t w ↔ (model N).M.Diverges t w := ⟨fun h => sub.diverges_of h hf, div⟩
   simp only [Machine.out, hf, sub.not_faults hf, ↓reduceIte, he, hd]
 
+theorem safe_out (hs : I.Specified) {Γ : Ctx sig} {l : sig.LTy} (r : Reg sig Γ l)
+    (γ : (model N).env Γ) (w : Heap N) (hf : ¬ (model N).M.Faults ((realize (model N) r).den γ) w) :
+    I.model.M.out ((realize I.model r).den γ) w = (model N).M.out ((realize (model N) r).den γ) w := by
+  rw [den_eq, out_eq hs hf]
+
 theorem eqReg_transfer (hs : I.Specified) {Γ : Ctx sig} {l : sig.LTy}
     {P : Assn (model N) Γ} {L : LTyR (model N) Γ l}
     {P' : Assn I.model Γ} {L' : LTyR I.model Γ l}
