@@ -229,4 +229,19 @@ theorem covered_plan {L Srt : Type} [DecidableEq L] {El : Srt → Type} [∀ i, 
     (raLockM A (Val A) El).Thread (Registered g) d (carry g τ r P held) (carried g τ r Q out) := by
   exact plan_thread plan hr ht (covered_all ha hs ht tr)
 
+omit [Nominal A X] in
+/-- The unrestricted thread obeys the pinned action discipline. -/
+theorem covered_plain (ha : Acts (coveredAct alloc D) c) : Acts (TAct One (heapMachine A)) (plain c) := by
+  refine ⟨fun u => ∃ t, Acts (coveredAct alloc D) t ∧ u = plain t, ⟨c, ha, rfl⟩, ?_⟩
+  rintro _ a κ ⟨t, ht, rfl⟩ e
+  rcases Tree.cases t with rfl | ⟨x, rfl⟩ | ⟨b, f, rfl⟩
+  · erw [plain, Tree.mapSig_bot] at e
+    exact (Tree.bot_ne_node _ _ e).elim
+  · erw [plain, Tree.mapSig_ret] at e
+    exact (Tree.ret_ne_node _ _ _ e).elim
+  erw [plain, Tree.mapSig_node] at e
+  obtain rfl := Tree.node_act_inj e
+  obtain rfl := Tree.node_inj e
+  exact ⟨covered_typed ht.node.1, fun r => ⟨f (plainReply b r), ht.node.2 _, rfl⟩⟩
+
 end SSA.RALockTranslation.Proofs

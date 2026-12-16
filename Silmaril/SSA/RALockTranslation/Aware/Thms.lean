@@ -49,4 +49,9 @@ theorem covered_plan {L Srt : Type} [DecidableEq L] {El : Srt → Type} [∀ i, 
     (raLockM A (Val A) El).Thread (Registered g) d (carry g τ r P held) (carried g τ r Q out) :=
   Proofs.covered_plan ha hs ht plan hr tr
 
+omit [Nominal A X] in
+/-- The unrestricted thread obeys the pinned action discipline. -/
+theorem covered_plain (ha : Acts (coveredAct alloc D) c) : Acts (TAct One (heapMachine A)) (plain c) :=
+  Proofs.covered_plain ha
+
 end SSA.RALockTranslation

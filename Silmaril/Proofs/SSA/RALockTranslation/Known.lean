@@ -18,7 +18,7 @@ variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X]
 
 /-- Project the representative actually chosen by the step, including
 its binder. Restriction equality cannot rename an old known name. -/
-private theorem keep_project {O : Set (Res A (X × Heap A))}
+theorem keep_project {O : Set (Res A (X × Heap A))}
     {B : Finset A} {x : X} {w : Heap A} {k : Kn A}
     (h : Res.mk B (x, w, k) ∈ keepSet O (Kn.some K)) :
     Res.mk B (x, w) ∈ O ∧ k = Kn.some K := by
