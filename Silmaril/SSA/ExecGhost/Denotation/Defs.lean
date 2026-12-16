@@ -19,6 +19,12 @@ def erase {P : S.CTy} (r : CTm T Γ l P) (s : Scope Γ Δ) (ok : Separated r s) 
     CTm (unmarked T) Δ l P :=
   (eraseScoped r s).get ((erase_defined r s).mpr ok)
 
+/-- The physical scheduler sees no annotations and receives only the
+computational variables of the initial environment. -/
+noncomputable def erasedTree (r : CTm T Γ l .reg) (s : Scope Γ Δ) (ok : Separated r s)
+    (γ : I.env Γ) : Thread 𝔸 I.sig (I.lab l) :=
+  Tree.forget ((erase r s ok).den (I.renEnv s.embed γ))
+
 /-- The pinned signature singles out one choice action. Exclude its
 entire kind, even if it has other arguments, and any additional kinds
 rejected by the supplied signature attribute. -/

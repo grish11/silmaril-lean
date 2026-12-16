@@ -97,4 +97,8 @@ theorem erase_admits (act : S.EOp → Prop) {r : CTm T Γ l P} {u : CTm (unmarke
     obtain ⟨_, _, _, hr, rfl⟩ := h
     simpa only [Admits] using ih hr
 
+theorem separated_current {r : CTm T Γ l P} (ok : Separated r s) :
+    Admits (fun _ => True) True r := by
+  induction r generalizing Δ <;> simp only [Separated, Admits, true_and] at ok ⊢ <;> grind only
+
 end SSA.ExecGhost.Proofs

@@ -46,4 +46,8 @@ theorem erase_admits (act : S.EOp → Prop) {r : CTm T Γ l P} {u : CTm (unmarke
     (h : eraseScoped r s = some u) : Admits act False u ↔ Admits act True r :=
   Proofs.erase_admits act h
 
+theorem separated_current {r : CTm T Γ l P} (ok : Separated r s) :
+    Admits (fun _ => True) True r :=
+  Proofs.separated_current ok
+
 end SSA.ExecGhost

@@ -41,4 +41,15 @@ theorem projects_label {m : S.LTy} {r : CTm T Γ l (.lab m)} (ok : Separated r s
       (Tree.forget ((erase r s ok).den (I.renEnv s.embed γ) x)) :=
   uniform_projects (term_uniform (erase_spec r s ok) he _ x) γ rfl
 
+/-- The result contains no ghost former even when the input uses
+specification actions. The two attributes are independent. -/
+theorem erase_real (r : CTm T Γ l P) (s : Scope Γ Δ) (ok : Separated r s) :
+    Admits (fun _ => True) False (erase r s ok) :=
+  (erase_exec _ _ _ ok).mpr (separated_current ok)
+
+theorem erasedTree_eq {r : CTm T Γ l .reg} (ok : Separated r s)
+    {γ γ' : I.env Γ} (eq : I.renEnv s.embed γ = I.renEnv s.embed γ') :
+    erasedTree r s ok γ = erasedTree r s ok γ' :=
+  congrArg (fun δ => Tree.forget ((erase r s ok).den δ)) eq
+
 end SSA.ExecGhost
