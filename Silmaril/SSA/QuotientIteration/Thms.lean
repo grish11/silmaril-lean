@@ -57,6 +57,14 @@ theorem eq_of_bisim (hm : Safe M sem m) (hn : Safe M sem n) (hb : M.Bisim m.val 
     toPool M sem m = toPool M sem n :=
   Proofs.eq_of_bisim H hm hn hb
 
+/-- On safe representatives, equality in Krishnaswami's G4 resumption
+monad implies equality in the open-pool quotient. -/
+theorem eq_of_toRes_eq (hm : Safe M sem m) (hn : Safe M sem n)
+    (he : (M.toRes F H.equivariant H.noInvent H.w1).app m =
+      (M.toRes F H.equivariant H.noInvent H.w1).app n) :
+    toPool M sem m = toPool M sem n :=
+  eq_of_bisim H hm hn (Machine.toRes_eq_iff.mp he)
+
 include H in
 theorem bind_congr {f g : X → FsTree 𝔸 (thrSigF 𝔸 F S) Y} {k : X → PoolClass M sem Y}
     (hm : Safe M sem m) (hn : Safe M sem n) (he : toPool M sem m = toPool M sem n)
@@ -105,6 +113,10 @@ def id : Arrow M sem X X := pure (fun x => x) FsFun.id
 noncomputable def elim (f : Arrow M sem X Z) (g : Arrow M sem Y Z) : Arrow M sem (X ⊕ Y) Z :=
   ofTree (Sum.elim f.rep g.rep) (FsTree.adm_elim f.rep_spec.1 g.rep_spec.1)
     (fun x => match x with | .inl a => (f.rep_spec.2 a).1 | .inr b => (g.rep_spec.2 b).1)
+
+/-- Reindex the continuation branch while leaving the exit value unchanged. -/
+noncomputable def rename (t : Z → X) (ht : FsFun 𝔸 t) : Arrow M sem (Y ⊕ Z) (Y ⊕ X) :=
+  elim (pure Sum.inl FsFun.inl) (pure (fun z => Sum.inr (t z)) (FsFun.inr.comp ht))
 
 noncomputable def seq (f : Arrow M sem X Y) (g : Arrow M sem Y Z) : Arrow M sem X Z :=
   ofTree (fun x => FsTree.bind (f.rep x) g.rep)
