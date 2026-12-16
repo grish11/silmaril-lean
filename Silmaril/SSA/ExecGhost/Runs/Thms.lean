@@ -41,6 +41,33 @@ theorem erased_runnable (hE : M.Equivariant) (L : Link (Erases p) σ τ) (hv : V
     classify p a.kind = .run :=
   Proofs.erased_runnable hE L hv hr ht
 
+/-- Every reachable source state projects, up to fresh names, to a
+reachable state with the same physical state and lock table. -/
+theorem project_reaches (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w)
+    (hr : M.PoolReaches σ w σ' w') :
+    ∃ (π : FinPerm 𝔸) (τ' : St 𝔸 S X), M.PoolReaches τ w τ' (π • w') ∧
+      Link (Projects p) (π • σ') τ' :=
+  Proofs.project_reaches hE L hv hr
+
+theorem recover_reaches (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w)
+    (hr : M.PoolReaches τ w τ' w') :
+    ∃ (π : FinPerm 𝔸) (σ' : St 𝔸 S X), M.PoolReaches σ w σ' (π • w') ∧
+      Link (Projects p) σ' (π • τ') ∧ Valid p M σ' (π • w') :=
+  Proofs.recover_reaches hE L hv hr
+
+/-- No specification or ghost node is ever executed on the erased side. -/
+theorem projected_runnable (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w)
+    (hr : M.PoolReaches τ w τ' w') {i : Thr 𝔸} {a : (thrSig 𝔸 S).Act}
+    {f : (thrSig 𝔸 S).R a → Thread 𝔸 S X} (ht : τ'.tree i = some (Tree.node a f)) :
+    classify p a.kind = .run :=
+  Proofs.projected_runnable hE L hv hr ht
+
+/-- S12 including an infinite spin of valid observations. No fairness
+is required, even if other threads have enabled visible actions. -/
+theorem project_runs (hE : M.Equivariant) (L : Link (Projects p) σ τ) (hv : Valid p M σ w) :
+    SameRuns M σ τ w :=
+  Proofs.project_runs hE L hv
+
 /-- S12 for arbitrary finite scheduler pools. No safety or termination
 premise is imposed on visible actions or on the lock protocol. -/
 theorem same_runs (hE : M.Equivariant) (L : Link (Erases p) σ τ) (hv : Valid p M σ w) :

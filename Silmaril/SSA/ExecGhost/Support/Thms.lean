@@ -13,6 +13,11 @@ open Nom
 
 variable {𝔸 X : Type} {S : ActSig.{0}} {p : S.Kind → Kind} {t u v : Thread 𝔸 S X}
 
+/-- With inhabited observation sorts there is at most one projection. -/
+theorem projects_unique (inhabited : InhabitedObs p) (h : Projects p t u) (k : Projects p t v) :
+    u = v :=
+  Proofs.projects_unique inhabited h k
+
 /-- With inhabited observation sorts there is at most one erased tree. -/
 theorem erases_unique (inhabited : InhabitedObs p) (h : Erases p t u) (k : Erases p t v) :
     u = v :=
@@ -27,8 +32,19 @@ theorem erases_supports (inhabited : InhabitedObs p) (h : Erases p t u)
     {D : Set 𝔸} (ht : Supports D t) : Supports D u :=
   Proofs.erases_supports inhabited h ht
 
+theorem projects_smul (π : FinPerm 𝔸) (h : Projects p t u) : Projects p (π • t) (π • u) :=
+  Proofs.projects_smul π h
+
+theorem projects_supports (inhabited : InhabitedObs p) (h : Projects p t u)
+    {D : Set 𝔸} (ht : Supports D t) : Supports D u :=
+  Proofs.projects_supports inhabited h ht
+
 theorem link_smul (π : FinPerm 𝔸) {σ τ : St 𝔸 S X} (h : Link (Erases p) σ τ) :
     Link (Erases p) (π • σ) (π • τ) :=
   Proofs.link_smul π h
+
+theorem projected_link_smul (π : FinPerm 𝔸) {σ τ : St 𝔸 S X} (h : Link (Projects p) σ τ) :
+    Link (Projects p) (π • σ) (π • τ) :=
+  Proofs.projected_link_smul π h
 
 end SSA.ExecGhost

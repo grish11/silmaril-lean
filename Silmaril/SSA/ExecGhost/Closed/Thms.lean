@@ -19,6 +19,18 @@ variable {𝔸 W F X : Type} {S : ActSig} [DecidableEq 𝔸] [Infinite 𝔸]
   {Q : Finset 𝔸 → Set (X × Part 𝔸 W F)} {M : Machine 𝔸 S W}
 
 /-- Bidirectional erasure of all four observations of a safe closed
+thread, including silent divergence. No separate safety premise on the erased program. -/
+theorem closed_projection (hE : M.Equivariant) {p : S.Kind → Kind}
+    {t : Tree (thrSigF 𝔸 F S).R X} {u : Thread 𝔸 S X}
+    (hs : M.SafeD sem Q (fun _ => ∅) D t k)
+    (fit : FitsAt sem (Cfg.closed m t k) frame (w, tokens))
+    (known : tokens.2.2.dom ⊆ D) (main : m ∈ D)
+    (hu : HasSupp u) (he : Projects p (Tree.forget t) u)
+    (hv : Valid p M (St.init (Tree.forget t)) w) :
+    Corresponds M sem frame D m (Cfg.closed m t k) u w :=
+  Proofs.closed_projection hE hs fit known main hu he hv
+
+/-- Bidirectional erasure of all four observations of a safe closed
 thread. No separate safety premise on the erased program. -/
 theorem closed_runs (hE : M.Equivariant) {p : S.Kind → Kind}
     {t : Tree (thrSigF 𝔸 F S).R X} {u : Thread 𝔸 S X}
@@ -82,5 +94,19 @@ theorem restore_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ
     ∃ π : FinPerm 𝔸, ∃ B E z' σ', RunG M sem frame D z B E z' ∧
       Pool.Rel M sem m frame E σ' (π • w') z' ∧ Link (Erases p) σ' (π • τ') :=
   Proofs.restore_token_path hE h L hv hr
+
+/-- Finite prefixes project even when the resource pool has not yet
+terminated. Rel and Link preserve the lock table at the endpoint. -/
+theorem project_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ w z)
+    (L : Link (Projects p) σ τ) (hv : Valid p M σ w) (hr : RunG M sem frame D z B E z') :
+    ∃ π : FinPerm 𝔸, ∃ σ' τ' v, Pool.Rel M sem m frame E σ' v z' ∧
+      M.PoolReaches τ w τ' (π • v) ∧ Link (Projects p) (π • σ') τ' :=
+  Proofs.project_token_path hE h L hv hr
+
+theorem recover_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ w z)
+    (L : Link (Projects p) σ τ) (hv : Valid p M σ w) (hr : M.PoolReaches τ w τ' w') :
+    ∃ π : FinPerm 𝔸, ∃ B E z' σ', RunG M sem frame D z B E z' ∧
+      Pool.Rel M sem m frame E σ' (π • w') z' ∧ Link (Projects p) σ' (π • τ') :=
+  Proofs.recover_token_path hE h L hv hr
 
 end SSA.ExecGhost
