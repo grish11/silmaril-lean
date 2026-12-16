@@ -11,7 +11,7 @@ open Examples
 @[c_enum Int32 (again = -11, ok = 0, interrupted = -4)]
 private inductive Status where | ok | interrupted | again
 
-@[c_enum Int8 (retry = -11, success = 0, intr = -4)]
+@[c_enum Int8 (retry = -11, success = 0, intr = -4) tags = Kind]
 inductive Compact where | retry | success | intr
 
 example : declaredCodes Status = [0, -4, -11] := by decide +kernel
@@ -70,5 +70,42 @@ example : Step.Tag.VariantTag := .row
 example : Finite Step.Tag := inferInstance
 example : Finite (Closed (Step Empty)) := inferInstance
 example : (fromIndex (Closed (Step Empty)) (0 : Fin 2)).val = (100 : Int32) := rfl
+
+-- Reuse the nominal type even if its public spelling is customized.
+example : Compact.Kind = Compact := rfl
+#check_failure Compact.VariantTag
+def retry? : Compact.Kind → Bool
+  | Compact.Kind.retry => true
+  | _ => false
+example : retry? Compact.retry = true := rfl
+
+open ValueFamily
+example : Family Status.VariantFamily := inferInstance
+example : Coproduct Status Status.VariantFamily := inferInstance
+example : LawfulTag Compact Compact.VariantFamily := inferInstance
+example : Named Compact.VariantFamily := variants_named Compact
+example : position? Compact.VariantFamily Compact.intr = some 2 := rfl
+example : label? Status.VariantFamily Status.again = some "again" := rfl
+example : getTag Status.VariantFamily Status.again = Status.VariantTag.again := rfl
+example : (injectVariant Status.VariantFamily Status.ok () : Status) = Status.ok := rfl
+example : CheckTag.check (F := Status.VariantFamily) Status.ok Status.again = false := rfl
+example : KnownArm.recover? (F := Status.VariantFamily) Status.ok Status.ok = some () := rfl
+example : KnownArm.recover? (F := Status.VariantFamily) Status.ok Status.again = none := rfl
+example : Coproduct Step.Tag Step.Tag.VariantFamily := inferInstance
+example : Coproduct (Closed (Step Empty)) (Variants (Closed (Step Empty))) := inferInstance
+
+#check_failure (inferInstance : DecidableEq Status)
+#check_failure (inferInstance : Family (Variants Alias))
+#check_failure (inferInstance : Family (Variants (Step Nat)))
+#check_failure (inferInstance : Family (Variants (Open Wide)))
+#check_failure (inferInstance : Family (Variants (CFlags.Set OpenFlag)))
+#check_failure (inferInstance : Union (Step Nat) Step.Tag.VariantFamily)
+
+-- A different family can attach information to the very same nominal tags.
+inductive Details : Type
+instance : Family Details := ⟨Status.VariantTag, fun _ => String⟩
+example : El Details Status.again = String := rfl
+example : El Status.VariantFamily Status.again = Unit := rfl
+#check_failure (inferInstance : Union Status Details)
 
 end Silmaril.CEnum.FiniteTests

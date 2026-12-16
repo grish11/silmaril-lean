@@ -44,6 +44,7 @@ run_cmd do
   let env := (← getEnv).setExporting false
   let owners := [`Silmaril.Prelude.CEnum.Defs, `Silmaril.Prelude.CEnum.Flags,
     `Silmaril.Prelude.CEnum.Finite.Defs, `Silmaril.Prelude.CEnum.Finite.Thms,
+    `Silmaril.Prelude.CEnum.Finite.Family, `Silmaril.Prelude.CEnum.Finite.Slots,
     `Silmaril.Prelude.CEnum.Finite.Tests, `Silmaril.Proofs.Prelude.CEnum.Finite,
     `Silmaril.Prelude.CEnum.Thms, `Silmaril.Prelude.CEnum.Equiv, `Silmaril.Prelude.CEnum.Examples,
     `Silmaril.Prelude.CEnum.LayoutRep, `Silmaril.Prelude.CEnum.LayoutRepTests,

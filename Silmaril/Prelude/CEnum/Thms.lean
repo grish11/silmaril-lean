@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.CEnum.Flags
+public import Silmaril.Prelude.CEnum.Finite.Family
 public import Silmaril.Prelude.CEnum.Reflection.Thms
 import Silmaril.Proofs.Prelude.CEnum.Flags
 
