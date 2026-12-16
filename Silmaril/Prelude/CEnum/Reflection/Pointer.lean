@@ -19,6 +19,9 @@ instance (priority := low) storedChildren : PointerMeta.Children T where
   child _ i := Fin.elim0 i
   policy := .tagOnly c.evidence.info
 
+/-- A discriminant has no stored payload paths, even if its code metadata is unknown. -/
+theorem stored_paths (p : Info → Bool) : paths T p = [] := rfl
+
 theorem stored_pointerInfo : pointerInfo T = c.evidence.info := rfl
 
 /-- The erased arms contribute no fields. Full agreement depends exactly

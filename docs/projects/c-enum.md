@@ -136,7 +136,9 @@ example : PointerMeta.Full Step.Tag ScalarABI.CScalar := inferInstance
 
 Only the integer is stored in a tag. Its pointer classification comes
 from the code. A missing classification remains `.unknown` even though
-all the alternatives have empty field lists. With the enum bridge's
+all the alternatives have empty field lists. `stored_paths` shows that every
+payload path query is empty, including `PointerMeta.unknownPaths`. To check
+the code itself, use `pointerInfo` or require `PointerFree`. With the enum bridge's
 providers, `stored_full_iff` and `stored_fullIn_iff` characterize
 `PointerMeta.Full` and `PointerMeta.FullIn` by agreement of code metadata
 with the code tree. The shared metadata check can infer these certificates

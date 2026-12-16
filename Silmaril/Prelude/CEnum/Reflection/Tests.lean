@@ -49,6 +49,7 @@ example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
     PointerMeta.FullIn abi (Closed Row) CScalar := inferInstance
 example : PointerFree Step.Tag := inferInstance
 example : PointerFree (Closed Row) := inferInstance
+example : PointerMeta.eitherPaths (Closed Row) = [] := stored_paths _ _
 example : PointerMeta.either (Closed Row) Step.Tag.row = [] := rfl
 #check_failure (inferInstance : HasShape Row)
 #check_failure (inferInstance : HasPointerInfo Row)
@@ -75,7 +76,9 @@ instance : CEnum CodeWord :=
 instance : Ordinal CodeWord :=
   ⟨1, fun _ => .ok, fun _ => 0, fun _ => "ok", by rintro ⟨⟩; rfl, by decide⟩
 
+example : PointerMeta.unknownPaths (Closed CodeWord) = [] := stored_paths _ _
 example : pointerInfo (Closed CodeWord) = .unknown := rfl
+#check_failure (inferInstance : PointerFree (Closed CodeWord))
 #check_failure (inferInstance : PointerMeta.Full (Closed CodeWord) CScalar)
 example : ¬PointerFree (Closed CodeWord) := by decide
 example : pointerInfo (Open CodeWord) = .unknown := rfl
