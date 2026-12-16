@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.SSA.Krishnaswami.Model.Node.Thms
 public import Silmaril.SSA.Krishnaswami.Model.RARefine.Thms
 public import Silmaril.SSA.Krishnaswami.Par.RelNomIter.Thms
 public import Silmaril.SSA.Krishnaswami.Par.RelNomSmul.Thms
@@ -87,5 +88,25 @@ def gap (x : A) (n : ℕ) : Clock A where
 /-- The writing thread has seen the last message of this one location. -/
 def AtLast (w : Store A V) (τ x : A) : Prop :=
   ∃ U H, w.val τ = some (.view U) ∧ w.val x = some (.hist H) ∧ H.Last (U.ts x)
+
+variable {X : Type}
+
+/-- Write to x and continue. The reply is Unit. -/
+noncomputable def storeThen (τ x : A) (v : V) (c : Tree (raSig A V).R X) : Tree (raSig A V).R X :=
+  Tree.node (⟨.write, (τ, x, v)⟩ : (raSig A V).Act) (fun _ => c)
+
+/-- A gap is invisible to frames that can only refer to the initial log of x. -/
+def SeesOld (x : A) (w g : Store A V) : Prop :=
+  g.val x = none ∧ ∀ a c U H, g.val a = some c → c.HasView U →
+    w.val x = some (.hist H) → H.msg (U.ts x) ≠ none
+
+/-- Compare individual runs before taking the quotient by private names.
+Even a faulting specification must match exits and may-divergence. -/
+structure Replay [Nominal A X] (c : Tree (raSig A V).R X) (h : WStore A V)
+    (d : Tree (raSig A V).R X) (k : WStore A V) : Prop where
+  faults : (raW A V).Faults c h → (raW A V).Faults d k
+  exits : ∀ {B z l}, (raW A V).Exits c h B z l →
+    ∃ C m, (raW A V).Exits d k B z m ∧ Tracks C l.val m.val
+  diverges : (raW A V).Diverges c h → (raW A V).Diverges d k
 
 end Silmaril.SSA.RAMovingFrame
