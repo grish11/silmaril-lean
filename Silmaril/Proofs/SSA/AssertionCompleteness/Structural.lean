@@ -10,6 +10,11 @@ open _root_.SSA SepAlg
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W] {S : Sig}
     {I : Ref.Model N S W} {Γ : Ctx S} {l : S.LTy} {sg : Ref.Specs I} {e : Ref.EffAlg I}
 
+theorem fragment_mono {f g : S.EOp → Prop} {a b : Prop} {p : S.CTy}
+    (hab : a → b) (hfg : ∀ op, f op → g op) (t : LTm S Γ l p) :
+    fragment a f t → fragment b g t := by
+  induction t <;> simp only [fragment] <;> aesop
+
 theorem split_eq {L : Ref.LTyR I Γ l} {r s : Ref.RTm I Γ l .reg}
     (P : Ref.Assn I Γ) (tests : List (Ref.Assn I Γ)) :
     Ref.Der sg e (.eqReg L r s P) ↔

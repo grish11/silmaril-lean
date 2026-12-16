@@ -71,6 +71,17 @@ theorem always_pi2_hard (r : ℕ × ℕ → ℕ → Bool) (hr : Computable₂ r)
     (fun x => ∀ n, ∃ k, r (x, n) k = true) ≤₀ Always :=
   (Proofs.hard r hr).trans ⟨id, Computable.id, fun c => (always_iff c).symm⟩
 
+/-- Weakening the loop and action restrictions preserves membership. -/
+theorem fragment_mono {f g : S.EOp → Prop} {a b : Prop} {l : S.LTy} {p : S.CTy}
+    (hab : a → b) (hfg : ∀ op, f op → g op) (t : LTm S Γ l p) :
+    fragment a f t → fragment b g t :=
+  Proofs.fragment_mono hab hfg t
+
+/-- An action-arity restriction alone still allows computations on unbounded data. -/
+theorem Schema.Pure.unitActions {Δ : Ctx Schema.S} {l : Schema.S.LTy} {t : Reg Schema.S Δ l}
+    (ht : Schema.Pure t) : unitActions t :=
+  fragment_mono id (fun _ h => False.elim h) t ht
+
 /-- Finite case splitting is admissible in both directions, in particular
 for lists of location equalities `Ref.Assn.eq x y`. -/
 theorem split_eq {l : S.LTy} {sg : Ref.Specs I} {e : Ref.EffAlg I}

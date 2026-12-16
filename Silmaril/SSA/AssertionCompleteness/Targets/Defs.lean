@@ -97,11 +97,16 @@ def C1 (i : K) (sg : Ref.Specs (M i).model) (e : Ref.EffAlg (M i).model) : Prop 
 
 /-- C3 for the structural, congruence, value and fix rules. Take all
 interpretations of the actions as the class. Typings use no region axioms. -/
-def C3 (i : K) (sg : Ref.Specs (M i).model) (e : Ref.EffAlg (M i).model) : Prop :=
-  ∀ {Γ l} (L : A.Post Γ l) (r s : Reg S Γ l) (P : A.Pre Γ),
+def C3At (Γ : Ctx S) (l : S.LTy) (i : K) (sg : Ref.Specs (M i).model) (e : Ref.EffAlg (M i).model) : Prop :=
+  ∀ (L : A.Post Γ l) (r s : Reg S Γ l) (P : A.Pre Γ),
     unitActions r → unitActions s → (∀ j, A.Valid j L r s P) →
     ∃ d : Ref.Der { sg with ax := fun _ _ _ _ => False } e
       (.eqReg (A.post i L) (realize (M i).model r) (realize (M i).model s) (A.pre i P)), ControlEq d
+
+/-- C3 with just the unit-action restriction of §6.4. Use `C3At` with
+control-only inputs and pure tests for the narrower reading in ideas §6.7. -/
+def C3 (i : K) (sg : Ref.Specs (M i).model) (e : Ref.EffAlg (M i).model) : Prop :=
+  ∀ Γ l, A.C3At Γ l i sg e
 
 end Language
 
