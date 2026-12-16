@@ -5,6 +5,7 @@ import Silmaril.Proofs.SSA.FairPools.Scheduling
 import Silmaril.Proofs.SSA.FairPools.Realization
 import Silmaril.Proofs.SSA.FairPools.Growth
 import Silmaril.Proofs.SSA.FairPools.Finite
+import Silmaril.Proofs.SSA.FairPools.Infinite
 
 /-!
 # Fair growing pools in Neel Krishnaswami's concurrent SSA
@@ -83,5 +84,28 @@ theorem exitsTo_run_iff (hE : M.Equivariant) {o : Res A (X × W)} :
 
 theorem faults_run_iff (hE : M.Equivariant) : Faults M m (s,w) ↔ M.withSched.Faults (run s) w :=
   faults_iff.trans (Machine.faults_run_iff hE).symm
+
+/-- The fork plan's infinite-run equivalence needs the reachable-bottom alternative. -/
+theorem diverges_iff : Diverges M m c ↔ ReachesBottom M c ∨ FairPath M m c :=
+  Proofs.divergence
+
+theorem diverges_iff_fairPath (h : ¬ ReachesBottom M c) : Diverges M m c ↔ FairPath M m c := by
+  rw [diverges_iff, or_iff_right h]
+
+theorem Diverges.run (hE : M.Equivariant) (h : Diverges M m (s, w)) :
+    M.withSched.Diverges (SSA.run s) w :=
+  Machine.diverges_of_poolDiverges hE (Proofs.erase h)
+
+/-- A one-thread pool already refutes the unqualified equivalence. -/
+theorem bottom_no_path (m : Mode) (M : Machine A S W) (w : W) :
+    let s := St.init (⊥ : Tree (thrSig A S).R X)
+    Diverges M m (s, w) ∧ ¬ ∃ p a, Path M (s, w) p a :=
+  Proofs.bottom m M w
+
+/-- Faults, name-bound exits and the exact criterion for retaining divergence. -/
+theorem runFair_eq (hE : M.Equivariant) :
+    runFair M m s w = (M.withSched.out (run s) w).map
+      (fun O => {v ∈ O | v = none → ReachesBottom M (s,w) ∨ FairPath M m (s,w)}) :=
+  Proofs.out hE
 
 end SSA.FairPools
