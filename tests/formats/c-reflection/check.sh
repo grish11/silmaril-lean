@@ -9,7 +9,7 @@ fi
 lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum,LibC,CReflect,PointerMeta}.Axioms \
   +Silmaril.Prelude.{LayoutTree.Normal.Family,Pointer.Representation} \
   +Silmaril.Formats.Sqlite.{ABI.Reflection.Thms,ExtensionABI.Reflection.Thms,File.Header.Reflect.Pointers} \
-  +Silmaril.Formats.Sqlite.{Record.Row,File.Image.Blob}.Axioms \
+  +Silmaril.Formats.Sqlite.{Record.Row,File.Image.Blob,PageTree.Blob}.Axioms \
   +Silmaril.Elf.CAbi.Header.Reflect.Pointers \
   +Silmaril.Formats.{Compression.Gzip.Wire.Defs,Compression.Zlib.Native.Defs,Tar.Wire.Defs,Zip.Defs}
 

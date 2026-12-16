@@ -106,6 +106,11 @@ theorem occurrences :
 theorem generic (T : Type) [HasPointerInfo T] [PointerFree T] :
     PointerFree (Slot T) := inferInstance
 
+theorem typedSlot {A : Type} (abi : A) [ABI.Aligned abi CScalar] (T : Type)
+    [CLayout.HasType T] [HasLayoutIn abi T] [HasLayoutTreeIn abi T CScalar]
+    [ByteStruct.ReflectedField.Matches abi T] :
+    Nonempty (CTypeLikeIn abi (Slot T) CScalar) := ⟨inferInstance⟩
+
 theorem selected :
     CReflect.CTypeLike.profile (T := Slot Payload) = .explicit Target.i386SysV ∧
     PointerMeta.Full (Slot Payload) CScalar := ⟨rfl, inferInstance⟩
@@ -145,4 +150,12 @@ theorem stored :
   fail_if_success have := pointerInfo Status
   exact ⟨rfl, rfl, inferInstance, inferInstance⟩
 
+section
+local instance : HasPointerInfo UInt8 := ⟨.unknown⟩
+
+theorem unresolvedTag : ¬ PointerMeta.Full Status.Tag CScalar := by
+  fail_if_success have := (inferInstance : PointerMeta.Full Status.Tag CScalar)
+  decide +kernel
+
+end
 end ReflectImports

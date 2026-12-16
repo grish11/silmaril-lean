@@ -1,11 +1,14 @@
 module
 
+import ReflectFixture
+import Silmaril.Prelude.CEnum.Reflection.Pointer
 import Silmaril.Prelude.LibC.Reflection.Thms
 import Silmaril.Formats.Sqlite.ABI.Reflection.Thms
 import Silmaril.Formats.Sqlite.ExtensionABI.Reflection.Thms
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Pointers
 import Silmaril.Formats.Sqlite.BTree.Wire.Blob.Thms
-import Silmaril.Formats.Sqlite.Record.Row.Thms
+import Silmaril.Formats.Sqlite.TableLeaf.Blob.Thms
+import Silmaril.Formats.Sqlite.PageTree.Blob.Thms
 import Silmaril.Elf.CAbi.Header.Reflect.Pointers
 import Silmaril.Formats.Compression.Gzip.Wire.Defs
 import Silmaril.Formats.Compression.Zlib.Native.Defs
@@ -16,6 +19,13 @@ open Silmaril SqliteABI CReflect
 open Formats.Sqlite.File.Header (Raw)
 open ScalarABI (CScalar Target)
 namespace ReflectFormats
+
+open ReflectFixture in
+theorem imported (abi : Target) :
+    PointerMeta.FullIn abi (Slot Packet) CScalar ∧
+    PointerMeta.FullIn abi Payload CScalar ∧
+    PointerMeta.FullIn abi Status.Tag CScalar :=
+  ⟨inferInstance, inferInstance, inferInstance⟩
 
 theorem headers (f : Raw.Field) :
     Raw.Field.slots.fromFin (Raw.Field.slots.toFin f) = f ∧
@@ -55,6 +65,12 @@ theorem preserved (p : Integrity.Overflow.Payload) (r : Record.Wire.RecordSnapsh
     (hs : Snapshot.readFrom? (Record.Row.values? enc) r = some s) :
     Blob.bytes p = s.data :=
   (Snapshot.read?_eq_some.mp hr).trans (Snapshot.read?_eq_some.mp hs)
+
+open Formats.Sqlite in
+theorem leaf (c : TableLeaf.Cell) (r : Record.Wire.RecordSnapshot) (h : c.record? = some r) :
+    Blob.bytes c.payloadView = r.data := by
+  fail_if_success have := (inferInstance : Blob.Bytes TableLeaf.Cell)
+  exact Snapshot.read?_eq_some.mp h
 
 theorem linux (abi : Target) :
     PointerMeta.FullIn abi Raw CScalar ∧
