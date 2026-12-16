@@ -89,4 +89,30 @@ theorem ignores_weaken (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise
     (ResourceLaws.hv_typed g hq' (hreset.subLab sub.wk)) e
   exact e.transLab (both.transLab cut).symmLab
 
+/-- Resetting at a jump absorbs a preceding havoc of the same part.
+The entry may depend on the argument. The removed part is fixed before
+the jump. The stoup itself needs no weakening lemma. -/
+theorem jump_ignores {B : Assn I Γ} (g : EffectSubst E) (q : Silmaril.SSA.FixIgnores.Precise B)
+    (v : Tm S .pure Γ A) :
+    let r := RTm.app (entry B.wk) v
+    Der Sg E (.eqReg (inv P B.wk) r (RTm.havoc B r) ((P.subst v).star B)) := by
+  let U := inv P B.wk
+  have d : Der Sg E (.lab .part U (entry B.wk) U) :=
+    ResourceLaws.hv_typed g (fun γ => q γ.1) (.stoup (L := U.wk))
+  have app : ∀ t, Der Sg E (.lab .part U t U) →
+      Der Sg E (.reg .part U (.app t v) ((P.subst v).star B) E.inhale) := by
+    intro t dt
+    exact .app dt v ⟨E.not_inhale _, E.not_inhale _, E.not_inhale _⟩
+  let r : RTm I (A :: Γ) (.arr A) .reg := RTm.havoc B.wk (.app .stoup (.var .z))
+  have e : r.subst₁ v = RTm.havoc B (.app .stoup v) := by
+    rw [RTm.subst₁, show r = RTm.havoc B.wk (.app .stoup (.var .z)) from rfl,
+      subst_havoc, Assn.substS_wk_cons, Assn.substS_id]
+    simp only [RTm.subst, Tm.subst, Subst.cons, Tm.up_pure]
+  have h := app _ .stoup
+  have b := ResourceLaws.havoc_typed g q h
+  rw [← e] at b
+  have β := Der.arrBeta (r := r) (app _ d) b
+  rw [e] at β
+  exact β.transReg ((ResourceLaws.havoc_cong g q β).transReg (ResourceLaws.havoc_idem g q h)).symmReg
+
 end SSA.RuleCorrespondence.Proofs

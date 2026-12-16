@@ -46,4 +46,13 @@ theorem ignores_weaken (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise
     Der Sg E (.eqLab L t (hv Q' t) (inv P Q')) :=
   Proofs.ignores_weaken g hq entail ht htA hreset eq
 
+/-- Resetting at a jump absorbs a preceding havoc of the same part.
+The entry may depend on the argument. The removed part is fixed before
+the jump. The stoup itself needs no weakening lemma. -/
+theorem jump_ignores {B : Assn I Γ} (g : EffectSubst E) (q : Silmaril.SSA.FixIgnores.Precise B)
+    (v : Tm S .pure Γ A) :
+    let r := RTm.app (entry B.wk) v
+    Der Sg E (.eqReg (inv P B.wk) r (RTm.havoc B r) ((P.subst v).star B)) :=
+  Proofs.jump_ignores g q v
+
 end SSA.RuleCorrespondence

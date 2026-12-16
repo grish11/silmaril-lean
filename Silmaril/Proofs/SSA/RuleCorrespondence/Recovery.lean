@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.RuleCorrespondence.Derived
-public import Silmaril.SSA.ResourceLaws.Derivation.Thms
+public import Silmaril.SSA.RuleCorrespondence.Reset
 
 /-!
 # Recovering heap rules from the ghost equations
@@ -174,5 +174,19 @@ theorem read_from_post (g : EffectSubst E) {t : RTm (model 𝔸) (.base .val :: 
     exact ptValF_functional _) ht
   rw [eq] at ho
   exact read_via_observe (fun _ _ ⟨x, y, hx, _, hj⟩ => ⟨x, y, hx, trivial, hj⟩) hd ho hc
+
+/-- The dead store equation at a jump holds up to the stoup which
+forgets the contents of the cell. No typing of a body is assumed. -/
+theorem dead_store_jump {A : sig.Ty} {U : Assn (model 𝔸) (A :: Γ)} (g : EffectSubst E)
+    (l : Tm sig .pure Γ (.base SBase.loc)) (w : Tm sig .pure Γ (.base .val)) (x : Tm sig .pure Γ A) :
+    let B := ptAny (𝔸 := 𝔸) l
+    let jump := RTm.app (Silmaril.SSA.FixIgnores.entry B.wk) x
+    Der (baseSpecs 𝔸) E (.eqReg (Silmaril.SSA.FixIgnores.inv U B.wk)
+      (.op SEOp.write (.pair l w) jump.wk) jump ((U.subst x).star B)) := by
+  have h := jump_ignores (Sg := baseSpecs 𝔸) (P := U) g (any_precise l) x
+  rw [SSA.Std.star_comm] at h
+  dsimp only
+  rw [SSA.Std.star_comm]
+  exact dead_store w g h
 
 end SSA.RuleCorrespondence.Proofs

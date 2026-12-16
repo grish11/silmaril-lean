@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.RuleCorrespondence.Derived
-public import Silmaril.SSA.ResourceLaws.Derivation.Thms
+public import Silmaril.SSA.RuleCorrespondence.Reset
 import Silmaril.Proofs.SSA.RuleCorrespondence.Recovery
 
 /-!
@@ -55,5 +55,15 @@ theorem read_from_post (g : EffectSubst E) {t : RTm (model 𝔸) (.base .val :: 
       ((((specs 𝔸).sp SEOp.read).postAt l v).star F.wk) (E.wk a))) :
     Der (baseSpecs 𝔸) E (.eqReg L (.op SEOp.read l t) (t.subst₁ v) ((pt l v).star F)) :=
   Proofs.read_from_post g h
+
+/-- The dead store equation at a jump holds up to the stoup which
+forgets the contents of the cell. No typing of a body is assumed. -/
+theorem dead_store_jump {A : sig.Ty} {U : Assn (model 𝔸) (A :: Γ)} (g : EffectSubst E)
+    (l : Tm sig .pure Γ (.base SBase.loc)) (w : Tm sig .pure Γ (.base .val)) (x : Tm sig .pure Γ A) :
+    let B := ptAny (𝔸 := 𝔸) l
+    let jump := RTm.app (Silmaril.SSA.FixIgnores.entry B.wk) x
+    Der (baseSpecs 𝔸) E (.eqReg (Silmaril.SSA.FixIgnores.inv U B.wk)
+      (.op SEOp.write (.pair l w) jump.wk) jump ((U.subst x).star B)) :=
+  Proofs.dead_store_jump g l w x
 
 end SSA.RuleCorrespondence
