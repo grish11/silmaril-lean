@@ -56,12 +56,18 @@ opaque handle incomplete. A flexible C array has zero elements in the base
 object. Use `Member.payloadInfo count` once you know the allocated count.
 A flexible array of pointers is free only when that count is zero.
 
-For actual database bytes, see the [record snapshots](../../Silmaril/Formats/Sqlite/Record/Wire/Thms.lean),
-[checked images](../../Silmaril/Formats/Sqlite/File/Image/Blob/Thms.lean),
-[B-tree pages](../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/Thms.lean)
-and [WAL frames](../../Silmaril/Formats/Sqlite/Wal/Wire/Blob/Thms.lean).
-These APIs relate reads to byte ranges. An in-memory C layout cannot validate
-a row or locate a page in a database file.
+For a [record snapshot](databases/sqlite-record-images.md), pass the complete
+assembled record payload to `Snapshot.read? Record.Wire.record? bytes` in
+`Silmaril.Formats.Sqlite`. Include the record header and column bodies.
+Exclude cell framing, the rowid and overflow pointers. The snapshot retains
+the accepted bytes. `Record.Parsed` exposes the visible source and
+`Record.Column` only its payload.
+
+For [checked images](../../Silmaril/Formats/Sqlite/File/Image/Blob/Thms.lean),
+[B-tree pages](../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/Thms.lean) and
+[WAL frames](../../Silmaril/Formats/Sqlite/Wal/Wire/Blob/Thms.lean),
+use the file readers. `WireBytes.decode? n reader bytes` checks the exact
+length before invoking the reader.
 
 ## Deriving and inspecting declarations
 
@@ -118,6 +124,7 @@ closure in a fresh kernel and runs the [compiler probes](object-layout.md)
 and the [Linux](formats/libc-reflection.md), [header](formats/header-reflection.md),
 [tar](formats/tar.md), [zlib](zlib-native.md), [ZIP and gzip](formats/archive-wire.md) and
 [SQLite row](../../tests/formats/sqlite-record-images/check.py) probes.
+It also builds and audits the [page and WAL checks](../../Silmaril/Formats/Sqlite/File/Image/Blob/Axioms.lean).
 Native tests require Linux x86-64, GCC, Clang, GNU tar, Python with SQLite
 and libclang bindings, the SQLite development library, Docker and network
 access. Cross-target layout checks do not execute foreign binaries.

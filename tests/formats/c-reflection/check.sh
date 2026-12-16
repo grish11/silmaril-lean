@@ -36,6 +36,6 @@ if [[ $1 == --pinned ]]; then
   lake build --wfail +Silmaril.Formats.{Compression.Gzip.Wire,Zip}.Examples
   lake env lean -DwarningAsError=true -DautoImplicit=false scripts/archive-wire/Axioms.lean
   python3 -I scripts/archive-wire/fixtures.py
-  lake build --wfail +Silmaril.Formats.Sqlite.Record.Row.Axioms
+  lake build --wfail +Silmaril.Formats.Sqlite.{Record.Row,File.Image.Blob}.Axioms
   python3 -I tests/formats/sqlite-record-images/check.py
 fi
