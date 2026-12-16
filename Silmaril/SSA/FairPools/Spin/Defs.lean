@@ -82,5 +82,24 @@ def Trace.latest (p : Trace root X) : Prop :=
 def BlockedSpin (root : A) (c : State A X) : Prop :=
   Retry root c ∧ ¬ ∃ B d, Advance root c B d
 
+/-- Every reachable pool with a spinner has an abstract move. Some
+other thread, for example the holder, may have to make that move. -/
+def Unblocked (root : A) (c : State A X) : Prop :=
+  ∀ B d, RAModelBridge.Spin.Run root c B d → ¬ BlockedSpin root d
+
+/-- Divergence allowing bottom within a turn and imposing independent
+thread and memory constraints on infinite schedules. -/
+def FairDiverges (root : A) (m : Mode) (c : State A X) : Prop :=
+  (∃ B d i, RAModelBridge.Spin.Run root c B d ∧ d.pool.tree i = some ⊥) ∨
+    ∃ p : Trace root X, p.state 0 = c ∧ p.fair m ∧ p.propagates
+
+/-- A pending lock acquisition. -/
+def Waiting (c : State A X) (i : Thr A) (ℓ : A) : Prop :=
+  ∃ κ, c.pool.tree i = some (Tree.node ⟨.inr .acquire, ℓ⟩ κ)
+
+/-- The advancing turn of a pending acquire. -/
+def Trace.wins (p : Trace root X) (i : Thr A) (ℓ : A) (k : ℕ) : Prop :=
+  Waiting (p.state k) i ℓ ∧ p.pick k = i ∧ p.miss k = none
+
 end
 end SSA.FairPools.Spin

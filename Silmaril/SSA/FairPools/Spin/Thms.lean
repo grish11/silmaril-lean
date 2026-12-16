@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Spin.Defs
 import Silmaril.Proofs.SSA.FairPools.Spin.Labels
+import Silmaril.Proofs.SSA.FairPools.Spin.Progress
 
 /-!
 # Fairness and starvation in Neel Krishnaswami's concurrent SSA
@@ -34,6 +35,40 @@ theorem Miss.stale {ℓ : A} {r : ℕ} {w} (hm : Miss c i ℓ r)
 
 theorem Trace.latest.propagates (h : p.latest) : p.propagates :=
   Proofs.propagates h
+
+variable {m : Mode} {ℓ : A} {w : Word A} {t : ℕ}
+
+/-- A waiter that retains access to a stable, free word until it wins
+must eventually win. The hypotheses permit arbitrary behavior afterwards. -/
+theorem Trace.stable_win (hf : p.fair .weak) (hp : p.propagates) (ho : w.state = .free)
+    (h : ∀ k, t ≤ k → (∀ j, t ≤ j → j < k → ¬ p.wins i ℓ j) →
+      Waiting (p.state k) i ℓ ∧ (p.state k).words.val ℓ = some w) :
+    ∃ k, t ≤ k ∧ p.wins i ℓ k := by
+  by_contra hn
+  have hx := fun k hk => h k hk (fun j hj _ hw => hn ⟨j, hj, hw⟩)
+  exact hn (Proofs.stable_win hf hp (fun k hk => (hx k hk).1) (fun k hk => (hx k hk).2) ho)
+
+/-- The exceptional case is a frozen pool with a spinner and no abstract move. -/
+theorem Trace.progress (hf : p.fair m) (hp : p.propagates) :
+    Often (fun k => p.miss k = none) ∨
+      ∃ t, BlockedSpin root (p.state t) ∧ ∀ k, t ≤ k → p.state k = p.state t :=
+  Proofs.progress hf hp
+
+/-- Stage 9 with the missing hypothesis on blocking made explicit.
+The conclusion concerns abstract RA divergence over all schedules. -/
+theorem FairDiverges.project (h : FairDiverges root m c) (hu : Unblocked root c) :
+    RAModelBridge.Diverges root c.decode :=
+  Proofs.reflected h hu
+
+/-- A possible completion at every prefix of a total program rules out
+a reachable blocked spin. -/
+theorem unblocked_of_total {g : Heap A} {Q : Set (X × Heap A)}
+    (ht : Total root c.decode g Q) : Unblocked root c :=
+  Proofs.unblocked ht
+
+theorem total_no_fair_divergence {g : Heap A} {Q : Set (X × Heap A)}
+    (ht : Total root c.decode g Q) : ¬ FairDiverges root m c :=
+  fun h => ht.finite (h.project (unblocked_of_total ht))
 
 end
 end SSA.FairPools.Spin
