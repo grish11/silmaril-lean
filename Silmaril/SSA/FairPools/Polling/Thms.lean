@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Polling.Defs
 import Silmaril.Proofs.SSA.FairPools.Polling.Samples
+import Silmaril.Proofs.SSA.FairPools.Polling.Steps
 import Silmaril.Proofs.SSA.FairPools.Polling.Flag
 import Silmaril.Proofs.SSA.FairPools.Polling.Loop
 
@@ -11,7 +12,7 @@ public section
 namespace SSA.FairPools.Polling
 open Nom RAModelBridge RAModelBridge.Spin FairPools.Spin
 noncomputable section
-variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X] {root x : A}
+variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X] {root a x : A}
   {c d : State A X} {i j : Thr A} {B : Finset A} {o : Option (A × ℕ)}
   {p : Trace root PUnit} {obs : ℕ → Option ℕ}
 
@@ -48,6 +49,15 @@ theorem fork_write (root x : A) :
     ∃ a d, root ≠ a ∧ x ≠ a ∧ Takes root (startFlag root x) Thr.main {a} d ∧
       Takes root d (.inl a) ∅ (afterWrite root a x) :=
   Proofs.fork_write root x
+
+/-- The stale read and the child read repeat the exact state. A current parent read returns and advances its view. -/
+theorem alternatives (h : root ≠ a) :
+    let c := afterWrite root a x
+    c.mem.WF ∧ c.pool.tree Thr.main = some (loop x) ∧
+      Sample root c Thr.main x 0 c ∧ Sample root c (.inl a) x 1 c ∧
+      ∃ d, Sample root c Thr.main x 1 d ∧ d.pool.tree Thr.main = some (Tree.ret PUnit.unit) ∧
+        (d.mem.view (.inl root)).ts x = 1 :=
+  Proofs.alternatives h
 
 end
 end SSA.FairPools.Polling
