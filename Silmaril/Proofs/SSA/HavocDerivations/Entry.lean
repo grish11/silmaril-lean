@@ -29,11 +29,6 @@ variable {Γ : Ctx sig} {k : sig.LTy} {L : LTyR (thr 𝔸).parts Γ k} {b : Bool
 private theorem closed : CLaw.SubstClosed (eff 𝔸) (ax 𝔸) :=
   CLaw.substClosed ax_substClosed
 
-theorem narrow_part (sub : P.Entails Q) :
-    ((liftA T P).star F).Entails ((liftA T Q).star F) := by
-  rintro γ _ ⟨a, u, ⟨ha, ht, ho⟩, hu, j⟩
-  exact ⟨a, u, ⟨sub γ ha, ht, ho⟩, hu, j⟩
-
 private theorem weaken {s : CTm T Γ k .reg}
     (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate) (sub : P.Entails Q)
     (h : D (.reg .part L s F ε)) :
@@ -43,7 +38,7 @@ private theorem weaken {s : CTm T Γ k .reg}
     fun γ _ _ _ _ _ _ _ j j' ha hb => hd γ j j' (sub γ ha) (sub γ hb)
   have ht := h.wk_reg closed .unit
   exact .law' (.exhaleWeaken .unit s.wk (fun γ => sub γ.1) hd)
-    (.conseq .part (exhale_type hd ht) (narrow_part sub)) (exhale_type hp ht)
+    (.conseq .part (exhale_type hd ht) (star_mono (liftA_mono sub) (entails_refl F))) (exhale_type hp ht)
 
 -- Change only the two *removals*. In particular this step does not
 -- restrict the choices made by a subsequent inhale.
@@ -69,7 +64,7 @@ private theorem empty_entry (emp : P.Entails .emp)
   have a := erase_ex (b := b) (op_type h)
   have c := CDer.congOp (Sg := specs 𝔸) (L := L) (F := F) v e (erase_ex (b := b) h)
   apply (a.transReg c.symmReg).eqConseq
-  have hp := narrow_part (F := (liftA T ((spec f).preAt v e)).star F) emp
+  have hp := star_mono (liftA_mono emp) (entails_refl ((liftA T ((spec f).preAt v e)).star F))
   rwa [liftA_emp, emp_star] at hp
 
 -- Expose the address as a logical witness. It is not a free variable
