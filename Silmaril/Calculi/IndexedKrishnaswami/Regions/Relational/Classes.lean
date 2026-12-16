@@ -74,6 +74,30 @@ variable {d : Dialect} (layout : Layout d) (u : Silmaril.MLIR.Institution.Block 
 theorem tree_meaning : Provable.tree (MLIR.tree layout (lower u)) = canonical (lower u) :=
   congrArg (Quotient.mk _) (MLIR.tree_expand layout (lower u))
 
+theorem graph_meaning : Provable.graph (MLIR.graph layout (lower u)) = canonical (lower u) :=
+  (Provable.graph_flat _).trans (tree_meaning layout u)
+
+theorem graph_eq_iff {d' : Dialect} (other : Layout d') (v : Silmaril.MLIR.Institution.Block S Γ Δ) :
+    Provable.graph (MLIR.graph layout (lower u)) = Provable.graph (MLIR.graph other (lower v)) ↔ u = v := by
+  rw [graph_meaning, graph_meaning]
+  exact (canonical_injective.comp lower_injective).eq_iff
+
+/-- Use the graph's own dominance derivation in the existing ordinary SSA semantics. -/
+theorem graph_eval (M : Model S) :
+    Silmaril.SSA.CalculusInstitution.Freyd.program.eval world (interp (standard M))
+      (j := (ports Γ, ports Δ)) (MLIR.graph layout (lower u)).expand = observe M (canonical (lower u)) :=
+  (Provable.eval_graph d world (interp (standard M)) (MLIR.graph layout (lower u))).symm.trans
+    (congrArg (observe M) (graph_meaning layout u))
+
+/-- Test the two compiled graphs in ordinary SSA, even at different layouts. -/
+theorem graph_agree {d' : Dialect} (other : Layout d') (M : Model S) (e : Equation S) :
+    Silmaril.SSA.CalculusInstitution.Freyd.program.eval world (interp (standard M))
+      (j := (ports e.context, ports e.results)) (MLIR.graph layout (lower e.lhs)).expand =
+    Silmaril.SSA.CalculusInstitution.Freyd.program.eval world (interp (standard M))
+      (j := (ports e.context, ports e.results)) (MLIR.graph other (lower e.rhs)).expand ↔ e.Holds M := by
+  rw [graph_eval, graph_eval]
+  exact agree M e
+
 theorem tree_class :
     ((Form.lexical d).code S Γ Δ).classOf (MLIR.tree layout (lower u)) =
       ((Form.lexical d).blocks u).val :=
@@ -82,7 +106,7 @@ theorem tree_class :
 theorem graph_class :
     ((Form.ordinary d).code S Γ Δ).classOf (MLIR.graph layout (lower u)) =
       ((Form.ordinary d).blocks u).val :=
-  (Form.ordinary d).class_eq u _ ((Provable.graph_flat _).trans (tree_meaning layout u))
+  (Form.ordinary d).class_eq u _ (graph_meaning layout u)
 
 theorem label_class :
     ((Form.label d).code S Γ Δ).classOf (MLIR.tree layout (lower u)).control =
