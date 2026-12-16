@@ -64,12 +64,43 @@ Use `Placement.before` versus `.after` for exchange and `.both` versus
 | [`empty_placement`](../../../../../Silmaril/SSA/HavocDerivations/Empty/Thms.lean) | Any primitive, even free, when `Q` entails emp. `erase_empty` generalizes the unused fresh name argument behind `DeterministicRule.exhale_choice` to arbitrary typed suffixes. |
 | `available_iff_emp` | A precise unit refill available next to **every** heap is exactly emp. Apply availability next to a member of `Q`. Precision identifies the two parts of the resulting split. Disjointness forces their domain to be empty. |
 
-No general derivability or independence conclusion for allocation,
-changing writes, scheduler choice or arbitrary multi-cell predicates
-at free follows from these proofs. The read proof uses the specified
-postcondition, which includes equality with the witness. The free
-proof needs no separate precision premise because the named-cell
-predicate determines the split.
+## One named cell
+
+Suppose `Q` entails `ptAny l`. It may restrict the contents, and
+the reset need not restore the old value. The named location makes
+the split precise. [`cell_exhale`](../../../../../Silmaril/SSA/HavocDerivations/Removal/Thms.lean)
+identifies the removal with free and applies `Std.ax.commute` to
+move it across **any** primitive on the separate part. This gives
+two original-signature results.
+
+| Claim | Derivation |
+| --- | --- |
+| §4.8 `cell_past` | Move just the removal of the second reset to the left of the primitive. The first reset is now immediately followed by removal. Cancel it by `havocFree` and move removal back. The suffix can use the primitive response and the restored cell. |
+| §4.11 `cell_commute_of_ignores` | If the suffix satisfies the ignores equation at the split postcondition, insert the second reset by congruence and use `cell_past`. This includes free. The suffix premise matters on the separating example above. |
+
+### Allocation
+
+[`alloc_commute` and `alloc_past`](../../../../../Silmaril/SSA/HavocDerivations/Allocation/Thms.lean)
+work when `Q` entails `ptAny l`. The suffix can use the returned
+name and both cells. The proof moves the two halves of the reset
+separately.
+
+1. `inhale_alloc` expands allocation into a fresh name and an
+   inhale, then exchanges the two inhales. This works for an
+   **arbitrary** heap predicate, even when it can block.
+2. `exhale_alloc` identifies removal of the restricted cell with
+   free, then commutes free with allocation. The original
+   `Std.ax.commute` supplies the latter step.
+3. Idempotence yields absorption. No step erases the fresh address
+   from the result or requires the release window to be invisible.
+
+## Limits
+
+For a named cell, exchange across changing writes and choice with
+an arbitrary suffix remains open here. For general precise
+predicates these proofs do not settle either placement across
+allocation, changing writes or choice, or absorption across free.
+The semantic results above need no single-cell restriction.
 
 ## Check the API
 
@@ -85,11 +116,17 @@ import Silmaril.SSA.HavocDerivations.Thms
 #check SSA.HavocDerivations.read_any
 #check SSA.HavocDerivations.write_same
 #check SSA.HavocDerivations.empty_placement
+#check SSA.HavocDerivations.alloc_commute
+#check SSA.HavocDerivations.alloc_past
+#check SSA.HavocDerivations.cell_exhale
+#check SSA.HavocDerivations.cell_past
+#check SSA.HavocDerivations.cell_commute_of_ignores
 ```
 
 The [client](../../../../../Silmaril/SSA/HavocDerivations/Tests.lean)
-returns the actual value read and compares both laws on the two-cell
-input. Run from the repository root.
+returns the actual read, allocation and choice results, instantiates
+absorption with a changing write and compares both laws on the
+two-cell input. Run from the repository root.
 
 ```sh
 lake build --wfail +Silmaril.SSA.HavocDerivations.Tests
