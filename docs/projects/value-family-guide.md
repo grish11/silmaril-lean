@@ -18,6 +18,7 @@ Its generated `FieldFamily` works with the original record and a generic
 module
 import Silmaril.Prelude.LibC.Linux.Defs
 import Silmaril.Prelude.ValueFamily.CStruct.Defs
+import Silmaril.Prelude.ValueFamily.Index
 
 open Silmaril ValueFamily LibC.Linux
 abbrev F := FutexWaitv.FieldFamily
@@ -26,13 +27,17 @@ example (x : FutexWaitv) :
     project F FutexWaitv.FieldTag.uaddr x = x.uaddr := rfl
 
 example (x : FutexWaitv) :
+    x[fieldKey F FutexWaitv.FieldTag.uaddr] = x.uaddr := rfl
+
+example (x : FutexWaitv) :
     let e := CStruct.iso ScalarABI.Target.i386SysV F FutexWaitv
     (e.toFun x).get FutexWaitv.FieldTag.uaddr = x.uaddr ∧
     e.invFun (e.toFun x) = x :=
   ⟨rfl, Product.assemble_project x⟩
 ```
 
-The first query requires only `Intersection`. The second uses `Product`,
+`Intersection` gives every projection. The bracket expression needs
+only the selected `ProjectField`. The last example uses `Product`,
 which accepts every tuple and proves both inverse laws. The isomorphism
 copies values. It makes no claim about i386 kernel compatibility.
 A [record with a proof field](../../tests/formats/value-family/ValueFixture.lean)
@@ -58,6 +63,11 @@ field 0 of `page`. It is the big-endian wire value, before the special interpret
 A `Push` in the consumer moves a selected field into the right arm
 of `Pair View.page F` for an arbitrary `F : View`. These projections
 do not construct a validated database header.
+
+Use `x[fieldAt F i]` for an ordinal whose payload type depends on
+`i`. Finiteness alone gives no declaration order. A [mixed argument
+list](../../Silmaril/Prelude/ValueFamily/DescriptorExamples.lean) can use
+`Positional` for a dense subset and labels for the remaining tags.
 
 `SlotMap` checks declaration order, types and present labels.
 `FieldLayouts.ofProviders` and `FieldTrees.ofProviders` reuse the
@@ -97,9 +107,13 @@ The consumer uses [ArmBundle.of](value-family-c-unions.md) to select the overlap
 four-byte storage on x86-64 System V. The explicitly tagged declaration
 supplies `StoredTags` for its `UInt16` codes. A `TaggedUnion` with those
 codes and natural alignment occupies eight bytes. Both retain the logical
-choice.
-The consumer proves that no function of the payload bytes alone can
-always tell `begin` from `finish`.
+choice. The consumer proves that no function of the payload bytes alone
+can always tell `begin` from `finish`.
+
+The fixture's `c_anonymous c_typedef = "mark_t"` refers to the outer
+C struct. `cNameOf Mark.VariantFamily` agrees with `cNameOf Mark`.
+The inner union gets no name. A C aggregate tag, a typedef, a logical
+arm and a stored code are separate pieces of information.
 
 For a [closed enum](c-enum.md), `CEnum.variant` gives declaration order.
 `CEnum.sortedCodes` gives the strictly increasing list of integer codes.

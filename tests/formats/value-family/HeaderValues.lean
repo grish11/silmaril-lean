@@ -2,6 +2,7 @@ module
 
 import Silmaril.Prelude.ValueFamily.CStruct.Thms
 import Silmaril.Prelude.ValueFamily.Layout
+import Silmaril.Prelude.ValueFamily.Index
 import Silmaril.Prelude.ValueFamily.Algebra.Maps
 import Silmaril.Prelude.ValueFamily.CUnion.Defs
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Thms
@@ -41,7 +42,7 @@ class SourceSpan (F : View) where
 instance : SourceSpan octets := ⟨Raw.Field.span⟩
 
 def atOrdinal (F : View) (i : Fin (Ordered.count F)) (h : Raw) : El F (fromFin F i) :=
-  getField F (fromFin F i) h
+  h[fieldAt F i]
 
 theorem pageSize (h : Raw) :
     SourceSpan.span (F := octets) Raw.Field.pageSize = ⟨16, 2⟩ ∧

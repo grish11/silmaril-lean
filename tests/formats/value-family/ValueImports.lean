@@ -4,6 +4,7 @@ import ValueFixture
 import Silmaril.Prelude.ValueFamily.Metadata
 import Silmaril.Prelude.ValueFamily.Algebra.Thms
 import Silmaril.Prelude.ValueFamily.Layout
+import Silmaril.Prelude.ValueFamily.Index
 import Silmaril.Prelude.ValueFamily.CStruct.Thms
 import Silmaril.Prelude.ValueFamily.CStruct.Pair
 import Silmaril.Prelude.ValueFamily.CUnion.Thms
@@ -25,6 +26,13 @@ theorem named {T : Type} (x : Reading T) :
     SlotMap.index F (CReflect.StructLike.fields (Reading T)) t = Reading.field.value ∧
     Product.assemble (F := F) (fields F x) = x :=
   ⟨rfl, rfl, Product.assemble_project x⟩
+
+def count {Fam : Type} [FamilyClass Fam] [OrderedFamilyClass Fam] (F : Fam) := Ordered.count F
+
+theorem generated (x : Reading UInt64) :
+    x[fieldKey wide Reading.FieldTag.value] = x.value ∧
+    count wide = 1 ∧ count Mark.VariantFamily = 2 ∧ count State.VariantFamily = 2 :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 theorem checked (x : Positive) :
     Ordered.count Positive.FieldFamily = 1 ∧ project Positive.FieldFamily Positive.Key.value x = x.value := by
@@ -64,6 +72,12 @@ abbrev Tagged := TaggedUnion sysv marks UInt16
 def arms : ArmBundle sysv marks CScalar := ArmBundle.of sysv marks Mark trivial
 local instance : ArmLayouts sysv marks := arms.layouts
 local instance : ArmTrees sysv marks CScalar := arms.trees
+
+theorem cNames :
+    CName.Agrees Mark marks ∧ cNameOf marks = .struct .anonymous (some "mark_t") := by
+  fail_if_success have := cNameOf Bare
+  fail_if_success have := cNameOf both
+  exact ⟨inferInstance, rfl⟩
 
 theorem carriers (m : Mark) :
     let b := (inferInstance : LayoutIso Mark Bare)

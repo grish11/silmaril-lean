@@ -24,7 +24,7 @@ inductive State where
   | ready
   | pending
 
-@[c_enum UInt16 (begin = 31, finish = 7), c_union tagged UInt16 [31, 7]]
+@[c_enum UInt16 (begin = 31, finish = 7), c_union tagged UInt16 [31, 7] c_anonymous c_typedef = "mark_t"]
 inductive Mark where
   | begin (tick : UInt32)
   | finish (tick : UInt32)

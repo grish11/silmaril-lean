@@ -8,7 +8,7 @@ fi
 
 lake build --wfail +Silmaril.Prelude.{CEnum,CUnion,ByteStruct}.{Thms,Derive} \
   +Silmaril.Prelude.CEnum.Finite.Thms +Silmaril.Formats.Sqlite.File.Header.Reflect.Thms \
-  +Silmaril.Prelude.ValueFamily.{Axioms,Algebra.Thms,CStruct.Thms,CStruct.Pair,CUnion.Thms,CUnion.Reflect}
+  +Silmaril.Prelude.ValueFamily.{Axioms,Index,Algebra.Thms,CStruct.Thms,CStruct.Pair,CUnion.Thms,CUnion.Reflect}
 
 src=tests/formats/value-family
 tmp=$(mktemp -d)
