@@ -104,6 +104,40 @@ uses one test per slot and one per possible metadata value. It reuses
 `ResumptionModel.exists_final`, independently of the accessibility proof.
 It does not use one environment as a proxy for all environments.
 
+### Removing the bound
+
+The note invokes the powerset obstruction on sets. There is a direct
+nominal obstruction for the early functor, without auxiliary
+environments. [`Early.unrestricted`](../../../Silmaril/SSA/NominalResumptions/Unrestricted.lean)
+takes the union of the bounded carriers. `Early.allCodes_iff` shows
+that this allows a bound as large as the entire space of words and
+events at each result type.
+
+Assume a part fixed by all renamings fits every frame, both initially
+and as the final part under the empty binder (`Early.Neutral`).
+A singleton part space with trivial compatibility suffices. At that
+part, admit all nonempty finite words and all infinite words. Use
+any invariant subset of results as the possible exits on each finite
+word. The singleton word recovers the subset. Now take join nodes
+over **all** atom names, with constant continuation in a chosen subset
+of invariant states. The families so obtained are themselves invariant.
+They work for either naming convention, even with no formula annotations
+and no return values.
+
+[`Early.layerChoices`](../../../Silmaril/SSA/NominalResumptions/Cantor.lean)
+thus injects the powerset of the invariant states into the invariant
+elements of a single layer. A terminal coalgebra would give an
+equivariant isomorphism by Lambek's lemma, contradicting Cantor's
+theorem. Under the same hypothesis the following conclusions hold.
+
+* `Early.unrestricted_no_final` excludes terminality.
+* `Early.unrestricted_layer_not_accessible` and
+  `Early.unrestricted_not_accessible` exclude accessibility for
+  the layer and the base respectively.
+* `Early.no_uniform_bound` excludes any fixed bound covering every
+  legal family at every result object. `Early.Code` above bounds the
+  observations projected from trees, a smaller collection.
+
 ## Why the monad premise fails
 
 [`no_bounded_base`](../../../Silmaril/SSA/NominalResumptions/Obstruction.lean)
@@ -249,4 +283,12 @@ example (h : H) (K : Type) (M : CategoryTheory.Monad (NomSet A))
     (C : Endofunctor.Coalgebra ((Early.frames fit K true).layer Fml (atoms A)))
     (c : IsTerminal C) (e : M.obj (atoms A) ≅ C.V) : ¬ PairsAtoms A M :=
   Early.resumption_no_pairing M fit K h Fml C c e
+
+example {p : H} (hp : Early.Neutral fit p) (fixed : Bool) :
+    ¬ HasTerminal (Endofunctor.Coalgebra (heads Fml X ⋙ Early.unrestricted fit fixed)) :=
+  Early.unrestricted_no_final hp fixed Fml X
+
+example (fixed : Bool) :
+    ¬ (Early.unrestricted (H := one ℕ) ⟨fun _ _ => True, fun _ _ => True⟩ fixed).IsAccessible.{0} :=
+  Early.unrestricted_not_accessible (p := ()) ⟨fun _ => rfl, fun _ => trivial, fun _ => trivial⟩ fixed
 ```
