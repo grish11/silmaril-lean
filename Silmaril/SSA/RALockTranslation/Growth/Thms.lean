@@ -26,8 +26,16 @@ theorem history_prefix (hr : (lockMachine g.locks).Reaches c w d z)
     ∃ J, z.1.val.val x = some (.hist J) ∧ Grows x H J :=
   Proofs.history_prefix hr ha hf hx
 
+/-- The same guarantee along every interleaving, including all scheduler choices. -/
+theorem scheduled_prefix {Y : Type} [Nominal A Y]
+    {a : Tree (raLockSig A (Val A) El).R Y} {r : Tree (raLockSig A (Val A) El).R (X × Y)}
+    {p : WStore A (Val A)} {F : Finset L} (hc : Acts (Registered g) c) (hd : Acts (Registered g) a)
+    (h : (lockMachine g.locks).Reaches (g.sched.inter c a) (p, Free.some F) r z)
+    (hx : p.val.val x = some (.hist H)) : ∃ J, z.1.val.val x = some (.hist J) ∧ Grows x H J :=
+  Proofs.scheduled_prefix hc hd h hx
+
 omit [DecidableEq A] [Infinite A] in
-/-- For #12529's message protocol it is necessary and sufficient to
+/-- For the shared-history message protocol it is necessary and sufficient to
 check the old invariant and the payloads inserted in previously vacant slots. -/
 theorem messages_iff {P : Val A → Prop} (h : Grows x H J) :
     Messages x P J ↔ Messages x P H ∧
