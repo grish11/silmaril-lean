@@ -31,6 +31,7 @@ import Silmaril.Proofs.SSA.RAMovingFrame.Replay
 import Silmaril.Proofs.SSA.RAMovingFrame.Frames
 import Silmaril.Proofs.SSA.RAMovingFrame.Names
 import Silmaril.Proofs.SSA.RAMovingFrame.Gap
+import Silmaril.Proofs.SSA.RAMovingFrame.Append
 import Silmaril.Proofs.SSA.RAMovingFrame.History
 import Silmaril.Proofs.SSA.RAMovingFrame.Order
 
@@ -803,5 +804,31 @@ theorem named_append_rounds {I : X → WStore A V → Prop}
 theorem appends_step (cur : Appends h.val τ x) (st : (raW A V).Step (storeThen τ x v c) h B d k) :
     AtLast k.val τ x ∧ ∀ g, SeesOld x h.val g → SeesOld x k.val g :=
   Proofs.SSA.RAMovingFrame.appends_step cur st
+
+/-- No payload assumption is needed for necessity. Even an embedding
+chosen after the run cannot hide an interior writable hole. -/
+theorem eliminate_write_requires_appends (key : h.val.val τ = some (.view U))
+    (hist : h.val.val x = some (.hist H))
+    (ref : LogRefAt true (storeThen τ x v (Tree.ret ())) (storeThen τ x b (storeThen τ x v (Tree.ret ()))) h) :
+    Appends h.val τ x :=
+  Proofs.SSA.RAMovingFrame.eliminate_write_requires_appends key hist ref
+
+/-- On enabled keys and under the payload support condition, the
+absence of interior writable holes exactly characterizes the rewrite. -/
+theorem eliminate_write_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
+    (names : supp (𝔸 := A) b ⊆ insert x (supp v)) :
+    LogRefAt true (storeThen τ x v (Tree.ret ())) (storeThen τ x b (storeThen τ x v (Tree.ret ()))) h ↔
+      Appends h.val τ x :=
+  Proofs.SSA.RAMovingFrame.eliminate_write_iff key hist names
+
+/-- A writer at zero with just two messages, at zero and n. It is stale
+in all cases. Even identical payloads permit deletion exactly when n = 1. -/
+theorem stale_overwrite_example (τ x : A) (ne : τ ≠ x) (v : V) (n : ℕ) (pos : 0 < n) :
+    ∃ (h : WStore A V) (H : Hist A V),
+      h.val.val τ = some (.view View.zero) ∧ h.val.val x = some (.hist H) ∧ H.Last n ∧
+      Downward h.val ∧ Stamped h.val ∧ ¬ AtLast h.val τ x ∧
+      (LogRefAt true (storeThen τ x v (Tree.ret ())) (storeThen τ x v (storeThen τ x v (Tree.ret ()))) h ↔
+        n = 1) :=
+  Proofs.SSA.RAMovingFrame.stale_overwrite_example τ x ne v n pos
 
 end Silmaril.SSA.RAMovingFrame

@@ -4,13 +4,31 @@ This extension of §§9.5–9.6 uses the machine, separation algebra, nominal
 outcomes and loops of **Neel Krishnaswami**, *ssa-v2*,
 `80df7eaef18731316a51ccf036a32b6eb662b033`.
 See the [attribution and notices](../../../NOTICES/KrishnaswamiSSA).
-The theorems here are new one-way results. The fixed-frame proof adapts
+The refinements, characterizations and counterexamples here are new. The fixed-frame proof adapts
 Krishnaswami’s proof of agreement in `Run.IterAgree`. The moving-frame
 proofs use his existing `Par.RelNom` and `Par.RelNomIter` rules.
 
 Import `Silmaril.SSA.RAMovingFrame.Thms`. Names below are in
 `Silmaril.SSA.RAMovingFrame`. Build with
 `lake build --wfail +Silmaril.SSA.RAMovingFrame.Thms`.
+
+## Choosing an observation
+
+| Question in §9.5 | Entry points | What the comparison keeps |
+| --- | --- | --- |
+| (c), (g) Fixed frames and loops | `refines_dagger`, `refines_total` | Exact nominal outcomes, specification faults at top |
+| (d), (g) Changing frames and loops | `nominal_dagger`, `release_separates_orders` | Exact outcomes and three further moving-frame observations |
+| (e) Changes to views or histories | `logRefAt_dagger`, `logRefAt_total`, `logRefAt_pool` | Results modulo private names, with related final stores |
+| (e) Unused reads and overwritten writes | `eliminate_read_iff`, `eliminate_write_iff` | Criteria for enabled standalone rewrites under the stated support assumptions |
+| (d), (e), (g) Combining changes in a moving frame | `named_dagger`, `named_append_rounds`, `named_pool` | Visible history embeddings and matching concrete private names in replay |
+
+These results use Krishnaswami’s `raW` atomic operations on nominal
+locations. Reads acquire the selected message view. Writes publish
+the issuing view updated at the chosen timestamp. Successful CAS
+uses the immediate successor. Fork copies a view and join takes a
+pointwise maximum. The machine has no mixed-width byte accesses,
+Sail exceptions, non-atomic races, fences or promises. Operational
+ports to other machines have their own observation domains.
 
 ## Exact observations (§9.5c, d, g)
 
@@ -353,3 +371,35 @@ round joins view 1 into view 0. No memory history is involved.
 This obstruction uses the infinite marked-move observation and an
 environment inspecting the numerical order of names. It does not
 refute fixed-frame loop refinement or the named composition rules.
+
+## Exact criterion for standalone overwrite elimination (§9.5e, §9.6)
+
+`Appends w τ x` says that the writer and history are present and
+that **every legal next write lies beyond every existing message**.
+A legal time is any vacant slot strictly above the writer’s view.
+`AtLast.appends` shows that a current writer suffices. A stale
+writer also qualifies if the interval from its view to the last
+message has no hole. Vacancies below its view do not matter.
+
+* `eliminate_write_requires_appends` proves necessity under
+  `LogRefAt true` for enabled standalone writes, with arbitrary
+  payloads. If there is an interior hole, take the first legal
+  slot. Any two-write execution ends strictly later. An embedding
+  that covers its writer view must stretch the timeline at that
+  slot. Strict growth then places the last old message beyond
+  every old message and both new writes, which is impossible.
+* `eliminate_write_iff` gives both directions when the deleted
+  payload’s names are in the retained payload or equal to the
+  location. Necessity concerns this log order and the immediate
+  return. It is not a characterization for other observations or
+  for arbitrary continuations that may erase distinctions.
+* `expand_write_appends` and `appends_step` justify the gap and
+  show that the writer becomes current. `eliminate_write_appends`,
+  `overwrites_replay_appends`, `overwrites_along_appends` and
+  `named_append_rounds` replace the earlier current-writer
+  assumption with `Appends`. The support, safety and frame
+  visibility conditions of those rules are unchanged.
+* `stale_overwrite_example` constructs a downward, self-stamped
+  store for any positive n. The writer sees zero and the log
+  has messages at zero and n. For two identical payloads the
+  rewrite holds exactly when n is one.
