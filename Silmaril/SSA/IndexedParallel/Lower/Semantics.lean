@@ -52,6 +52,12 @@ theorem Term.expand_slot (X : Fin k → τ) (i : Fin k) :
 
 variable [ProductModel D] [UnitModel D]
 
+/-- Decode the arity-two result to recover the supplied operation on denoted types. -/
+theorem fork_two (M : Model D P) (x : M.M (D A)) (y : M.M (D B)) :
+    ProductModel.productEquiv (D := D) A B <$>
+      fork D M.par (Fin.cons A (fun _ : Fin 1 => B)) (Fin.cons x (fun _ => y)) = M.par x y :=
+  Proofs.fork_two M x y
+
 /-- Strict arrows preserve the finite operation on arbitrary input computations. -/
 theorem fork_hom {M N : Model D P} (H : M ⟶ N) (X : Fin k → τ) (a : ∀ i, M.M (D (X i))) :
     H.app (fork D M.par X a) = fork D N.par X (fun i => H.app (a i)) :=

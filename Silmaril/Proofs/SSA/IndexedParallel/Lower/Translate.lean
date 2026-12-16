@@ -131,5 +131,45 @@ theorem indexed_not_injective (t : Tier) [CaseTypes t τ] (P : InstrSig τ ε) (
   dsimp only [e, f] at eq
   contradiction
 
+private theorem map_term_cast (σ : P ⟶ Q) (h : A = B) (a : Term t p P Γ β A) :
+    (a.cast h).map σ = (a.map σ).cast h := by cases h; rfl
+
+private theorem cast_cast (h : A = B) (k : B = C) (a : Term t p P Γ β A) :
+    (a.cast h).cast k = a.cast (h.trans k) := by cases h; cases k; rfl
+
+private theorem map_term_op (σ : P ⟶ Q) (f : P.Instr) (a : Term t p P Γ β (instrSrc f)) :
+    (Term.op f a).map σ = Term.relabelOp σ f (a.map σ) := rfl
+
+private theorem map_relabel {R : InstrSig τ ε} (σ : P ⟶ Q) (θ : Q ⟶ R) (f : P.Instr)
+    (a : Term t p Q Γ β (instrSrc f)) :
+    (Term.relabelOp σ f a).map θ = Term.relabelOp (σ ≫ θ) f (a.map θ) := by
+  simp only [Term.relabelOp, map_term_cast, map_term_op, cast_cast]
+  rfl
+
+theorem term_map_id (a : Term t p P Γ β A) : a.map (𝟙 P) = a := by
+  induction a with
+  | fv | bv => rfl
+  | op f _ ih => exact congrArg (Term.op f) ih
+  | let₁ _ _ ih ik => exact congrArg₂ Term.let₁ ih ik
+  | tuple s X _ ih => exact congrArg (Term.tuple s X) (funext ih)
+  | letTuple s X _ _ ih ik => exact congrArg₂ (Term.letTuple s X) ih ik
+  | tag h s X i _ ih => exact congrArg (Term.tag h s X i) ih
+  | switch h s X _ _ ih ik => exact congrArg₂ (Term.switch h s X) ih (funext ik)
+  | par s X _ ih => exact congrArg (Term.par s X) (funext ih)
+  | bindPar s X _ _ ih ik => exact congrArg₂ (Term.bindPar s X) (funext ih) ik
+
+theorem term_map_comp {R : InstrSig τ ε} (σ : P ⟶ Q) (θ : Q ⟶ R) (a : Term t p P Γ β A) :
+    (a.map σ).map θ = a.map (σ ≫ θ) := by
+  induction a with
+  | fv | bv => rfl
+  | op f a ih => exact (map_relabel σ θ f (a.map σ)).trans (congrArg (Term.relabelOp (σ ≫ θ) f) ih)
+  | let₁ _ _ ih ik => exact congrArg₂ Term.let₁ ih ik
+  | tuple s X _ ih => exact congrArg (Term.tuple s X) (funext ih)
+  | letTuple s X _ _ ih ik => exact congrArg₂ (Term.letTuple s X) ih ik
+  | tag h s X i _ ih => exact congrArg (Term.tag h s X i) ih
+  | switch h s X _ _ ih ik => exact congrArg₂ (Term.switch h s X) ih (funext ik)
+  | par s X _ ih => exact congrArg (Term.par s X) (funext ih)
+  | bindPar s X _ _ ih ik => exact congrArg₂ (Term.bindPar s X) (funext ih) ik
+
 end Proofs
 end Silmaril.SSA.IndexedParallel.Lower

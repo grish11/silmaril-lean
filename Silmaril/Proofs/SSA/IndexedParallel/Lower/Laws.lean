@@ -19,6 +19,15 @@ universe u v w
 variable {τ ε : Type u} [HasProduct τ] [HasUnit τ] {P : InstrSig τ ε}
   {D : τ → Type v} [ProductModel D] [UnitModel D] {k : Nat}
 
+theorem fork_two {A B : τ} (M : Model D P) (x : M.M (D A)) (y : M.M (D B)) :
+    ProductModel.productEquiv (D := D) A B <$>
+      fork D M.par (Fin.cons A (fun _ : Fin 1 => B)) (Fin.cons x (fun _ => y)) = M.par x y := by
+  let e := ProductModel.productEquiv (D := D) A B
+  change e <$> (M.par x y >>= fun v => pure (e.symm v)) = _
+  rw [bind_pure_comp, Functor.map_map]
+  simp only [e.apply_symm_apply]
+  exact id_map _
+
 set_option backward.isDefEq.respectTransparency false in
 theorem fork_hom {M N : Model D P} (H : M ⟶ N) (X : Fin k → τ) (a : ∀ i, M.M (D (X i))) :
     H.app (fork D M.par X a) = fork D N.par X (fun i => H.app (a i)) := by

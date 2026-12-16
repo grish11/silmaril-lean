@@ -58,7 +58,8 @@ theorem eval_serial (M : Model D P) (X : Fin k → τ) (e : Branches t P Γ β X
 set_option backward.isDefEq.respectTransparency false in
 theorem eval_letTuple (M : Model D P) (X : Fin k → τ) (e : Expr t P Γ β (result X))
     (b : Expr t P Γ (scope β X).2 B) (γ : FreeEnv D Γ) (ρ : BoundEnv D β) :
-    Expr.eval ht L M (letTuple X e b) γ ρ = (Expr.eval ht L M e γ ρ >>= fun a => Expr.eval ht L M b γ (frame D β X (ρ, a))) := by
+    Expr.eval ht L M (letTuple X e b) γ ρ =
+      (Expr.eval ht L M e γ ρ >>= fun a => Expr.eval ht L M b γ (frame D β X (ρ, a))) := by
   match k with
   | 0 => exact congrArg (Expr.eval ht L M e γ ρ >>= ·) (funext (eval_unpack ht L M X b γ ρ))
   | 1 => rfl
@@ -85,7 +86,8 @@ variable (hc : t.HasCase)
 set_option backward.isDefEq.respectTransparency false in
 theorem eval_tag (M : Model D P) (X : Fin k → τ) (i : Fin k) (a : Expr t P Γ β (X i))
     (γ : FreeEnv D Γ) (ρ : BoundEnv D β) :
-    Expr.eval ht L M (tag hc X i a) γ ρ = (Expr.eval ht L M a γ ρ >>= fun v => pure ((variants L hc X).symm ⟨i, v⟩)) := by
+    Expr.eval ht L M (tag hc X i a) γ ρ =
+      (Expr.eval ht L M a γ ρ >>= fun v => pure ((variants L hc X).symm ⟨i, v⟩)) := by
   induction k using Nat.twoStepInduction with
   | zero => exact i.elim0
   | one => cases i using Fin.cases with
