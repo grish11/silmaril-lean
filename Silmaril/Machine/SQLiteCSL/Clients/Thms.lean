@@ -63,7 +63,7 @@ theorem observed_example :
     let r : Alloc.Ref := {base := 8, generation := 0}
     ∃ u, observed 0 0 b 8 r SQLiteMutex.initial u ∧
       u.1.bytes 8 = some 0 ∧ u.1.bytes 15 = some 0 ∧ u.2.1.slot 0 = .idle .fixed :=
-  Proofs.Machine.SQLiteCSL.Clients.observed_example 
+  Proofs.Machine.SQLiteCSL.Clients.observed_example
 
 theorem observed_frame (l : Mutex.Lock Box) (n : BitVec 64) (r : Alloc.Ref) (u : Joint)
     {a : Silmaril.Logic.Separation.FirstOrder.Store Box} {F : Set R.carrier}
