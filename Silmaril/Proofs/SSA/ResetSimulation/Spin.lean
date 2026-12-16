@@ -59,4 +59,23 @@ theorem nondeterministic (γ : (model N).env ctx) (n : ℕ) :
   rw [eq]
   exact HeapExample.nondeterministic γ _ n
 
+theorem no_det_entry {m : Mode} {φ : Fx}
+    (h : ValidLab m ((invariant (𝔸 := N)).set Fx.one) (entry owns) (invariant.set φ)) :
+    ¬ φ.det := by
+  intro det
+  let γ : (model N).env ctx := (.unit, Classical.arbitrary N)
+  let x : (model N).ty flag := .inl .unit
+  let L := invariant (𝔸 := N)
+  have p : ValidLab .part ((LTyR.prod L L).set Fx.one) repeatRound (L.set Fx.one) :=
+    (ValidLab.stoup .part ((LTyR.prod L L).set Fx.one)).snd
+  have e := Machine.withGhost_equivariant (El := TyDen (model N).base) (equivariant (𝔸 := N))
+  have i := Machine.withGhost_noInvent (El := TyDen (model N).base) (noInvent (𝔸 := N)) Heap.w1
+  have k := Machine.Det.bind e i (((entry owns).funSupports_den γ).apply x)
+    (repeatRound.funSupports_den γ) ((L.set Fx.one).supports_post γ) (h.typ γ x)
+    ((validLab_one_iff.mp h γ x).2.2.1 det) (fun y => (validLab_one_iff.mp p γ y).2.2.1 trivial)
+  apply nondeterministic γ 0
+  change (model N).M.OneOut ((hv owns repeatRound).den γ x) _
+  rw [den_hv]
+  exact k _ (start γ x 0) _ _ (SepAlg.join_emp _)
+
 end SSA.ResetSimulation.Proofs

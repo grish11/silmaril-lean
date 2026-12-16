@@ -36,4 +36,10 @@ theorem nondeterministic (γ : (model N).env ctx) (n : ℕ) :
     ¬ (model N).M.OneOut ((onBack owns repeatRound).den γ (.inl .unit)) (HeapExample.cell (addr γ) n) :=
   Proofs.nondeterministic γ n
 
+/-- No sound effect annotation makes the original reset a deterministic simulator. -/
+theorem no_det_entry {m : Mode} {φ : Fx}
+    (h : ValidLab m ((invariant (𝔸 := N)).set Fx.one) (entry owns) (invariant.set φ)) :
+    ¬ φ.det :=
+  Proofs.no_det_entry h
+
 end SSA.ResetSimulation.Spin
