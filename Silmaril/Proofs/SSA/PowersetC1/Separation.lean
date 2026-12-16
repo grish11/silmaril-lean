@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.PowersetC1.Defs
+public import Silmaril.SSA.PowersetC1.Finite
 import Silmaril.SSA.AssertionPowerset.Ghost.Thms
 
 /-! The test by spare resources uses PowersetComparison's invariance
@@ -11,6 +12,8 @@ public section
 namespace Silmaril.SSA.PowersetC1.Proofs
 
 open _root_.SSA SSA.SepAlg AssertionPowerset HeapTheory PowersetComparison Silmaril.Relational.UB
+open PowersetC1.Finite
+
 universe u
 
 theorem triple_inter {H X : Type u} [SepAlg H] {U : Set H} {k : Beh H X} {P Q : Post H X}
@@ -32,23 +35,72 @@ theorem valid_left : (spec D (fun _ => ret (.inl ()))).Valid := by
     | inr x => exact triple_ret ((probe D a).post (.inr x)) (.inl ())
   · exact valid D f a e
 
-private theorem typed_jump (v : Tm (sig D) .pure [bitTy D, argTy D] (bitTy D)) :
-    (spec D c).Typed (.op none (.var .z) (.app .stoup v) : Reg (sig D) [argTy D] (.arr (bitTy D)))
-      (fun _ _ => {emp}) (fun _ _ => {emp}) := by
-  rintro γ ⟨⟩
-  have k : ∀ x, (spec D c).Der true (.app .stoup v : Reg (sig D) _ (.arr (bitTy D)))
-      (γ, x) .unit (star {emp} {emp}) (fun _ => {emp}) := by
-    intro x
+private theorem var_arg (γ : (spec D c).Env [argTy D]) :
+    (spec D c).interp.interpP (.var .z : Tm (sig D) .pure [argTy D] ((sig D).esrc none)) γ = γ.2 := by
+  simp only [Interp.interpP, Interp.var]
+  rfl
+
+private theorem jump_typing (e : Bit) (v : Tm (sig D) .pure [bitTy D, argTy D] (bitTy D))
+    (Q : (spec D c).Refine [argTy D] (.lab (.arr (bitTy D))))
+    (post : ∀ γ b, (probe D γ.2).post e b ⊆ Q γ ((spec D c).interp.interpP v (γ, b))) :
+    Typing (spec D c) (I := Unit)
+      (.op none (.var .z) (.app .stoup v) : Reg (sig D) [argTy D] (.arr (bitTy D)))
+      (fun _ _ _ => {emp}) (fun _ => Q) := by
+  let a : Witness (spec D c) Unit (Γ := [argTy D]) none (.var .z) :=
+    ⟨fun _ _ => e, fun _ _ => {emp}⟩
+  have k : Typing (spec D c) (.app .stoup v) a.post (extend (fun _ => Q)) := by
+    refine .conseq (.app v (.stoup (extend (fun _ => Q)))) ?_ le_rfl
+    intro _ δ _
+    change star _ {emp} ⊆ _
     rw [star_emp]
-    exact .app (.stoup (C := spec D c) (Q := fun _ => {emp}))
-  have h := Spec.Der.op (C := spec D c) (f := none) (v := .var .z) (.inl ()) {emp} k
-  change (spec D c).Der true (P := .reg) _ γ .unit (star {emp} {emp}) _ at h
-  rwa [star_emp] at h
+    change (probe D ((spec D c).interp.interpP (Γ := [argTy D]) (.var .z) δ.1)).post e δ.2 ⊆ _
+    rw [var_arg]
+    exact post δ.1 δ.2
+  refine .conseq (.op a k) ?_ le_rfl
+  intro _ _ _
+  change {emp} ⊆ star {emp} {emp}
+  rw [star_emp]
+
+theorem finite_typed :
+    Typing (spec D c) (I := Unit) (forward D) (fun _ _ _ => {emp}) (fun _ _ _ => {emp}) ∧
+    Typing (spec D c) (I := Unit) (constant D) (fun _ _ _ => {emp}) (fun _ _ _ => {emp}) :=
+  ⟨jump_typing D c (.inl ()) _ _ (fun _ _ => le_rfl),
+   jump_typing D c (.inl ()) _ _ (fun _ _ => le_rfl)⟩
+
+theorem typed_post (e : Bit) :
+    Typing (spec D c) (I := Unit) (forward D) (fun _ _ _ => {emp})
+      (fun _ γ => (probe D γ.2).post e) := by
+  apply jump_typing D c e
+  intro γ b
+  simp only [Interp.interpP, Interp.var]
+  exact le_rfl
+
+theorem not_typed_inter (a : Input D) :
+    ¬ (spec D c).Typed (forward D) (fun _ _ => {emp})
+      (fun γ b => (probe D γ.2).post (.inl ()) b ∩ (probe D γ.2).post (.inr ()) b) := by
+  intro h
+  obtain ⟨e, g, inp, out⟩ := (Spec.op_inversion ..).mp (h ((), a) .unit) emp rfl
+  change emp ∈ star {emp} {g} at inp
+  rw [star_comm, star_emp] at inp
+  subst g
+  have k := Spec.der_need (out (Sum.inr ()))
+  rw [star_emp] at k
+  simp only [Spec.need, Spec.eval, Interp.interpL, Interp.interpP, Interp.var] at k
+  change (probe D ((spec D c).interp.interpP (Γ := [argTy D]) (.var .z) ((), a))).post
+    (e : Bit) (.inr ()) ⊆ {emp} ∩ {Heap.cell a.1 a.2} at k
+  rw [var_arg] at k
+  have eq : emp = Heap.cell a.1 a.2 := by
+    cases e with
+    | inl => exact (k (a := emp) rfl).2
+    | inr => exact (k (a := Heap.cell a.1 a.2) rfl).1.symm
+  have bad := congrArg (fun u : D.State => u.get a.1) eq
+  rw [Heap.cell, Heap.get_put] at bad
+  cases bad
 
 theorem typed :
     (spec D c).Typed (forward D) (fun _ _ => {emp}) (fun _ _ => {emp}) ∧
     (spec D c).Typed (constant D) (fun _ _ => {emp}) (fun _ _ => {emp}) :=
-  ⟨typed_jump D c _, typed_jump D c _⟩
+  ⟨Finite.specialize_typing (finite_typed D c).1 (), Finite.specialize_typing (finite_typed D c).2 ()⟩
 
 theorem only_left (ok : (spec D c).Valid) (a : Input D) :
     Triple {emp} (c a) (fun b => {h | b = .inl () ∧ h = emp}) := by

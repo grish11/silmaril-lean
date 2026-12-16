@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.PowersetC1.Defs
+public import Silmaril.SSA.PowersetC1.Finite
 import Silmaril.Proofs.SSA.PowersetC1.Separation
 
 /-! # Exact framed triples versus the control rules in powerset C1 -/
@@ -9,7 +10,8 @@ public section
 
 namespace Silmaril.SSA.PowersetC1
 
-open _root_.SSA SSA.SepAlg AssertionPowerset HeapTheory
+open _root_.SSA SSA.SepAlg AssertionPowerset HeapTheory PowersetC1.Finite
+
 universe u
 
 /-- The frame is the same in both triples. Cancellation identifies the
@@ -25,6 +27,23 @@ theorem valid_left : (spec D (fun _ => ret (.inl ()))).Valid :=
   Proofs.valid_left D
 
 /-- Each jump is typed with the left ghost, independently of the implementation. -/
+theorem finite_typed :
+    Typing (spec D c) (I := Unit) (forward D) (fun _ _ _ => {emp}) (fun _ _ _ => {emp}) ∧
+    Typing (spec D c) (I := Unit) (constant D) (fun _ _ _ => {emp}) (fun _ _ _ => {emp}) :=
+  Proofs.finite_typed D c
+
+/-- Forwarding is independently typable at either advertised postcondition. -/
+theorem typed_post (e : Bit) :
+    Typing (spec D c) (I := Unit) (forward D) (fun _ _ _ => {emp})
+      (fun _ γ => (probe D γ.2).post e) :=
+  Proofs.typed_post D c e
+
+/-- The intersection does not admit even a pointwise typing. -/
+theorem not_typed_inter (a : Input D) :
+    ¬ (spec D c).Typed (forward D) (fun _ _ => {emp})
+      (fun γ b => (probe D γ.2).post (.inl ()) b ∩ (probe D γ.2).post (.inr ()) b) :=
+  Proofs.not_typed_inter D c a
+
 theorem typed :
     (spec D c).Typed (forward D) (fun _ _ => {emp}) (fun _ _ => {emp}) ∧
     (spec D c).Typed (constant D) (fun _ _ => {emp}) (fun _ _ => {emp}) :=
