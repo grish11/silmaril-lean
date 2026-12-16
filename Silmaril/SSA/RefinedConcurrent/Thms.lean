@@ -189,6 +189,26 @@ theorem agree_reindex {r s : CTm T Γ l P} (a : Agree ν D r s) (σ : Subst Γ �
     Agree ν (D.substS σ) (r.subst σ) (s.subst σ) :=
   Proofs.agree_reindex a σ
 
+theorem noInhale_available {r : CTm T Γ l P} (h : NoInhale r) : Available r :=
+  Proofs.noInhale_available h
+
+/-- A substitution can change the environment condition if its images
+    stay in the old condition. -/
+theorem agree_pullback {r s : CTm T Γ l P} (a : Agree ν D r s) (σ : Subst Γ Δ)
+    (h : ∀ δ, (E.sat δ).Nonempty → (D.sat (I.substEnv σ δ)).Nonempty) :
+    Agree ν E (r.subst σ) (s.subst σ) :=
+  Proofs.agree_pullback a σ h
+
+/-- Precise pointwise meaning of local replacement, independent of typing. -/
+theorem den_equal {A : S.Ty} (r : CTm T (A :: Γ) l P) {v w : Tm S .pure Γ A}
+    (hv : EqualAt D v w) (γ : I.env Γ) (hd : (D.sat γ).Nonempty) :
+    (r.subst₁ v).den γ = (r.subst₁ w).den γ :=
+  Proofs.den_equal r hv γ hd
+
+theorem agree_mono {r s : CTm T Γ l P} {F : CAssn T Γ} (a : Agree ν D r s)
+    (h : ∀ γ, (F.sat γ).Nonempty → (D.sat γ).Nonempty) : Agree ν F r s :=
+  Proofs.agree_mono a h
+
 end
 /-! ## S7. Pure facts at a fork -/
 
@@ -265,6 +285,30 @@ theorem child_hole (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ)
     (hr : Updated Sg 𝓔 Ax true eqfx (.reg .part L.wk p ((handle (.var .z) Q.wk).star F.wk) (𝓔.wk ε))) :
     Updated Sg 𝓔 Ax true eqfx (.eqReg b L (.fork B Q c p) (.fork B Q c' p) (B.assn.star F)) :=
   Proofs.child_hole hp he hB hc hr
+
+/-- Adding the pure fact to the child premise preserves every derivation. -/
+theorem enable_sharing {j : CJudg T 𝓔} (d : Updated Sg 𝓔 Ax false eqfx j) :
+    Updated Sg 𝓔 Ax true eqfx j :=
+  Proofs.enable_sharing d
+
+theorem enable_eq_effect {j : CJudg T 𝓔} (d : Updated Sg 𝓔 Ax share false j) :
+    Updated Sg 𝓔 Ax share true j :=
+  Proofs.enable_eq_effect d
+
+/-- In the child's resource only the observation and the transfer are
+    required. The parent resource is existentially quantified separately. -/
+theorem child_at (γ : I.env Γ) (z : LPart 𝔸 W T.Fml) :
+    z ∈ (child true B Q F).sat γ ↔
+      z ∈ ((Ref.obsA T Γ Q.lv ∅).star B.assn).sat γ ∧ ((B.assn.star F).sat γ).Nonempty :=
+  Proofs.child_at γ z
+
+theorem child_frame (G : CAssn T Γ) : (child true B Q (F.star G)).Entails (child true B Q F) :=
+  Proofs.child_frame G
+
+/-- Krishnaswami's local equality of assertions suffices for equality
+    beside the same separating frame. -/
+theorem star_congr (h : ∀ γ, (F.sat γ).Nonempty → U.sat γ = V.sat γ) : U.star F = V.star F :=
+  Proofs.star_congr h
 
 end
 /-! ## S7. Local value replacement -/

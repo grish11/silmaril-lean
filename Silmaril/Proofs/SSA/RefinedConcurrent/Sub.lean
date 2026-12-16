@@ -6,6 +6,7 @@ public import Silmaril.SSA.RefinedConcurrent.Defs
 # Agreement under binders
 
 Extends Neel Krishnaswami's *ssa-v2*, §6.1 of `notes/concurrent/theorems.md`.
+Compare `Conc/TermSim` and `Conc/MetaSimAt` at `c046b5a`.
 See `NOTICES/KrishnaswamiSSA` and `docs/projects/compilers/ssa-refined-concurrent.md`.
 -/
 
@@ -120,5 +121,39 @@ theorem agree_reindex {r s : CTm T Γ l P} (a : Agree ν D r s) (σ : Subst Γ �
   change (D.sat (T.parts.substEnv σ δ)).Nonempty at hd
   rw [T.substEnv_eq] at hd
   exact ⟨hd, rfl⟩
+
+theorem noInhale_available {r : CTm T Γ l P} (h : NoInhale r) : Available r := by
+  induction r <;> first
+    | exact trivial
+    | exact h.1.elim
+    | apply_assumption; exact h
+    | constructor <;> apply_assumption <;> first | exact h.1 | exact h.2
+
+/-- A substitution can change the environment condition if its images
+    stay in the old condition. -/
+theorem agree_pullback {r s : CTm T Γ l P} (a : Agree ν D r s) (σ : Subst Γ Δ)
+    (h : ∀ δ, (E.sat δ).Nonempty → (D.sat (I.substEnv σ δ)).Nonempty) :
+    Agree ν E (r.subst σ) (s.subst σ) :=
+  map_agree a (fun δ hd => ⟨h δ hd, rfl⟩)
+
+/-- Precise pointwise meaning of local replacement, independent of typing. -/
+theorem den_equal {A : S.Ty} (r : CTm T (A :: Γ) l P) {v w : Tm S .pure Γ A}
+    (hv : EqualAt D v w) (γ : I.env Γ) (hd : (D.sat γ).Nonempty) :
+    (r.subst₁ v).den γ = (r.subst₁ w).den γ := by
+  rw [CTm.den_subst₁, CTm.den_subst₁, hv γ hd]
+
+private theorem live_lift {A : S.Ty} {D F : CAssn T Γ}
+    (h : ∀ γ, (F.sat γ).Nonempty → (D.sat γ).Nonempty) :
+    ∀ γ, ((F.wk (A := A)).sat γ).Nonempty → (D.wk.sat γ).Nonempty :=
+  fun γ => h γ.1
+
+theorem agree_mono {r s : CTm T Γ l P} {F : CAssn T Γ} (a : Agree ν D r s)
+    (h : ∀ γ, (F.sat γ).Nonempty → (D.sat γ).Nonempty) : Agree ν F r s := by
+  induction a <;> constructor
+  all_goals first
+    | assumption
+    | apply_assumption; first | exact h | exact live_lift h | exact live_lift (live_lift h)
+    | intro γ hf; apply_assumption; exact h γ hf
+    | exact ⟨(‹FormulaAt _ _ _›).1, fun γ hf => (‹FormulaAt _ _ _›).2 γ (h γ hf)⟩
 
 end SSA.RefinedConcurrent.Proofs

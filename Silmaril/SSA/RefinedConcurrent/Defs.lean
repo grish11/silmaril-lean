@@ -266,43 +266,54 @@ def FormulaAt (D : CAssn T Γ) (U V : FmlIn T Γ) : Prop :=
     a changed inhale must be available everywhere. -/
 inductive Agree (ν : Mode) : {Γ : Ctx S} → {l : S.LTy} → {P : S.CTy} →
     CAssn T Γ → CTm T Γ l P → CTm T Γ l P → Prop
-  | stoup {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy}  :
+  | stoup {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} :
       Agree ν D ((.stoup) : CTm T Γ l (.lab l)) .stoup
   | fst {Γ : Ctx S} {D : CAssn T Γ} {l M₁ M₂ : S.LTy} {t t' : CTm T Γ l (.lab (.prod M₁ M₂))} :
       Agree ν D t t' → Agree ν D (.fst t) (.fst t')
   | snd {Γ : Ctx S} {D : CAssn T Γ} {l M₁ M₂ : S.LTy} {t t' : CTm T Γ l (.lab (.prod M₁ M₂))} :
       Agree ν D t t' → Agree ν D (.snd t) (.snd t')
-  | pair {Γ : Ctx S} {D : CAssn T Γ} {l M₁ M₂ : S.LTy} {t t' : CTm T Γ l (.lab M₁)} {s s' : CTm T Γ l (.lab M₂)} :
+  | pair {Γ : Ctx S} {D : CAssn T Γ} {l M₁ M₂ : S.LTy} {t t' : CTm T Γ l (.lab M₁)}
+      {s s' : CTm T Γ l (.lab M₂)} :
       Agree ν D t t' → Agree ν D s s' → Agree ν D (.pair t s) (.pair t' s')
-  | top {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy}  :
+  | top {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} :
       Agree ν D ((.top) : CTm T Γ l (.lab .top)) .top
   | lam {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A : S.Ty} {r r' : CTm T (A :: Γ) l .reg} :
       Agree ν D.wk r r' → Agree ν D (.lam r) (.lam r')
-  | fix {Γ : Ctx S} {D : CAssn T Γ} {l l' M : S.LTy} {s s' : CTm T Γ l (.lab l')} {t t' : CTm T Γ (.prod l' M) (.lab M)} :
+  | fix {Γ : Ctx S} {D : CAssn T Γ} {l l' M : S.LTy} {s s' : CTm T Γ l (.lab l')}
+      {t t' : CTm T Γ (.prod l' M) (.lab M)} :
       Agree ν D s s' → Agree ν D t t' → Agree ν D (.fix s t) (.fix s' t')
-  | app {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A : S.Ty} {t t' : CTm T Γ l (.lab (.arr A))} {v v' : Tm S .pure Γ A} :
+  | app {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A : S.Ty} {t t' : CTm T Γ l (.lab (.arr A))}
+      {v v' : Tm S .pure Γ A} :
       Agree ν D t t' → EqualAt D v v' → Agree ν D (.app t v) (.app t' v')
-  | let_ {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A : S.Ty} {v v' : Tm S .pure Γ A} {r r' : CTm T (A :: Γ) l .reg} :
+  | let_ {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A : S.Ty} {v v' : Tm S .pure Γ A}
+      {r r' : CTm T (A :: Γ) l .reg} :
       EqualAt D v v' → Agree ν D.wk r r' → Agree ν D (.let_ v r) (.let_ v' r')
-  | op {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (f : S.EOp) {v v' : Tm S .pure Γ (S.esrc f)} {r r' : CTm T (S.etrg f :: Γ) l .reg} :
+  | op {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (f : S.EOp) {v v' : Tm S .pure Γ (S.esrc f)}
+      {r r' : CTm T (S.etrg f :: Γ) l .reg} :
       EqualAt D v v' → Agree ν D.wk r r' → Agree ν D (.op f v r) (.op f v' r')
-  | letpair {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A B : S.Ty} {v v' : Tm S .pure Γ (.prod A B)} {r r' : CTm T (B :: A :: Γ) l .reg} :
+  | letpair {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A B : S.Ty} {v v' : Tm S .pure Γ (.prod A B)}
+      {r r' : CTm T (B :: A :: Γ) l .reg} :
       EqualAt D v v' → Agree ν D.wk.wk r r' → Agree ν D (.letpair v r) (.letpair v' r')
-  | case {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A B : S.Ty} {v v' : Tm S .pure Γ (.sum A B)} {r₁ r₁' : CTm T (A :: Γ) l .reg} {r₂ r₂' : CTm T (B :: Γ) l .reg} :
+  | case {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {A B : S.Ty} {v v' : Tm S .pure Γ (.sum A B)}
+      {r₁ r₁' : CTm T (A :: Γ) l .reg} {r₂ r₂' : CTm T (B :: Γ) l .reg} :
       EqualAt D v v' → Agree ν D.wk r₁ r₁' → Agree ν D.wk r₂ r₂' → Agree ν D (.case v r₁ r₂) (.case v' r₁' r₂')
   | abort {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {v v' : Tm S .pure Γ .zero} :
       EqualAt D v v' → Agree ν D ((.abort v) : CTm T Γ l .reg) (.abort v')
   | slet {Γ : Ctx S} {D : CAssn T Γ} {l M : S.LTy} {P : S.CTy} {t t' : CTm T Γ l (.lab M)} {u u' : CTm T Γ M P} :
       Agree ν D t t' → Agree ν D u u' → Agree ν D (.slet t u) (.slet t' u')
-  | inhale {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)} {r r' : CTm T (A :: Γ) l .reg} :
+  | inhale {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)}
+      {r r' : CTm T (A :: Γ) l .reg} :
       FamilyAt D Q Q' → (ν = .tot → Q = Q' ∨ Q'.Avail) → Agree ν D.wk r r' → Agree ν D (.inhale A Q r) (.inhale A Q' r')
-  | exhale {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)} {r r' : CTm T (A :: Γ) l .reg} :
+  | exhale {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)}
+      {r r' : CTm T (A :: Γ) l .reg} :
       FamilyAt D Q Q' → Agree ν D.wk r r' → Agree ν D (.exhale A Q r) (.exhale A Q' r')
-  | observe {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)} {r r' : CTm T (A :: Γ) l .reg} :
+  | observe {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)}
+      {r r' : CTm T (A :: Γ) l .reg} :
       FamilyAt D Q Q' → Agree ν D.wk r r' → Agree ν D (.observe A Q r) (.observe A Q' r')
   | new {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {r r' : CTm T (.base I.loc :: Γ) l .reg} :
       Agree ν D.wk r r' → Agree ν D (.new r) (.new r')
-  | fork {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {P P' : FmlIn T Γ} {Q Q' : FmlIn T Γ} {c c' : CTm T Γ (.arr .unit) .reg} {r r' : CTm T (.base T.tid :: Γ) l .reg} :
+  | fork {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {P P' : FmlIn T Γ} {Q Q' : FmlIn T Γ}
+      {c c' : CTm T Γ (.arr .unit) .reg} {r r' : CTm T (.base T.tid :: Γ) l .reg} :
       FormulaAt D P P' → FormulaAt D Q Q' → Agree ν D c c' → Agree ν D.wk r r' → Agree ν D (.fork P Q c r) (.fork P' Q' c' r')
   | join {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {v v' : Tm S .pure Γ (.base T.tid)} {r r' : CTm T Γ l .reg} :
       EqualAt D v v' → Agree ν D r r' → Agree ν D (.join v r) (.join v' r')
@@ -317,16 +328,23 @@ inductive Agree (ν : Mode) : {Γ : Ctx S} → {l : S.LTy} → {P : S.CTy} →
   | destroy {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} {v v' : Tm S .pure Γ (.base T.lck)} {r r' : CTm T Γ l .reg} :
       EqualAt D v v' → Agree ν D r r' → Agree ν D (.destroy v r) (.destroy v' r')
 
-/-- Every inhale annotation is globally available, including under binders. -/
-def Available : {Γ : Ctx S} → {l : S.LTy} → {P : S.CTy} → CTm T Γ l P → Prop
-  | _, _, _, .inhale _ U r => U.Avail ∧ Available r
+/-- Inspect all inhale annotations, including under binders. -/
+def EveryInhale (c : ∀ {Γ : Ctx S} {A : S.Ty}, Assn I (A :: Γ) → Prop) :
+    {Γ : Ctx S} → {l : S.LTy} → {P : S.CTy} → CTm T Γ l P → Prop
+  | _, _, _, .inhale _ U r => c U ∧ EveryInhale c r
   | _, _, _, .stoup | _, _, _, .top | _, _, _, .abort _ => True
   | _, _, _, .pair s t | _, _, _, .fix s t | _, _, _, .slet s t
-  | _, _, _, .case _ s t | _, _, _, .fork _ _ s t => Available s ∧ Available t
+  | _, _, _, .case _ s t | _, _, _, .fork _ _ s t => EveryInhale c s ∧ EveryInhale c t
   | _, _, _, .fst t | _, _, _, .snd t | _, _, _, .lam t | _, _, _, .app t _
   | _, _, _, .let_ _ t | _, _, _, .letpair _ t | _, _, _, .op _ _ t
   | _, _, _, .exhale _ _ t | _, _, _, .observe _ _ t | _, _, _, .new t
   | _, _, _, .join _ t | _, _, _, .detach _ t | _, _, _, .newlock _ t
-  | _, _, _, .acquire _ t | _, _, _, .release _ t | _, _, _, .destroy _ t => Available t
+  | _, _, _, .acquire _ t | _, _, _, .release _ t | _, _, _, .destroy _ t => EveryInhale c t
+
+/-- Every inhale annotation is globally available. -/
+def Available (r : CTm T Γ l P) : Prop := EveryInhale (fun U => U.Avail) r
+
+/-- Krishnaswami's hypothesis for local value substitution. -/
+def NoInhale (r : CTm T Γ l P) : Prop := EveryInhale (fun _ => False) r
 
 end SSA.RefinedConcurrent

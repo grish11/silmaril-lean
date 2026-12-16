@@ -6,6 +6,8 @@ public import Silmaril.SSA.RefinedConcurrent.Defs
 # Pure facts at a fork
 
 Extends Neel Krishnaswami's *ssa-v2*, §6.1 of `notes/concurrent/theorems.md`.
+Adapts the ceiling and fork rules of `Ref/Assn` and `Conc/MetaDerived`
+at `711cf0c`. See also `Conc/MetaSimAt` at `c046b5a`.
 See `NOTICES/KrishnaswamiSSA` and `docs/projects/compilers/ssa-refined-concurrent.md`.
 -/
 
@@ -87,5 +89,49 @@ theorem child_hole (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ)
     (hr : Updated Sg 𝓔 Ax true eqfx (.reg .part L.wk p ((handle (.var .z) Q.wk).star F.wk) (𝓔.wk ε))) :
     Updated Sg 𝓔 Ax true eqfx (.eqReg b L (.fork B Q c p) (.fork B Q c' p) (B.assn.star F)) :=
   cong_fork hp he hB hc (inherit_step (.reflReg hr) rfl)
+
+/-- Adding the pure fact to the child premise preserves every derivation. -/
+theorem enable_sharing {j : CJudg T 𝓔} (d : Updated Sg 𝓔 Ax false eqfx j) :
+    Updated Sg 𝓔 Ax true eqfx j := by
+  induction d
+  case step hc st _ ih => exact inherit_step (st.mono ih) hc
+  case fork hp _ _ hc hr => exact .fork hp (consequence hc (fun _ _ h => h.1)) hr
+  case forkTotal hp hh _ _ hc hr => exact .forkTotal hp hh (consequence hc (fun _ _ h => h.1)) hr
+  case congFork hp _ _ hc hr =>
+    exact .congFork hp (inherit_step (.eqConseq hc (fun _ _ h => h.1)) rfl) hr
+  all_goals rule_by_tag SSA.RefinedConcurrent.Updated <;> assumption
+
+theorem enable_eq_effect {j : CJudg T 𝓔} (d : Updated Sg 𝓔 Ax share false j) :
+    Updated Sg 𝓔 Ax share true j := by
+  induction d
+  case step c _ _ hc st _ ih =>
+    exact inherit_step (st.mono ih) (by cases c <;> first | rfl | exact hc)
+  all_goals rule_by_tag SSA.RefinedConcurrent.Updated <;> assumption
+
+/-- In the child's resource only the observation and the transfer are
+    required. The parent resource is existentially quantified separately. -/
+theorem child_at (γ : I.env Γ) (z : LPart 𝔸 W T.Fml) :
+    z ∈ (child true B Q F).sat γ ↔
+      z ∈ ((Ref.obsA T Γ Q.lv ∅).star B.assn).sat γ ∧ ((B.assn.star F).sat γ).Nonempty :=
+  Iff.rfl
+
+theorem child_frame (G : CAssn T Γ) : (child true B Q (F.star G)).Entails (child true B Q F) := by
+  intro γ z h
+  refine ⟨h.1, ?_⟩
+  have t : ((B.assn.star (F.star G)).sat γ).Nonempty := h.2
+  rw [← Std.star_assoc] at t
+  exact Assn.nonempty_of_star t
+
+/-- Krishnaswami's local equality of assertions suffices for equality
+    beside the same separating frame. -/
+theorem star_congr (h : ∀ γ, (F.sat γ).Nonempty → U.sat γ = V.sat γ) : U.star F = V.star F := by
+  apply Assn.ext
+  intro γ
+  ext z
+  constructor
+  · rintro ⟨x, y, p, q, j⟩
+    exact ⟨x, y, h γ ⟨y, q⟩ ▸ p, q, j⟩
+  · rintro ⟨x, y, p, q, j⟩
+    exact ⟨x, y,(h γ ⟨y, q⟩).symm ▸ p, q, j⟩
 
 end SSA.RefinedConcurrent.Proofs
