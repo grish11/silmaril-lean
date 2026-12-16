@@ -1,0 +1,65 @@
+module
+
+public import Silmaril.SSA.BaseStructure.Weakening.Defs
+import Silmaril.Proofs.SSA.BaseStructure.Weakening.Terms
+
+/-!
+# Weakening and the freshness condition in replace
+
+New proof for Neel Krishnaswami's *ssa-v2*, `notes/lab-assertions-theory.md` §1.3.
+See `NOTICES/KrishnaswamiSSA` and `docs/projects/compilers/ssa-base-structure.md`.
+-/
+
+public section
+
+namespace SSA.BaseStructure.Weakening
+
+open Nom Ref SepAlg
+open scoped Pointwise ProdAlg
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx Std.sig}
+
+variable {Δ : Ctx Std.sig} {A : Std.sig.Ty} {l : Std.sig.LTy} {P : Std.sig.CTy}
+
+theorem specs_valid (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (f : Std.SEOp) :
+    ((specs 𝔸).sp f).Valid ((specs 𝔸).fresh f) :=
+  Proofs.specs_valid 𝔸 f
+
+theorem val_ptr (x : Var Γ (.base .loc)) (γ : (Std.model 𝔸).env Γ) :
+    (Std.model 𝔸).val (ptr x) γ = Val.name ((Std.model 𝔸).var x γ) :=
+  Proofs.val_ptr x γ
+
+theorem input_post (x : Var Γ (.base .loc)) (f : Std.SEOp)
+    (v : Tm Std.sig .pure Γ (Std.sig.esrc f)) (e : Tm Std.sig .pure Γ ((specs 𝔸).sp f).G) :
+    (((specs 𝔸).sp f).postAt (input x f v) e).Entails (((specs 𝔸).sp f).postAt v e) :=
+  Proofs.input_post x f v e
+
+theorem input_pre (x : Var Γ (.base .loc)) (f : Std.SEOp)
+    (v : Tm Std.sig .pure Γ (Std.sig.esrc f)) (e : Tm Std.sig .pure Γ ((specs 𝔸).sp f).G) :
+    ((specs 𝔸).sp f).preAt (input x f v) e = ((specs 𝔸).sp f).preAt v e :=
+  Proofs.input_pre x f v e
+
+theorem input_eq (x : Var Γ (.base .loc)) (f : Std.SEOp)
+    {v u : Tm Std.sig .pure Γ (Std.sig.esrc f)} (h : (Std.model 𝔸).ValEq v u) :
+    (Std.model 𝔸).ValEq (input x f v) (input x f u) :=
+  Proofs.input_eq x f h
+
+theorem redirect_subst (r : RTm (Std.model 𝔸) Γ l P)
+    (x : Var Γ (.base .loc)) (y : Var Δ (.base .loc)) (σ : Subst Γ Δ) (h : σ x = .var y) :
+    (redirect x r).subst σ = redirect y (r.subst σ) :=
+  Proofs.redirect_subst r x y σ h
+
+theorem redirect_ren (r : RTm (Std.model 𝔸) Γ l P) (x : Var Γ (.base .loc)) (ρ : Ren Γ Δ) :
+    redirect (ρ x) (r.ren ρ) = (redirect x r).ren ρ :=
+  Proofs.redirect_ren r x ρ
+
+theorem redirect_wk (r : RTm (Std.model 𝔸) Γ l P) (x : Var Γ (.base .loc)) :
+    redirect (.s x) (r.wk (A := A)) = (redirect x r).wk :=
+  Proofs.redirect_wk r x
+
+theorem redirect_ssubst {k : Std.sig.LTy} (r : RTm (Std.model 𝔸) Γ l P)
+    (t : RTm (Std.model 𝔸) Γ k (.lab l)) (x : Var Γ (.base .loc)) :
+    redirect x (r.ssubst t) = (redirect x r).ssubst (redirect x t) :=
+  Proofs.redirect_ssubst r t x
+
+end SSA.BaseStructure.Weakening
