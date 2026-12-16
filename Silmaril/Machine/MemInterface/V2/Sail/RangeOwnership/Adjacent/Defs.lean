@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Thms
+public import Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Bytes.Thms
 public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Fork
 
 /-!
@@ -47,6 +47,10 @@ def heap (a : Nat) : Heap Nat := (Heap.single a (.num 0)).set (a + 1) (.num 0)
 
 def bytes (a : Nat) : Silmaril.X86.MemoryModel.Tso.Mem :=
   fun x => if x = a ∨ x = a + 1 then some 0 else none
+
+/-- Location terms for the initial two-byte range. -/
+def locations (a : Nat) : Bytes.Locations inputs :=
+  fun x => if x = a then .var .z else .var (.s .z)
 
 def env (a : Nat) : (model Nat).env inputs := ((PUnit.unit, a + 1), a)
 
