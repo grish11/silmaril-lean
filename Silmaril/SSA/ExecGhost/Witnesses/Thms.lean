@@ -45,4 +45,12 @@ theorem loop_unbounded (exec : (actSigOf S I.base).Kind → Prop) (u : Thread �
     ¬ Erases (kinds exec) (Tree.forget ((observeLoop T).den ())) u :=
   Proofs.loop_unbounded T exec u
 
+/-- Separation and the action test alone cannot justify erasing an
+observation with an unsatisfiable predicate. The removed step faults. -/
+theorem invalid_observation_counterexample (hE : I.mach.Equivariant) (w : W) :
+    Admits (executable I (fun _ => True)) True (observeFalse T) ∧
+    I.Mt.withSched.Faults (run (St.init (Tree.forget ((observeFalse T).den ())))) w ∧
+    ¬ I.Mt.withSched.Faults (run (St.init (erasedTree (observeFalse T) (.all []) (false_separated T) ()))) w :=
+  Proofs.invalid_observation_counterexample T hE w
+
 end SSA.ExecGhost

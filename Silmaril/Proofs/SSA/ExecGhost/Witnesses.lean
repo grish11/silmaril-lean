@@ -114,4 +114,45 @@ theorem loop_unbounded (exec : (actSigOf S I.base).Kind → Prop) (u : Thread �
     cases Tree.node_inj (ht.symm.trans eq)
     exact Nat.lt_irrefl _ (hf ()).2
 
+private theorem false_head :
+    Tree.forget ((observeFalse T).den ()) = Tree.node
+      (⟨.inl (.inr (.observe .unit)), (Assn.bot (I := I) (Γ := [.unit])).fam ()⟩ :
+        (thrSig 𝔸 I.sig).Act) (fun _ => Tree.ret ()) := by
+  simp only [observeFalse, CTm.den, Model.observe, observeT, Tree.op]
+  erw [Tree.thrF_node_mk, Tree.bind_node, Tree.forget_node]
+  congr 1
+  funext b
+  erw [Tree.thrF_ret, Tree.ret_bind, Tree.forget_ret]
+
+private theorem false_step (w : W) :
+    I.Mt.step ⟨.inr (.observe .unit), (Assn.bot (I := I) (Γ := [.unit])).fam ()⟩ w = none := by
+  by_contra hn
+  obtain ⟨_, ⟨⟨_, _, _, hp⟩, _⟩, _⟩ := typed_observe hn
+  exact hp
+
+/-- Separation and the action test alone cannot justify erasing an
+observation with an unsatisfiable predicate. The removed step faults. -/
+theorem invalid_observation_counterexample (hE : I.mach.Equivariant) (w : W) :
+    Admits (executable I (fun _ => True)) True (observeFalse T) ∧
+    I.Mt.withSched.Faults (run (St.init (Tree.forget ((observeFalse T).den ())))) w ∧
+    ¬ I.Mt.withSched.Faults (run (St.init (erasedTree (observeFalse T) (.all []) (false_separated T) ()))) w := by
+  refine ⟨by simp [observeFalse, Admits], ?_, ?_⟩
+  · have ht := St.tree_init_main ⟨_, Tree.forget_supports ((observeFalse T).supports_den ())⟩
+    apply faults_of_poolFaults (Model.mt_equivariant hE)
+    exact ⟨_, _, .refl _ _, .base (ht.trans (congrArg some (false_head T))) (false_step w)⟩
+  · let u := erasedTree (observeFalse T) (.all []) (false_separated T) ()
+    have hu : u = Tree.ret () := Tree.forget_ret _
+    have ht : (St.init u).tree Thr.main = some (Tree.ret ()) := by
+      rw [hu]
+      exact St.tree_init_main ⟨∅, fun π _ => Tree.smul_ret π _⟩
+    have hd : (St.init u).Done () := by
+      refine St.done_iff.mpr ⟨ht, fun i t hi => ?_⟩
+      have him := St.mem_threads.mpr ⟨t, hi⟩
+      rw [St.threads_init, Finset.mem_singleton] at him
+      subst i
+      rw [ht, Option.some.injEq] at hi
+      exact hi ▸ ended_ret _
+    rw [run_done hd]
+    exact not_faults_ret (M := I.Mt.withSched)
+
 end SSA.ExecGhost.Proofs
