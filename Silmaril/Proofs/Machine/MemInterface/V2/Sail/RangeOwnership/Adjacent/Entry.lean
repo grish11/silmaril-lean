@@ -49,10 +49,7 @@ theorem certified (a : Nat) : Certified 0 (source a) := by
   rw [heap_names]
   unfold env inputs
   erw [supp_prod, supp_prod, supp_name, supp_name]
-  have nil : supp (𝔸 := Nat) PUnit.unit ⊆ (∅ : Finset Nat) :=
-    supp_subset (fun _ _ => Subsingleton.elim _ _)
-  rw [Finset.subset_empty.mp nil]
-  simp
+  simp [Std.supp_punit]
 
 end
 end Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Adjacent.Proofs

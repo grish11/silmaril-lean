@@ -56,5 +56,16 @@ def source (a : Nat) : MixedScheduler.Source (Val Nat) :=
 def initial (a : Nat) : InfiniteScheduler.RawState (Val Nat) :=
   (MixedScheduler.site (source a), RaceUB.Protocol.initial (fun t => t == 0))
 
+/-- Either write can go first. Choose a child name fresh for both bytes and the root. -/
+def word (a : Nat) (childFirst : Bool) : List (RaceUB.Action Nat) :=
+  let t := a + 2
+  let c := RaceUB.Action.mem (.store t a [1])
+  let p := RaceUB.Action.mem (.store 0 (a + 1) [2])
+  .sync 0 (.spawn t) :: (if childFirst then [c, p] else [p, c]) ++
+    [.sync t .finish, .sync 0 (.join t), .mem (.load 0 a [1])]
+
+def result (a : Nat) : Silmaril.X86.MemoryModel.Tso.Mem :=
+  fun x => if x = a then some 1 else if x = a + 1 then some 2 else none
+
 end
 end Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Adjacent
