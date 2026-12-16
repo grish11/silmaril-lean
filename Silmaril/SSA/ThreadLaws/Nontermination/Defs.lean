@@ -65,6 +65,16 @@ abbrev observer : Pool.Env ℤ (Heap ℤ) T.Fml Unit where
 /-- Initial names cover the program variable, the cell and the id of the thread. -/
 def known : Finset ℤ := insert 0 (supp (𝔸 := ℤ) arg ∪ supp (𝔸 := ℤ) full)
 
+/-- The four terms with a unit result and the empty postcondition for the child. -/
+def forms (P : FmlIn T Γ) (c d : CTm T Γ (.arr .unit) .reg) : List (CTm T Γ (.arr .unit) .reg) :=
+  [Commute.left c d done, Commute.early P empty c d done,
+   Commute.late P empty c d done, Commute.right c d done]
+
+/-- Krishnaswami's closed scheduler observation at the one-cell heap. -/
+abbrev closedOut (r : CTm T Γ (.arr .unit) .reg) :=
+  (model ℤ).Mt.withSched.out (run (St.init (Tree.forget (r.den arg)))) full.1
+
+
 end
 
 end Silmaril.SSA.ThreadLaws.Nontermination

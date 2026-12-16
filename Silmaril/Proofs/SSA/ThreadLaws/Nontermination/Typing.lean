@@ -40,6 +40,30 @@ theorem done_der : CDer (specs ℤ) (eff ℤ) (ax ℤ)
   rw [show empty.wk.assn = (Assn.emp : CAssn T (.unit :: Γ)) from fml_emp_assn 0, emp_star]
   exact Std.CDer.exit .part .unit (Fx.le_refl _) (fun _ => subset_rfl)
 
+private theorem typed_forms {P : FmlIn T Γ} {D : CAssn T Γ} {c d : CTm T Γ (.arr .unit) .reg}
+    {εc εd : Fx}
+    (hc : CDer (specs ℤ) (eff ℤ) (ax ℤ) (.reg .part L c P.assn εc))
+    (hd : CDer (specs ℤ) (eff ℤ) (ax ℤ) (.reg .part L d D εd)) :
+    ∀ t ∈ forms P c d, ∃ ε, CDer (specs ℤ) (eff ℤ) (ax ℤ) (.reg .part L t (P.assn.star D) ε) := by
+  obtain ⟨a, b, c', d'⟩ := typings_partial (P := P) (Q := empty) (L := L)
+    (CLaw.substClosed ax_substClosed) (fun _ => precise _) hc hd done_der
+  intro t ht
+  simp only [forms, List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl | rfl | rfl
+  · exact ⟨_, a⟩
+  · exact ⟨_, b⟩
+  · exact ⟨_, c'⟩
+  · exact ⟨_, d'⟩
+
+theorem typed {r : CTm T Γ (.arr .unit) .reg}
+    (h : r ∈ forms empty spin free ∨ r ∈ forms owns free spin) :
+    ∃ ε, CDer (specs ℤ) (eff ℤ) (ax ℤ) (.reg .part L r owns.assn ε) := by
+  rcases h with h | h
+  · have ht := typed_forms spin_der (.forgetReg free_der) r h
+    rwa [empty_assn, emp_star] at ht
+  · have ht := typed_forms (.forgetReg free_der) spin_der r h
+    rwa [empty_assn, star_emp] at ht
+
 end
 
 end Silmaril.Proofs.SSA.ThreadLaws.Nontermination
