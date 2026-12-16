@@ -9,7 +9,7 @@ public import Silmaril.Prelude.CReflect.Typed
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A ι : Type} (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F] [Labels F]
+variable {Fam : Type _} {A ι : Type} (abi : A) (F : Fam) [Family.{_,0,0} F] [Ordered F] [Labels F]
 
 /-- The slot index is the original tag. Missing labels display as ordinal numbers prefixed by #. -/
 abbrev orderedSlots : CReflect.Slots where
@@ -66,8 +66,8 @@ abbrev treeDictionary {abi : A} {X : Type} (r : Provider X ι (.explicit abi)) :
 abbrev FieldLayouts.ofProviders : FieldLayouts abi F :=
   ⟨fun t => layoutDictionary (SlotMap.atProvider F ps t)⟩
 
-abbrev FieldTrees.ofProviders : @FieldTrees _ abi F _ ι (FieldLayouts.ofProviders abi F ps) :=
-  @FieldTrees.mk _ abi F _ ι (FieldLayouts.ofProviders abi F ps)
+abbrev FieldTrees.ofProviders : @FieldTrees _ _ abi F _ ι (FieldLayouts.ofProviders abi F ps) :=
+  @FieldTrees.mk _ _ abi F _ ι (FieldLayouts.ofProviders abi F ps)
     (fun t => treeDictionary (SlotMap.atProvider F ps t))
 
 theorem fieldProvider_ofProviders (t : Tag F) :

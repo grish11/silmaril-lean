@@ -61,7 +61,7 @@ import Silmaril.Prelude.ValueFamily.CStruct.Thms
 
 open Silmaril ValueFamily CReflect
 
-example {A ι : Type} (abi : A) (F : Type) [Family.{0,0,0} F]
+example {A ι : Type} (abi : A) (F : Type) [Family.{_,0,0} F]
     [Ordered F] [Labels F] (s : Slots) [SlotMap F s]
     (ps : FieldProviders (.explicit abi) ι s) (t : Tag F) :
     letI := FieldLayouts.ofProviders abi F ps

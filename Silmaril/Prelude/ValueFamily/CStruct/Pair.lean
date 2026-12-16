@@ -8,7 +8,7 @@ public import Silmaril.Prelude.ValueFamily.Algebra.Defs
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A ι : Type} (abi : A) (F G : Type) [Family.{0,0,0} F] [Family.{0,0,0} G]
+variable {A ι : Type} (abi : A) (F G : Type) [Family.{_,0,0} F] [Family.{_,0,0} G]
 
 instance [f : FieldLayouts abi F] [g : FieldLayouts abi G] : FieldLayouts abi (Pair F G) where
   atTag

@@ -8,7 +8,7 @@ public import Silmaril.Prelude.LayoutTree.Defs
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A : Type} (abi : A) (F : Type) [Family.{0,0,0} F]
+variable {Fam : Type _} {A : Type} (abi : A) (F : Fam) [Family.{_,0,0} F]
 
 /-- Each dictionary describes the type at this tag under this ABI. -/
 class FieldLayouts where

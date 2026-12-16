@@ -8,15 +8,15 @@ public import Silmaril.Prelude.LayoutRep.Defs
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A : Type}
+variable {Fam : Type _} {A : Type}
 
 /-- ABI and packing select the interpretation of the fields. No byte image is implied. -/
-structure CStruct (abi : A) (F : Type) [Family.{0,0,0} F] (packed : Bool := false) where
+structure CStruct (abi : A) (F : Fam) [Family.{_,0,0} F] (packed : Bool := false) where
   get : Tuple F
 
 namespace CStruct
 
-variable (abi : A) (F : Type) [Family.{0,0,0} F] {packed : Bool}
+variable (abi : A) (F : Fam) [Family.{_,0,0} F] {packed : Bool}
 
 instance : Intersection (CStruct abi F packed) F := ⟨fun t x => x.get t⟩
 

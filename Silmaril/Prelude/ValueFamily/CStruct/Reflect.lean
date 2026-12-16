@@ -8,7 +8,7 @@ public import Silmaril.Prelude.ValueFamily.FieldProviders
 @[expose] public section
 namespace Silmaril.ValueFamily.CStruct
 
-variable {A ι : Type} (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F] [Labels F]
+variable {Fam : Type _} {A ι : Type} (abi : A) (F : Fam) [Family.{_,0,0} F] [Ordered F] [Labels F]
 variable {packed : Bool}
 
 instance : CReflect.StructLike (CStruct abi F packed) := ⟨orderedSlots F⟩

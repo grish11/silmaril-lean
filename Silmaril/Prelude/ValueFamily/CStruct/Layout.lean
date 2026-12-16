@@ -8,7 +8,7 @@ public import Silmaril.Prelude.ValueFamily.FieldLayouts
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A : Type} (abi : A) (F : Type) [Family.{0,0,0} F]
+variable {Fam : Type _} {A : Type} (abi : A) (F : Fam) [Family.{_,0,0} F]
 
 namespace CStruct
 

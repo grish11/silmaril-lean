@@ -10,7 +10,7 @@ public section
 namespace Silmaril.ValueFamily.CStruct
 
 open CReflect (FieldProviders Group Profile Slots)
-variable {A ι : Type} (abi : A) (F : Type) [Family.{0,0,0} F] [Labels F] [Ordered F]
+variable {Fam : Type _} {A ι : Type} (abi : A) (F : Fam) [Family.{_,0,0} F] [Labels F] [Ordered F]
 variable {s : Slots} [m : SlotMap F s] {node : LayoutTree.Tree ι}
 
 private theorem cast_aggregate {n k : Nat} (e : n = k) (f : Fin k → Layout) (packed : Bool) :

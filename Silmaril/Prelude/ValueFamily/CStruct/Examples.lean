@@ -71,7 +71,7 @@ example : True := by
 
 section Abstract
 
-variable (F : Type) [Family.{0,0,0} F]
+variable (F : Type) [Family.{_,0,0} F]
 
 example (T : Type) [Intersection T F] (x : T) (t : Tag F) :
     (of abi F x).get t = project F t x := rfl
@@ -80,7 +80,7 @@ example [Ordered F] [l : ∀ t, HasLayoutIn abi (El F t)] : HasLayout (CStruct a
 example [Ordered F] [Labels F] [l : ∀ t, HasLayoutIn abi (El F t)]
     [∀ t, @HasLayoutTreeIn _ abi (El F t) ι (l t)] :
     CReflect.CTypeLikeIn abi (CStruct abi F) ι := inferInstance
-example (G : Type) [Family.{0,0,0} G] (m : Pull F G) (x : CStruct abi G) : CStruct abi F :=
+example (G : Type) [Family.{_,0,0} G] (m : Pull F G) (x : CStruct abi G) : CStruct abi F :=
   m.lift x
 
 end Abstract
