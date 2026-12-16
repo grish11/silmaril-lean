@@ -62,9 +62,10 @@ theorem supports_locked {i : Srt} (f : Fam A (El i) (WStore A (Val A))) (l : A)
   rfl
 
 omit [Nominal A X] in
-private theorem body_acts (g : Registry A L El) (l : A) (c : Tree (heapSig A).R X) :
-    Acts (Registered g) (body El l c) :=
-  acts_embed (P := fun _ => True) (fun a _ => .mem a)
+/-- A lowered heap body has only ordinary memory actions. -/
+theorem body_acts (g : Registry A L El) (l : A) (c : Tree (heapSig A).R X) :
+    Acts (Registered g) (body El l c) := by
+  exact acts_embed (P := fun _ => True) (fun a _ => .mem a)
     ⟨fun _ => True, trivial, fun _ _ _ _ _ => ⟨trivial, fun _ => trivial⟩⟩
 
 omit [Nominal A X] in

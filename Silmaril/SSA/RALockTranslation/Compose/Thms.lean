@@ -40,6 +40,12 @@ theorem supports_locked {i : Srt} (f : Fam A (El i) (WStore A (Val A))) (l : A)
   Proofs.supports_locked f l hk
 
 omit [Nominal A X] in
+/-- A lowered heap body has only ordinary memory actions. -/
+theorem body_acts (g : Registry A L El) (l : A) (c : Tree (heapSig A).R X) :
+    Acts (Registered g) (body El l c) :=
+  Proofs.body_acts g l c
+
+omit [Nominal A X] in
 /-- Every lowered section has registered transfers, even with retirement. -/
 theorem registered_locked (g : Registry A L El) (i : L) (τ : A) (c : Tree (heapSig A).R X) :
     Acts (Registered g) (locked (g.family i) (g.key i) c τ) :=
