@@ -45,4 +45,30 @@ def Specified : Prop := ∀ f, (I.spec f).Valid ((Std.specs N).fresh f)
 
 end Implementation
 
+/-- All finite-heap implementations that satisfy the specifications. -/
+abbrev Class (N : Type) [DecidableEq N] [Infinite N] := {I : Implementation N // I.Specified}
+
+noncomputable def distinguished : Class N := ⟨standard N, Std.specs_valid⟩
+
+open Silmaril.SSA.AssertionCompleteness
+
+noncomputable abbrev models (I : Class N) : Interpretation sig := ⟨N, Heap N, I.val.model⟩
+
+/-- Interpret exactly the same predicate on the same data and states. -/
+def pre {Γ : Ctx sig} (I : Class N) (P : Assn (Std.model N) Γ) : Assn (models N I).model Γ :=
+  ⟨P.sat, P.smul_mem⟩
+
+def post {Γ : Ctx sig} (I : Class N) :
+    {l : sig.LTy} → LTyR (Std.model N) Γ l → LTyR (models N I).model Γ l
+  | _, .arr A P φ => .arr A (pre N I P) φ
+  | _, .prod L M => .prod (post I L) (post I M)
+  | _, .top => .top
+
+/-- All equivariant assertions and exit types in the fixed interpretation. -/
+noncomputable def language : Language (models N) where
+  Pre := Assn (Std.model N)
+  Post := LTyR (Std.model N)
+  pre I _ := pre N I
+  post I _ _ := post N I
+
 end SSA.HeapTypicality
