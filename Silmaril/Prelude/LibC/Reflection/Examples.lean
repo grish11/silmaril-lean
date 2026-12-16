@@ -72,9 +72,23 @@ example : ((treeOf Batch).leafAt? [1, 1, 0, 2]).map (·.offset) = some 81 := by 
 example : (PointerMeta.fields Batch (0 : Fin 1)).either.map Fin.val = [1, 2] := by decide +kernel
 example : CTypeLike Batch CScalar := inferInstance
 example : PointerMeta.Full Batch CScalar := inferInstance
-example {A : Type} (abi : A) [ABI.Aligned abi CScalar] : PointerMeta.FullIn abi Iovec CScalar :=
-  inferInstance
-example {A : Type} (abi : A) [ABI.Aligned abi CScalar] : PointerMeta.FullIn abi Mmsghdr CScalar :=
-  inferInstance
+
+variable {A : Type} (abi : A) [ABI.Aligned abi CScalar]
+
+example : PointerMeta.FullIn abi Timespec CScalar := inferInstance
+example : PointerMeta.FullIn abi Timeval CScalar := inferInstance
+example : PointerMeta.FullIn abi Itimerspec CScalar := inferInstance
+example : PointerMeta.FullIn abi Itimerval CScalar := inferInstance
+example : PointerMeta.FullIn abi Iovec CScalar := inferInstance
+example : PointerMeta.FullIn abi Pollfd CScalar := inferInstance
+example : PointerMeta.FullIn abi Sigval CScalar := inferInstance
+example : PointerMeta.FullIn abi InAddr CScalar := inferInstance
+example : PointerMeta.FullIn abi Sockaddr CScalar := inferInstance
+example : PointerMeta.FullIn abi SockaddrIn CScalar := inferInstance
+example : PointerMeta.FullIn abi Msghdr CScalar := inferInstance
+example : PointerMeta.FullIn abi Mmsghdr CScalar := inferInstance
+example : PointerMeta.FullIn abi KernelTimespec CScalar := inferInstance
+example : PointerMeta.FullIn abi KernelItimerspec CScalar := inferInstance
+example : PointerMeta.FullIn abi FutexWaitv CScalar := inferInstance
 
 end Silmaril.LibC

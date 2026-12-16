@@ -38,6 +38,13 @@ child evidence stays unknown and cannot establish `PointerFree`.
 `FilePtr` declares `FILE` as its target with unspecified nullability.
 `FILE` itself stays opaque and its pointer metadata is unknown.
 
+The [Lake examples](../../../Silmaril/Prelude/LibC/Reflection/Examples.lean)
+check `FullIn` for all 15 declarations under any aligned C scalar ABI.
+This certifies the classification of the declared slots. It does not
+certify that a Lean address carrier fits them or that another platform
+declares the same fields. The original libc typedef tags have no values,
+so `Msghdr` and `Mmsghdr` can be inspected but cannot be constructed.
+
 `TypedPtr T` uses a 64-bit address carrier that can represent zero.
 This says nothing about whether a particular operation accepts null, array
 bounds, ownership, validity or dereferencing. `PointerIn abi P` checks
