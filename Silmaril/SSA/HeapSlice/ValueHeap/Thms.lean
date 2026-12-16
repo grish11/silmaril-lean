@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.HeapSlice.ValueHeap.Algebra
 public import Silmaril.SSA.HeapSlice.BaseChange
 public import Silmaril.SSA.HeapSlice.Parameters
+public import Mathlib.CategoryTheory.Adjunction.Unique
 import Silmaril.Proofs.SSA.HeapSlice.HeapSupport
 
 /-!
@@ -94,6 +95,62 @@ def pinnedFamilies (A : Type) [DecidableEq A] : Family A (ValueHeap A (Val A)) �
   unitIso := Iso.refl _
   counitIso := Iso.refl _
   functor_unitIso_comp _ := rfl
+
+def pinnedPoints : (pinnedFamilies A).functor.obj (points A (Val A)) ≅ pts A where
+  hom := ⟨id, fun _ _ => rfl, fun p => (pinned_single p.1 p.2).symm⟩
+  inv := ⟨id, fun _ _ => rfl, fun p => pinned_single p.1 p.2⟩
+  hom_inv_id := rfl
+  inv_hom_id := rfl
+
+def pinnedUnit : (pinnedFamilies A).functor.obj (unit A (ValueHeap A (Val A))) ≅ unit A (Heap A) :=
+  Iso.refl _
+
+variable (X Y : Family A (ValueHeap A (Val A)))
+
+/-- Both tensor presentations retain exactly the same entries. -/
+def pinnedTensor : (pinnedFamilies A).functor.obj (tensor X Y) ≅
+    tensor ((pinnedFamilies A).functor.obj X) ((pinnedFamilies A).functor.obj Y) where
+  hom := ⟨fun p => ⟨p.fst, p.snd, pinned A p.fp, (pinned_join ..).mpr p.join⟩,
+    fun _ _ => rfl, fun _ => rfl⟩
+  inv := ⟨fun p => ⟨p.fst, p.snd, (pinned A).symm p.fp, (pinned_join ..).mp p.join⟩,
+    fun _ _ => rfl, fun _ => rfl⟩
+  hom_inv_id := rfl
+  inv_hom_id := rfl
+
+/-- The specialization respects the unitors and associator. -/
+noncomputable def pinnedCore : (pinnedFamilies A).functor.CoreMonoidal where
+  εIso := pinnedUnit.symm
+  μIso X Y := (pinnedTensor X Y).symm
+  μIso_hom_natural_left _ _ := rfl
+  μIso_hom_natural_right _ _ := rfl
+  associativity _ _ _ := Hom.ext fun _ => Split.Pair.ext rfl (Split.Pair.ext rfl rfl)
+  left_unitality _ := rfl
+  right_unitality _ := rfl
+
+/-- Strong symmetric monoidal change of presentation. -/
+noncomputable instance pinnedBraided : (pinnedFamilies A).functor.Braided where
+  toMonoidal := pinnedCore.toMonoidal
+  braided _ _ := rfl
+
+/-- Compare right tensoring before and after changing the base. -/
+def pinnedTimes :
+    (separation A (Heap A)).times ((pinnedFamilies A).functor.obj X) ⋙ (pinnedFamilies A).inverse ≅
+      (pinnedFamilies A).inverse ⋙ (separation A (ValueHeap A (Val A))).times X :=
+  NatIso.ofComponents (fun Z =>
+    (pinnedFamilies A).inverse.mapIso (pinnedTensor ((pinnedFamilies A).inverse.obj Z) X).symm)
+    (fun _ => Hom.ext fun _ => Split.Pair.ext rfl rfl)
+
+/-- The two presentations of the function space agree naturally in the result. -/
+def pinnedHom : internalHom X ⋙ (pinnedFamilies A).functor ≅
+    (pinnedFamilies A).functor ⋙ internalHom ((pinnedFamilies A).functor.obj X) :=
+  let e := (pinnedFamilies A).symm.toAdjunction
+  let h := (separation A (Heap A)).adjunction ((pinnedFamilies A).functor.obj X)
+  let v := (separation A (ValueHeap A (Val A))).adjunction X
+  (e.comp v).rightAdjointUniq ((h.comp e).ofNatIsoLeft (pinnedTimes X))
+
+def pinnedWand : (pinnedFamilies A).functor.obj (wand X Y) ≅
+    wand ((pinnedFamilies A).functor.obj X) ((pinnedFamilies A).functor.obj Y) :=
+  (pinnedHom X).app Y
 
 end Comparison
 end Silmaril.SSA.HeapSlice.ValueHeap
