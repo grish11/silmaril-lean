@@ -26,7 +26,7 @@ private theorem next_iff {r : LambdaSSA.Region Φ} {rs : Fin B → LambdaSSA.Reg
       ∃ i v t, y = .block i v t ∧ i < B ∧ JumpAt instr env r rs s x i v t := by
   cases x <;> cases y <;> simp [Next, JumpAt, At, and_left_comm]
 
-private theorem bounds {x : Point α σ} (d : Padding g h) (hx : x.inBounds b) : x.inBounds B := by
+theorem bounds {x : Point α σ} (d : Padding g h) (hx : x.inBounds b) : x.inBounds B := by
   cases x with
   | entry => trivial
   | block => exact Nat.lt_of_lt_of_le hx d.le
