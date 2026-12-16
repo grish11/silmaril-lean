@@ -40,6 +40,16 @@ theorem total_exit (hi : I.mach.NoInvent) (hw : NomSepAlg.W1 A W)
     _ (t.1 h hp g w j).1 n.2 n.1
   exact fun π he => (smul_run π σ).trans (congrArg run (smul_eq_of_fixes_supp he))
 
+/-- The usual return assertion carries an exclusive token with
+no remaining obligations, beside any additional postcondition. -/
+theorem discharged_arr {Γ : Ctx S} {a : S.Ty} (Q : CAssn T (a :: Γ)) (φ : Fx) :
+    Discharged (.arr a ((obsA T (a :: Γ) ⊤ ∅).star Q) φ) := by
+  rintro γ x p O ⟨u, v, hu, _, j⟩
+  have e : u.2 = Obs.obs ⊤ ∅ := hu.2
+  rcases Obs.join_iff.mp j.2 with ⟨bad, _⟩ | ⟨_, same⟩
+  · cases e.symm.trans bad
+  · exact (Obs.obs.inj (same.trans e)).2
+
 private theorem part_support (h : W) :
     supp (𝔸 := A) ((h, emp) : Part A W T.Fml) = supp h := by
   rw [supp_prod, NomSepAlg.supp_emp, Finset.union_empty]

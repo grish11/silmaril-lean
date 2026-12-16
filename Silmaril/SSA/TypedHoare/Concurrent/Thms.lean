@@ -48,6 +48,18 @@ theorem total_exit (hi : I.mach.NoInvent) (hw : NomSepAlg.W1 A W)
     ∃ B x w', I.Mt.withSched.Exits (scheduled (F.lower r) γ) w B x w' :=
   Proofs.total_exit F hi hw ht hp j
 
+/-- The usual return assertion carries an exclusive token with
+no remaining obligations, beside any additional postcondition. -/
+theorem Discharged.arr {Γ : Ctx S} {a : S.Ty} (Q : CAssn T (a :: Γ)) (φ : Fx) :
+    Discharged (.arr a ((obsA T (a :: Γ) ⊤ ∅).star Q) φ) :=
+  Proofs.discharged_arr Q φ
+
+theorem Discharged.prod {Γ : Ctx S} {k l : S.LTy} {K : LTyR T.parts Γ k} {L : LTyR T.parts Γ l}
+    (hK : Discharged K) (hL : Discharged L) : Discharged (.prod K L) := by
+  rintro γ (x | y)
+  · exact hK γ x
+  · exact hL γ y
+
 section Frame
 
 variable {G : I.env (F.context i) → Set W} {sQ sG : I.env (F.context i) → Finset A}
