@@ -21,7 +21,8 @@ variable {𝔸 : Type*} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X
   {D B N : Finset 𝔸} {hs : List W} {qs : List E.Q} {ms : List (Finset 𝔸 × Bool)}
   {J : Tree S.R X → W → Prop}
 
-theorem atom_next {x : Tree S.R X} {g w v : W} (a : Atom M c h e k) (hj : Join h g w) (hs : M.Step c w B x v) :
+theorem atom_next {x : Tree S.R X} {g w v : W} (a : Atom M c h e k)
+    (hj : Join h g w) (hs : M.Step c w B x v) :
     B = ∅ ∧ x = e ∧ Join k g v := by
   obtain ⟨f, κ, rfl, hnext⟩ := a.action
   obtain ⟨_, rfl, st⟩ := hs.of_op_bind

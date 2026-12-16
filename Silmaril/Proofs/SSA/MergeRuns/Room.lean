@@ -77,4 +77,35 @@ theorem insert_iff (l m r : W) :
   cases H [g] (.step hl (.one hr)) with
   | step _ next => exact next.head
 
+private theorem trim (f : Q → W) (mid : List W) {R : W → W → Prop}
+    (rule : ∀ {a b c}, R a b → R b c →
+      (room b ⊆ room a ∨ room b ⊆ room c) ∧ room a ∩ room c ⊆ room b)
+    (sorted : List.Pairwise R (l :: (mid ++ [r]))) :
+    Cov (fun h q => f q ∈ room h) (pre ++ l :: (mid ++ r :: tl)) qs ↔
+      Cov (fun h q => f q ∈ room h) (pre ++ l :: r :: tl) qs := by
+  induction mid with
+  | nil => rfl
+  | cons b mid ih =>
+    obtain ⟨hl, hs⟩ := List.pairwise_cons.mp sorted
+    obtain ⟨hb, rest⟩ := List.pairwise_cons.mp hs
+    have short := ih (List.pairwise_cons.mpr ⟨fun _ hx => hl _ (.tail _ hx), rest⟩)
+    apply Iff.trans _ short
+    have del (n : W) (hn : n ∈ mid ++ [r]) (tail : List W) :
+        Cov (fun h q => f q ∈ room h) (pre ++ l :: b :: n :: tail) qs ↔
+          Cov (fun h q => f q ∈ room h) (pre ++ l :: n :: tail) qs := by
+      obtain ⟨le, ge⟩ := rule (hl b (.head _)) (hb n hn)
+      exact ⟨drop_cov f le, insert_cov f ge⟩
+    cases mid with
+    | nil => exact del r (.head _) tl
+    | cons n tail => exact del n (.head _) (tail ++ r :: tl)
+
+theorem monotone_cov {V Q' : Type*} [SepAlg V] (f : Q' → V) (pre mid tl : List V) (l r : V)
+    (ord : List.Pairwise (fun a b => room a ⊆ room b) (l :: (mid ++ [r])) ∨
+      List.Pairwise (fun a b => room b ⊆ room a) (l :: (mid ++ [r]))) (qs : List Q') :
+    Cov (fun h q => f q ∈ room h) (pre ++ l :: (mid ++ r :: tl)) qs ↔
+      Cov (fun h q => f q ∈ room h) (pre ++ l :: r :: tl) qs := by
+  rcases ord with grows | shrinks
+  · exact trim f mid (fun ab bc => ⟨.inr bc, fun _ g => ab g.1⟩) grows
+  · exact trim f mid (fun ab bc => ⟨.inl ab, fun _ g => bc g.2⟩) shrinks
+
 end SSA.MergeRuns.Proofs

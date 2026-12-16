@@ -21,7 +21,8 @@ variable {𝔸 : Type*} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X
   {D : Finset 𝔸} {x : Tree S.R X}
 
 /-- Read off the residual and the preserved frame of an arbitrary step. -/
-theorem Atom.next {B : Finset 𝔸} {g w v : W} (a : Atom M c h e k) (hj : Join h g w) (hs : M.Step c w B x v) :
+theorem Atom.next {B : Finset 𝔸} {g w v : W} (a : Atom M c h e k)
+    (hj : Join h g w) (hs : M.Step c w B x v) :
     B = ∅ ∧ x = e ∧ Join k g v :=
   Proofs.atom_next a hj hs
 

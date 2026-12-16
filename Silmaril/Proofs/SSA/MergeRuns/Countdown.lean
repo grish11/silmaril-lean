@@ -35,7 +35,8 @@ private theorem prefixes (f : ℕ → W) (n i : ℕ) (k : Option ℕ) (hk : k = 
 
 theorem countdown_finite (M : Machine 𝔸 S W) (f : ℕ → W) (D : Finset 𝔸) (c : Tree S.R X) (n : ℕ) :
     ∃ r qs, Trace M (countdown f) D c emp (0, none) ∅ ∅ c emp r [emp] qs
-      (List.replicate n (∅, true)) ∧ qs.map (countdown (𝔸 := 𝔸) f).frame = (List.range (n + 1)).map f := by
+      (List.replicate n (∅, true)) ∧
+      qs.map (countdown (𝔸 := 𝔸) f).frame = (List.range (n + 1)).map f := by
   obtain ⟨r, qs, t, eq⟩ := prefixes (M := M) (D := D) (c := c) f n 0 none (.inl rfl)
   rw [List.range_eq_range']
   exact ⟨r, _, t, eq⟩

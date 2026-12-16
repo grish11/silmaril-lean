@@ -111,6 +111,15 @@ theorem insert_iff {V : Type*} [SepAlg V] (l m r : V) :
       room l ∩ room r ⊆ room m :=
   Proofs.insert_iff l m r
 
+/-- A finite stretch of monotonically growing or shrinking room can be
+replaced by its endpoints in any surrounding pair of lists. -/
+theorem monotone_cov {V Q' : Type*} [SepAlg V] (f : Q' → V) (pre mid tl : List V) (l r : V)
+    (ord : List.Pairwise (fun a b => room a ⊆ room b) (l :: (mid ++ [r])) ∨
+      List.Pairwise (fun a b => room b ⊆ room a) (l :: (mid ++ [r]))) (qs : List Q') :
+    Cov (fun h q => f q ∈ room h) (pre ++ l :: (mid ++ r :: tl)) qs ↔
+      Cov (fun h q => f q ∈ room h) (pre ++ l :: r :: tl) qs :=
+  Proofs.monotone_cov f pre mid tl l r ord qs
+
 variable {pre tl : List W} {l m n : W}
 
 /-- Replace the finite thread path, preserving the exact environment walk,
@@ -136,6 +145,20 @@ theorem Trace.insert [MulAction (FinPerm 𝔸) E.Q]
     (p : Path M d h B e k (pre ++ l :: m :: n :: tl)) (ge : room l ∩ room n ⊆ room m) :
     Trace M E D d h q B N e k r (pre ++ l :: m :: n :: tl) qs ms :=
   t.replace hI hW g p (Proofs.insert_cov E.frame ge t.covers)
+
+/-- If both paths exist, any finite monotone stretch and its shortcut admit
+exactly the same environment walks to the common residual. -/
+theorem trace_monotone_iff [MulAction (FinPerm 𝔸) E.Q] {mid : List W}
+    (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W) (gc : AKnown E D c h q) (gd : AKnown E D d h q)
+    (pc : Path M c h B e k (pre ++ l :: (mid ++ n :: tl)))
+    (pd : Path M d h B e k (pre ++ l :: n :: tl))
+    (ord : List.Pairwise (fun a b => room a ⊆ room b) (l :: (mid ++ [n])) ∨
+      List.Pairwise (fun a b => room b ⊆ room a) (l :: (mid ++ [n]))) :
+    Trace M E D c h q B N e k r (pre ++ l :: (mid ++ n :: tl)) qs ms ↔
+      Trace M E D d h q B N e k r (pre ++ l :: n :: tl) qs ms := by
+  have cv := monotone_cov E.frame pre mid tl l n ord qs
+  exact ⟨fun t => t.replace hI hW gd pd (cv.mp t.covers),
+    fun t => t.replace hI hW gc pc (cv.mpr t.covers)⟩
 
 /-- Append an observation of the common residual after a finite edit.
 This includes divergence after finite interference and infinitely many marked moves. -/

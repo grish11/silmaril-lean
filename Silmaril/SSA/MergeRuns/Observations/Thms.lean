@@ -73,7 +73,8 @@ variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{0}} {W X 
 realize every finite prefix with entirely marked moves. The thread waits. -/
 theorem countdown_finite (M : Machine 𝔸 S W) (f : ℕ → W) (D : Finset 𝔸) (c : Tree S.R X) (n : ℕ) :
     ∃ r qs, Trace M (countdown f) D c emp (0, none) ∅ ∅ c emp r [emp] qs
-      (List.replicate n (∅, true)) ∧ qs.map (countdown (𝔸 := 𝔸) f).frame = (List.range (n + 1)).map f :=
+      (List.replicate n (∅, true)) ∧
+      qs.map (countdown (𝔸 := 𝔸) f).frame = (List.range (n + 1)).map f :=
   Proofs.countdown_finite M f D c n
 
 /-- Despite arbitrarily long marked prefixes, no thread can witness infinitely
