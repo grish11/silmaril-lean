@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.RunInvariance.ReadOnly.Thms
+public import Silmaril.SSA.RunInvariance.Calculus.Thms
 
 /-!
 # Read-only invariance on SC pool runs
