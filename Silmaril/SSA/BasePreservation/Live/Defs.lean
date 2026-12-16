@@ -33,4 +33,14 @@ def Exposes (σ : Subst s.Γ Δ) : Prop :=
     let γ := (model N).substEnv σ δ
     p ∈ s.P.sat γ ∧ a ∈ supp δ ∧ a ∉ supp γ ∧ ¬ Unbound s γ p
 
+/-- Per-replacement criterion for arbitrary proofs. `safe` uses the producer's
+actual behavior. `certified` permits an escaping name via a syntactic certificate. -/
+inductive Tracked : Site.J N → Prop
+  | infer {X : Site.J N → Prop} {b j} : b ≠ .replace →
+      Step (specs N) (HeapTypicality.effects N) X b j →
+      (∀ i, X i → Tracked i) → Tracked j
+  | safe (s : Site N) : ReturnsUnbound s → Tracked s.produce → Tracked s.left → Tracked s.right →
+      Tracked s.equation
+  | certified (s : Site N) : Producer s.Q s.c s.P → Tracked s.left → Tracked s.right → Tracked s.equation
+
 end SSA.BasePreservation.Live
