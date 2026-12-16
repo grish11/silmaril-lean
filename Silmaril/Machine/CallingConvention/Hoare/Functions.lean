@@ -30,6 +30,19 @@ abbrev boundary : Function.Boundary A ⟨fun _ => S, E, eval⟩ where
 theorem boundary_repr (i : F.Input) (o : F.Output) :
     (boundary A eval cc v p).repr i o = representation cc v p := rfl
 
+/-- The snapshot and the register reads uniquely identify the caller. -/
+theorem separated : (boundary A eval cc v p).Separated :=
+  fun h k => h.snapshot.trans k.snapshot.symm
+
+/-- A composable refinement of the admitted machine contracts.
+Inputs are pairs of a logical call and a proof it has an entry. -/
+def refinement :=
+  let D := boundary A eval cc v p
+  D.onAdmitted.refinement (D.separated_onAdmitted (separated A eval cc v p))
+
+theorem exact_refinement : Transport.Exact (refinement A eval cc v p) :=
+  (boundary A eval cc v p).exact_onAdmitted (separated A eval cc v p)
+
 /-- Normal and exceptional returns have different ABI obligations. The
 original snapshot is available in both branches. -/
 def checkExit (s : S) (q : Result cc W B ⊕ E → Prop) : S ⊕ E → Prop

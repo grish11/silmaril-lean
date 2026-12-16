@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Logic.Hoare.Function.Lowering
+public import Silmaril.Logic.Hoare.Function.Transport
 
 /-!
 # Callable functions in typed Hoare logic
