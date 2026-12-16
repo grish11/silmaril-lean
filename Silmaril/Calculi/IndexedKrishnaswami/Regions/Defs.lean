@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Calculi.IndexedKrishnaswami.Regions.Separation
+public import Silmaril.SSA.MLIR.Institution.Syntax.Defs
 public import Silmaril.SSA.IndexedProducts.Coherence
 
 /-!
@@ -16,6 +16,8 @@ alphabet. Projection and pointwise application build the functions in code.
 namespace SSA.Indexed.MLIR.Regions
 
 open Silmaril.MLIR.Institution
+
+abbrev Vocabulary := Silmaril.MLIR.Institution.Signature true
 
 variable {S : Vocabulary} {n m : Nat} {a : OpArity true}
 
@@ -52,10 +54,11 @@ inductive Prim (S : Vocabulary) :
     {b : OpArity false} → Silmaril.MLIR.Institution.Profile b (Wire S) → Type where
   | proj {n : Nat} (Γ : Fin n → S.Ty) (i : Fin n) :
     Prim S (profile (fun _ : Fin 0 => arrow Γ (Γ i)) (fun _ : Fin 1 => arrow Γ (Γ i)))
-  | call {a : OpArity true} {p : Prof S a} (o : S.Op p) {X : Fin (width a) → Wire S} (h : X = slot p data ∘ order a) :
-    Prim S (profile X (data ∘ p.result))
-  | lift {n : Nat} (Γ : Fin n → S.Ty) {a : OpArity true} {p : Prof S a} (o : S.Op p) {X : Fin (width a) → Wire S}
-    (h : X = slot p (arrow Γ) ∘ order a) : Prim S (profile X (arrow Γ ∘ p.result))
+  | call {a : OpArity true} {p : Prof S a} (o : S.Op p) {X : Fin (width a) → Wire S}
+    (h : X = slot p data ∘ order a) : Prim S (profile X (data ∘ p.result))
+  | lift {n : Nat} (Γ : Fin n → S.Ty) {a : OpArity true} {p : Prof S a} (o : S.Op p)
+    {X : Fin (width a) → Wire S} (h : X = slot p (arrow Γ) ∘ order a) :
+    Prim S (profile X (arrow Γ ∘ p.result))
 
 def target (S : Vocabulary) : Silmaril.MLIR.Institution.Signature false := ⟨Wire S, Prim S⟩
 
@@ -75,15 +78,19 @@ is read. Nested bodies reset the parameter context at each binder. -/
 def freeze {n : Nat} {Γ : Fin n → S.Ty} {s : S.Ty} : Term S Γ s → Term (target S) Θ (arrow Γ s)
   | .var i => .app (S := target S) (Prim.proj Γ i) (fun j => Fin.elim0 j) (fun r => Fin.elim0 r) 0
   | .app (a := a) (p := p) o args bodies i =>
-    .app (S := target S) (Prim.lift Γ o rfl) (fun k => children (V := Term (target S) Θ) (p := p) (out := arrow Γ)
-      (fun j => freeze (args j)) (fun r j => freeze (bodies r j)) (order a k)) (fun r => Fin.elim0 r) i
+    .app (S := target S) (Prim.lift Γ o rfl)
+      (fun k => children (V := Term (target S) Θ) (p := p) (out := arrow Γ)
+        (fun j => freeze (args j)) (fun r j => freeze (bodies r j)) (order a k))
+      (fun r => Fin.elim0 r) i
 
 /-- Direct computation in the outer block. Only the isolated children are frozen. -/
 def direct {s : S.Ty} : Term S Γ s → Term (target S) (data ∘ Γ) (data s)
   | .var i => .var i
   | .app (a := a) (p := p) o args bodies i =>
-    .app (S := target S) (Prim.call o rfl) (fun k => children (V := Term (target S) (data ∘ Γ)) (p := p) (out := data)
-      (fun j => direct (args j)) (fun r j => freeze (bodies r j)) (order a k)) (fun r => Fin.elim0 r) i
+    .app (S := target S) (Prim.call o rfl)
+      (fun k => children (V := Term (target S) (data ∘ Γ)) (p := p) (out := data)
+        (fun j => direct (args j)) (fun r j => freeze (bodies r j)) (order a k))
+      (fun r => Fin.elim0 r) i
 
 def lower (b : Block S Γ Δ) : Block (target S) (data ∘ Γ) (data ∘ Δ) :=
   fun i => direct (b i)

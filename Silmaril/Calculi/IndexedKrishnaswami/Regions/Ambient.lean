@@ -50,7 +50,8 @@ def restrictModels :
 
 /-- A morphism to the unrestricted first-order institution along the
 signature compiler. Its models go forward by the standard interpretation. -/
-def morphism : Inst.Hom ⟨_, institution⟩ ⟨_, Silmaril.MLIR.Institution.institution (withRegions := false)⟩ :=
+def morphism :
+    Inst.Hom ⟨_, institution⟩ ⟨_, Silmaril.MLIR.Institution.institution (withRegions := false)⟩ :=
   ⟨signatures, restrictModels⟩
 
 noncomputable def fromImage (b : Presentation) : b.institution ⟶ institution :=

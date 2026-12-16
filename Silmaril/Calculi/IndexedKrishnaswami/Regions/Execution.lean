@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Calculi.IndexedKrishnaswami.Regions.Signature
+public import Silmaril.Calculi.IndexedKrishnaswami.Regions.Separation
 import Silmaril.Proofs.Calculi.IndexedKrishnaswami.Regions.Execution
 
 /-! # Evaluating the generated first-order code -/

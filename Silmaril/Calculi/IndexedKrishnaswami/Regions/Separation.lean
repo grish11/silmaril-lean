@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.MLIR.Institution.Syntax.Defs
+public import Silmaril.Calculi.IndexedKrishnaswami.Regions.Defs
 
 /-!
 # Separating total interpretations for isolated MLIR expressions
@@ -16,8 +16,6 @@ the complete syntax of a term evaluated on its formal arguments.
 namespace SSA.Indexed.MLIR.Regions
 
 open Silmaril.MLIR.Institution
-
-abbrev Vocabulary := Silmaril.MLIR.Institution.Signature true
 
 namespace Probe
 

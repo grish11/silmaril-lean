@@ -55,8 +55,10 @@ theorem graph_correct (u : Silmaril.MLIR.Institution.Block S Γ Δ) :
 Certificates compare all finite exits in the indicated model. -/
 theorem validate (M : Model S) (e : Equation S)
     (u v : Silmaril.Isotope.LambdaSSA.Region (Op (sig (target S))))
-    (hu : exits (standard M) (data ∘ e.context) u = exits (standard M) (data ∘ e.context) (region (lower e.lhs)))
-    (hv : exits (standard M) (data ∘ e.context) v = exits (standard M) (data ∘ e.context) (region (lower e.rhs))) :
+    (hu : exits (standard M) (data ∘ e.context) u =
+      exits (standard M) (data ∘ e.context) (region (lower e.lhs)))
+    (hv : exits (standard M) (data ∘ e.context) v =
+      exits (standard M) (data ∘ e.context) (region (lower e.rhs))) :
     e.Holds M ↔ exits (standard M) (data ∘ e.context) u = exits (standard M) (data ∘ e.context) v :=
   (satisfaction M e).symm.trans (Silmaril.MLIRSSA.validate (standard M) (equation e) u v hu hv)
 
