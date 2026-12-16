@@ -1,8 +1,10 @@
 module
 
 public import Silmaril.SSA.Refinement.Observations.Defs
+public import Silmaril.SSA.KrishnaswamiExtensions.Thread.PoolUnbridge.Thms
 import Silmaril.Proofs.SSA.Refinement.Observations.Basic
 import Silmaril.Proofs.SSA.Refinement.Observations.Replace
+import Silmaril.Proofs.SSA.Refinement.Observations.Completion
 
 /-!
 # Open-pool refinement with extra tests
@@ -65,5 +67,25 @@ theorem Order.replace (hW : NomSepAlg.W1 A W) (hM : ∀ a, M.PersAct a)
     (ho : StopOk sem Sp (σ.tok.val t)) :
     PoolOrder M sem tests E D σ (σ.setThr t c' p) q :=
   Proofs.replace hW hM hE hI hsem hf h hd ht hk hg ho
+
+variable {v : Finset A × Cfg A S W F X × E.Q}
+
+/-- After any finite run below return there is no autonomous divergence.
+If a thread remains, the pool itself can step, even if the environment can move. -/
+theorem Order.progress (sep : Separates tests) (h : Order M sem tests Sp s c (Tree.ret x) p)
+    (hd : s ⊆ D) (hk : Start E D T t p o q) (ho : StopOk sem Sp o)
+    (hf : Fits sem (Cfg.one T t c p o) (E.part q))
+    (hr : (sys M sem E).Reach (D, Cfg.one T t c p o, q) v) :
+    ¬ (sys M sem E).Div v ∧ (v.2.1.pool.dom ≠ ∅ → ∃ w, (sys M sem E).step v w) :=
+  Proofs.progress sep h hd hk ho hf hr
+
+/-- Every autonomous prefix below return extends by steps alone to the exact
+configuration of the return, with possibly more known names. -/
+theorem Order.finish (sep : Separates tests) (h : Order M sem tests Sp s c (Tree.ret x) p)
+    (hd : s ⊆ D) (hk : Start E D T t p o q) (ho : StopOk sem Sp o)
+    (hf : Fits sem (Cfg.one T t c p o) (E.part q))
+    (hr : (sys M sem E).SReach (D, Cfg.one T t c p o, q) v) :
+    ∃ D', (sys M sem E).SReach v (D', Cfg.oneRet T t x p o, q) :=
+  Proofs.finish sep h hd hk ho hf hr
 
 end SSA.Refinement.Observations
