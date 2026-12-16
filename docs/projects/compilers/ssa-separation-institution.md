@@ -9,7 +9,13 @@ The process semantics, institution, proofs and counter example below are
 new Silmaril work. They make no changes to Krishnaswami’s definitions or
 claims about the status of his proofs.
 
-## What the proofs establish
+For Krishnaswami’s actual terms, see the
+[λ_lab, SSA and release/acquire adapters](ssa-institution-adapters.md).
+That guide covers total correctness, dynamic locks, thread handles and
+the comparison of the two schedulers. This page describes the small
+process model and the general presentation used by the adapters.
+
+## What the counter proofs establish
 
 Two threads each read a shared counter and then write the value they read
 plus one. Without a lock both can read first, losing an update. Under a
@@ -93,7 +99,7 @@ to `Q`.
   a name is implemented by compound code. `conservative` reflects base
   consequence without extra hypotheses.
 
-## Source correspondence and limits
+## Source correspondence and limits of the process model
 
 The Markdown paths below are relative to the pinned source’s `notes/`
 (Git tree `43827986279683deda31840d282da8ceae14231f`). The Lean paths
@@ -104,24 +110,17 @@ are relative to `lean/SSA/`.
 | `lab-assertions.md` §§2, 5–7, `lab-assertions-theory.md` §7 | Preconditions and exit-indexed postconditions. Substitution of program names with model pullback. No substitution through λ_lab binders or preservation of source equations and effects is claimed. |
 | `lab-assertions-par.md` §§6–8, 10.8 and `concurrent/model.md` §§5.7–5.8 | Partial safety under changing frames, with a state-indexed shared invariant. The closest direct source judgment is `SSA.Machine.Safe` in `Par/Safe.lean`. |
 | `concurrent/syntax.md` §§3.11–3.12, `concurrent/proofs-safety.md` K3–K5 | Structured fork/join corresponds to the derived `par` pattern. There is one static mutex. No named handles, detach, dynamic locks, fractions or obligation levels are modeled. |
-| `concurrent/model.md` §§5.10–5.12, `concurrent/lean.md` | A source-specific interpretation can use `SafeD` or `SSA.Ref.CValidReg` directly. The generic presentation imposes no soundness laws on a supplied judgment. |
+| `concurrent/model.md` §§5.10–5.12, `concurrent/lean.md` | The adapters interpret `SafeD` and `SSA.Ref.CValidReg`. The generic presentation imposes no soundness laws on a supplied judgment. |
 | `lab-assertions-par.md` §9, `Model/RAModel.lean`, `Model/RALock.lean` | For a release/acquire interpretation, use `SSA.RA.WStore` with its well-formed joins and retain view transfer at synchronization. The counter uses ordinary partial stores. |
 
-For a λ_lab interpretation, fix a signature, context and label sort.
-Index worlds by interpretations and environments, name the actual code,
-and use the label values as exits. The algebra in `SSA.SepAlg` supplies
-the join and unit for `Resource`. The converse associativity direction
-follows by commutativity, and the unit equivalence by functionality.
-Nominal support, fresh names, stop postconditions and token ownership
-must remain in the source judgment. Connecting it to `Process.Triple`
-would require a separate proof respecting those indices. No such
-equivalence, RA specialization, or soundness theorem for the full
-λ_lab calculus is asserted here.
+The adapters use Krishnaswami’s judgments for nominal support, fresh
+names, stop postconditions and obligations. We have no equivalence
+between those judgments and `Process.Triple`.
 
-Blocking and divergence are allowed. The generic rules establish no
-progress, fairness, absence of deadlock, contextual equivalence or
-completeness. An initial composition must exist for a run theorem to
-apply. The counter proves existence explicitly.
+The process model allows blocking and divergence. Its generic rules
+establish no progress, fairness, absence of deadlock, contextual
+equivalence or completeness. An initial composition must exist for
+a run theorem to apply. The counter proves existence explicitly.
 
 ## References and checks
 
