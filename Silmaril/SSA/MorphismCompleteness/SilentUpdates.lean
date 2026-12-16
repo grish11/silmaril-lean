@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.MorphismCompleteness.Update
+import Silmaril.SSA.Krishnaswami.Iter.SubstLemmas.Thms
 
 import Silmaril.Proofs.SSA.MorphismCompleteness.SilentUpdates
 
@@ -44,5 +45,22 @@ No nonblocking or read-only region grades are needed. -/
 theorem update_control {δ : e.E (A :: Γ)} (det : e.pred .det δ) :
     Control sg e L (realize I (update f v)) (realize I (loop .unit)) P :=
   Proofs.update_control f v sg e L P det
+
+/-- The payload need only be fixed on the admitted inputs. No
+predicate on any region grade is needed for this use of congruence. -/
+theorem fixed_control (ok : P.Entails ((Assn.eq f (.var .z)).subst v)) :
+    Control sg e L (realize I (update f v)) (realize I (loop .unit)) P :=
+  Proofs.fixed_control f v sg e L P ok
+
+/-- One unfolding changes only the starting payload. -/
+theorem update_step :
+    Control sg e L (realize I (update f v)) (realize I (update f (f.subst₁ v))) P :=
+  Proofs.update_step f v sg e L P
+
+/-- A finite bound on the time to reach a fixed point gives a proof
+for every bare algebra, including `blind`. The program still diverges. -/
+theorem stable_control (n : ℕ) (ok : P.Entails ((Assn.eq f (.var .z)).subst (after f v n))) :
+    Control sg e L (realize I (update f v)) (realize I (loop .unit)) P :=
+  Proofs.stable_control f v sg e L P n ok
 
 end Silmaril.SSA.MorphismCompleteness.Grades

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.MorphismCompleteness.Update
+import Silmaril.SSA.Krishnaswami.Iter.SubstLemmas.Thms
 
 /-!
 # Silent iteration with arbitrary pure updates
@@ -97,5 +98,78 @@ theorem update_control {δ : e.E (A :: Γ)} (det : e.pred .det δ) :
   have finish : Control sg e L (.app (h.ssubst (.fix .stoup b)) v) (realize I (loop .unit)) .top :=
     ⟨_, ControlEq.arrBeta (v := v) (d1 := dh.app v (weak e _)) (d2 := endpt)⟩
   exact ⟨_, (eq.transReg finish.choose_spec).conseqEq (h2 := fun _ _ _ => trivial)⟩
+
+/-- The payload need only be fixed on the admitted inputs. No
+predicate on any region grade is needed for this use of congruence. -/
+theorem fixed_control (ok : P.Entails ((Assn.eq f (.var .z)).subst v)) :
+    Control sg e L (realize I (update f v)) (realize I (loop .unit)) P := by
+  let Q : Assn I (A :: Γ) := .eq f (.var .z)
+  let φ := e.fx (e.inhale (Γ := A :: Γ))
+  let M := LTyR.arr A Q φ
+  let K := LTyR.prod L M
+  let x : Tm S .pure (A :: Γ) A := .var .z
+  have guard (z : Tm S .pure (A :: Γ) A) (hz : ∀ γ, (Q.sat γ).Nonempty → I.val z γ = γ.2) :
+      Der sg e (.reg .part K.wk (.app (.snd .stoup) z) Q e.inhale) := by
+    apply ((Der.snd (L := K.wk) .stoup).app z (Fx.le_refl φ)).conseq
+    rintro ⟨γ, a⟩ w hw
+    change w ∈ Q.sat (γ, I.val z (γ, a))
+    rw [hz _ ⟨w, hw⟩]
+    exact hw
+  have hx : ∀ γ, (Q.sat γ).Nonempty → I.val f γ = I.val x γ := fun _ ⟨_, h⟩ => h
+  have ident (γ : I.env (A :: Γ)) : I.val x γ = γ.2 := by simp only [x, Model.val, Model.var]
+  have a := guard f (fun γ h => (hx γ h).trans (ident γ))
+  have b := guard x (fun γ _ => ident γ)
+  let z : RTm I (A :: A :: Γ) (.prod l (.arr A)) .reg := .app (.snd .stoup) (.var .z)
+  have sub (u : Tm S .pure (A :: Γ) A) : z.subst₁ u = .app (.snd .stoup) u := by
+    simp [z, RTm.subst₁, RTm.subst, Tm.subst, Subst.cons]
+  have eq : Control sg e K.wk (.app (.snd .stoup) f) (.app (.snd .stoup) x) Q := by
+    rw [← sub f, ← sub x]
+    exact ⟨_, ControlEq.rewrite (r := z) (h1 := hx) (d2 := (sub f).symm ▸ a)
+      (d3 := (sub x).symm ▸ b)⟩
+  have eta : ∃ d : Der sg e (.eqLab K (body I l x) (.snd .stoup) M), ControlEq d :=
+    ⟨_, ControlEq.arrEta (d1 := b.lam) (d2 := .snd .stoup)⟩
+  have edge := (eq.choose_spec.congLam (L := K) (φ := φ)).transLab eta.choose_spec
+  have st : Der sg e (.lab .part L .stoup L) := .stoup
+  have unfold := (ControlEq.reflLab (d1 := st)).congFix edge
+  have region := (unfold.congApp (v := v) (v' := v) (h2 := fun _ => rfl)).conseqEq (h2 := ok)
+  exact ⟨_, region.transReg (loop_control sg e L v .unit P).choose_spec⟩
+
+/-- One unfolding changes only the starting payload. -/
+theorem update_step :
+    Control sg e L (realize I (update f v)) (realize I (update f (f.subst₁ v))) P := by
+  let φ := e.fx (e.inhale (Γ := A :: Γ))
+  let M : LTyR I Γ (.arr A) := .arr A .top φ
+  let t := run I l f
+  let r : RTm I (A :: Γ) l .reg := .app (.snd (.pair .stoup t.wk)) f
+  have d : Der sg e (.lab .part L t M) := run_grade f sg e L _
+  have inner : Der sg e (.lab .part L.wk (t.wk (A := A)) (.arr A .top (e.fx e.inhale))) :=
+    run_grade f.wk₁ sg e L.wk e.inhale
+  have dt : Der sg e (.lab .part L (.lam r) M) :=
+    .lam ((Der.snd (.pair .stoup inner)).app f (weak e _))
+  have eq := ControlEq.fixBeta (s := .stoup) (t := body I l f) (d1 := d) (d2 := dt)
+  have start := eq.congApp (v := v) (v' := v) (h2 := fun _ => rfl)
+  have simpR : r.subst₁ v = .app (.snd (.pair .stoup t)) (f.subst₁ v) := by
+    change RTm.app (.snd (.pair .stoup (run I l (f.wk₁.subst ((Subst.id Γ).cons v).lift))))
+      (f.subst₁ v) = _
+    rw [Tm.wk₁_subst_cons_lift, Subst.lift_id, Tm.subst_id]
+  have dr : Der sg e (.reg .part L (r.subst₁ v) .top e.inhale) := by
+    rw [simpR]
+    exact (Der.snd (.pair .stoup d)).app _ (weak e _)
+  have beta : Control sg e L (.app (.lam r) v) (r.subst₁ v) .top :=
+    ⟨_, ControlEq.arrBeta (d1 := dt.app v (weak e _)) (d2 := dr)⟩
+  rw [simpR] at beta
+  have proj := ControlEq.andBeta2 (d1 := .snd (.pair .stoup d)) (d2 := d)
+  have endpt := proj.congApp (v := f.subst₁ v) (v' := f.subst₁ v) (h2 := fun _ => rfl)
+  exact ⟨_, ((start.transReg beta.choose_spec).transReg endpt).conseqEq (h2 := fun _ _ _ => trivial)⟩
+
+/-- A finite bound on the time to reach a fixed point gives a proof
+for every bare algebra, including `blind`. The program still diverges. -/
+theorem stable_control (n : ℕ) (ok : P.Entails ((Assn.eq f (.var .z)).subst (after f v n))) :
+    Control sg e L (realize I (update f v)) (realize I (loop .unit)) P := by
+  have steps (k : ℕ) : Control sg e L (realize I (update f v)) (realize I (update f (after f v k))) P := by
+    induction k with
+    | zero => exact ⟨_, .reflReg (d1 := update_typed f v sg e L P e.one)⟩
+    | succ k ih => exact ⟨_, ih.choose_spec.transReg (update_step f (after f v k) sg e L P).choose_spec⟩
+  exact ⟨_, (steps n).choose_spec.transReg (fixed_control f (after f v n) sg e L P ok).choose_spec⟩
 
 end Silmaril.SSA.MorphismCompleteness.Grades.Proofs
