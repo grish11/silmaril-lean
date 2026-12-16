@@ -76,6 +76,76 @@ escape after ownership returns to the lock. The two replies need not
 be distinct. See [retained names](../RetainedNames/README.md) for the
 fault in the client that assumes otherwise.
 
+## What crosses a release
+
+The scheduled triple gives a postcondition for each thread. The next
+results describe the **actual store** and the value carried from one
+owner to another in §§8.6–7 and 9.4(d).
+
+| Step in the named machine | Effect |
+| --- | --- |
+| Former owner forks l | Copy the entire view U to fresh n. |
+| Exhale the registered family | Insert the free bit. Memory stays in place. |
+| Take the same family | Require and erase the bit. Memory stays in place. |
+| New owner joins (l, ρ) | At l store the pointwise maximum of U and the arriving view T. Consume ρ. |
+
+[Dispatch](Dispatch/Thms.lean) proves both directions for transfers and
+memory operations. [`Handoff`](Handoff/Defs.lean) is this adjacent
+sequence of four individual global steps. `handoff_iff`,
+`handoff_exists` and `handoff_store` characterize it and give its
+exact final store. Distinct present views suffice for existence.
+The free bit alone does not certify ownership. Global release even
+allows an already free lock. In the intended use the lock starts held.
+
+[`handoff_owned`](Partition/Thms.lean) takes an initial split into
+the current sender, current receiver and an arbitrary compatible
+external frame. Partition the sender's heap into its private heap and
+a disjoint guarded heap in the registered invariant. After fork the
+lock part satisfies the registry. After join, the new owner sees its
+private heap **and the very same guarded heap** at l. The sender
+keeps its heap at n and the frame is unchanged. `fork_owned` and
+`join_owned` also apply separately with different frames.
+
+The read guarantee needs less. [`Visible`](Visible/Defs.lean) records
+currency at **one** location. `visible_in_frame` derives it from
+ownership, `publish` proves strict append by a current writer, and
+`handoff_read` gives the exact set of next read replies. The reader
+may arrive stale. Intervening steps that leave both the lock view and
+the guarded history unchanged preserve visibility by `visible_of_eq`.
+These lemmas give no guarantee that an intervening owner left a value
+unchanged or that any particular thread runs next.
+
+[`compare_reads`](Compare/Thms.lean) uses the post-write state from
+[`SeparationComparison.History.after_write`](../SeparationComparison/History/Thms.lean).
+Without the protocol a reader in that state can still select either
+message. A handoff is possible, and after **every** such handoff a
+read is enabled and returns exactly the new value. This is a comparison
+of operations from a common state, without any scheduler fairness premise.
+
+## Histories and the limits of heap assertions
+
+- [`history_prefix`, `scheduled_prefix`](Growth/Thms.lean) work even
+  without thread triples, under the registered action discipline and
+  with a global free-lock component. Every old timestamp keeps its
+  payload and published view. Every inserted message is stamped at
+  its own location. A stale write can fill a gap. `messages_iff`
+  characterizes preservation of the §9.4(e) one-location protocol
+  exactly by the old invariant and permission for the inserted values.
+- [`lock_observes_heap`, `indistinguishable`](Limits/Thms.lean)
+  show why this does not turn §9.4(d) heap assertions into general
+  history assertions. Initializing to 1 and writing 1 over 0 give
+  the same current heap. Only the former satisfies the protocol
+  requiring 1 in **every** message.
+- [`indexed_not_functional`](Limits/Thms.lean) addresses the proposed
+  §11.4 variant in which the thread keeps its key. For **any** nonempty
+  heap assertion G, a family accepting every exact representation of
+  G indexed by its view key fails even `Fam.Functional`. Put one heap
+  beside two zero views. Either view can accompany the same histories
+  in a part of that whole. The two replies differ. Thus the proposed
+  family cannot meet the pinned release or single-index registry rules
+  unmodified. This does not rule out adding a unique ownership token
+  or changing the protocol.
+
 ## Boundaries
 
 - This is a compositional rule for bracketed sections with ordinary
@@ -119,4 +189,20 @@ example : (raLockM ℕ (Val ℕ) One).Triple (readTwice 0 1 2)
 example : ((resource 0 (LockNames.listFam (2 : ℕ))).sat ()).Nonempty := by
   obtain ⟨w, hw, _⟩ := pointer_realizable (0 : ℕ) 2 3 (by decide) (by decide) (by decide)
   exact ⟨w, hw⟩
+
+#check scheduled_prefix
+#print axioms handoff_owned
+#print axioms compare_reads
+#print axioms indexed_not_functional
+
+example :
+    let g := cellRegistry (0 : ℕ) 2
+    let M := Machine.lockMachine g.locks
+    ∃ s a z, Handoff g () 1 s ∅ a z ∧
+      (∃ t, M.Step (memOp One ⟨.read, (1, 2)⟩) (s, Free.some ∅) ∅ (Tree.ret (.num 7)) t) ∧
+      (∀ b, (∃ t, M.Step (memOp One ⟨.read, (0, 2)⟩) z ∅ (Tree.ret b) t) ↔ b = .num 9) := by
+  obtain ⟨s, _, raw, ⟨a, z, hand⟩, sync⟩ := compare_reads (l := 0) (ρ := 1) (x := 2)
+    (by decide) (by decide) (by decide) 7 9 (SepAlg.join_emp _)
+  refine ⟨s, a, z, hand, raw _ (.inl rfl), fun b => ?_⟩
+  exact (sync a z hand ∅ b).trans (and_iff_right rfl)
 ```
