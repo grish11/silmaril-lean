@@ -62,4 +62,11 @@ def handleSem (a : 𝔸) : Set (Part 𝔸 (World 𝔸) 𝔸) := {hdl (World 𝔸
 def lockPost (a : 𝔸) : Set (𝔸 × Part 𝔸 (World 𝔸) 𝔸) :=
   {y | y.2 = cell (World 𝔸) y.1 (LCell.full false a)}
 
+/-- Join the given child and return unit. -/
+noncomputable def joinTree (a : 𝔸) : Tree (thrSig 𝔸 (sig 𝔸)).R Unit :=
+  Tree.node ⟨.inr .join, a⟩ fun _ => Tree.ret ()
+
+/-- A name-sensitive level function permitted by the abstract model. -/
+def levelAt (a : 𝔸) (φ : 𝔸 ⊕ Unit) : ℕ := if φ = .inl a then 0 else 1
+
 end SSA.Machine.SafeTransfer.Examples

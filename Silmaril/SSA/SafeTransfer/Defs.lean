@@ -57,6 +57,12 @@ def MovesPost {Y : Type u} [MulAction (FinPerm 𝔸) Y] (π : FinPerm 𝔸)
     (Q Q' : Finset ℕ → Finset 𝔸 → Set Y) : Prop :=
   ∀ O D y, y ∈ Q O D → π • y ∈ Q' O (D.map π.toEmbedding)
 
+/-- Rename the resources and results and read the original postcondition
+at the inverse image of the known names. The lockset stays fixed. -/
+def permutePost {Y : Type u} [MulAction (FinPerm 𝔸) Y] (π : FinPerm 𝔸)
+    (Q : Finset ℕ → Finset 𝔸 → Set Y) : Finset ℕ → Finset 𝔸 → Set Y :=
+  fun O D => π • Q O (D.map π⁻¹.toEmbedding)
+
 /-- Sufficient support bounds for forgetting names. Check only the types of
 allocations present in the tree using `Acts`. A lock invariant may name its
 owned resources. No other operation constrains the formula language. -/

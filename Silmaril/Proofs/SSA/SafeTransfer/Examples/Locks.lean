@@ -147,4 +147,48 @@ theorem Proofs.lock_rename (π : FinPerm 𝔸) (a : 𝔸) (E : Finset 𝔸) (ha 
   rw [Proofs.lockTree_supported ∅ π (by simp), smul_hdl] at ht
   exact ht
 
+omit [Infinite 𝔸] in
+private theorem smul_joinTree (π : FinPerm 𝔸) (a : 𝔸) :
+    π • joinTree 𝔸 a = joinTree 𝔸 (π a) := by
+  unfold joinTree
+  rw [Tree.smul_node_mk (X := Unit) (S := thrSig 𝔸 (sig 𝔸)) π (.inr .join) a]
+  congr 1
+  funext _
+  exact Tree.smul_ret (S := thrSig 𝔸 (sig 𝔸)) π ()
+
+theorem Proofs.join_at_level_zero (a : 𝔸) :
+    (machine 𝔸).SafeTot True (emptySem 𝔸) (levelAt 𝔸 a) (fun _ _ => Set.univ)
+      (fun _ _ => ∅) {a} (joinTree 𝔸 a) (hdl (World 𝔸) a (.inl a)) 1 ∅ := by
+  have hc : Supports (↑({a} : Finset 𝔸) : Set 𝔸) (joinTree 𝔸 a) := by
+    intro π hπ
+    rw [smul_joinTree, hπ a (Finset.mem_singleton_self a)]
+  refine safeTot_join hc (join_comm (join_emp _)) (fun _ => ?_) (fun _ _ _ _ => ?_)
+  · simp [Below, levelAt]
+  · exact safeTot_ret (fun π _ => Tree.smul_ret (S := thrSig 𝔸 (sig 𝔸)) π ()) (Set.mem_univ _)
+
+theorem Proofs.same_level_map_fails (π : FinPerm 𝔸) (a : 𝔸) (ha : π a ≠ a)
+    {Q : PostT 𝔸 (World 𝔸) (𝔸 ⊕ Unit) Unit} {Sp : PostP 𝔸 (World 𝔸) (𝔸 ⊕ Unit)} :
+    ¬ (machine 𝔸).SafeTot True (emptySem 𝔸) (levelAt 𝔸 a) Q Sp
+      (({a} : Finset 𝔸).map π.toEmbedding) (π • joinTree 𝔸 a)
+      (π • hdl (World 𝔸) a (Sum.inl a : 𝔸 ⊕ Unit)) 1 ∅ := by
+  rw [smul_joinTree, smul_hdl]
+  intro hs
+  obtain ⟨φ, p, hj, hb, _⟩ := hs.unfold.join (π a) (fun _ => Tree.ret ()) rfl
+  have hm := hdl_sub (Sub.of_join_right hj)
+  rw [hdl, FMap.val_single_self] at hm
+  have he : Sum.inl (π a) = φ := congrArg Excl.val (Option.some.inj hm)
+  have ht := (hb trivial).1
+  rw [← he, levelAt, ite_eq_right (fun h => ha (Sum.inl.inj h))] at ht
+  exact lt_irrefl _ ht
+
+theorem Proofs.rename_level_map (π : FinPerm 𝔸) (a : 𝔸) :
+    (machine 𝔸).SafeTot True (emptySem 𝔸) (fun φ => levelAt 𝔸 a (π⁻¹ • φ))
+      (permutePost π (fun _ _ => Set.univ)) (permutePost π (fun _ _ => ∅))
+      (({a} : Finset 𝔸).map π.toEmbedding) (π • joinTree 𝔸 a)
+      (π • hdl (World 𝔸) a (Sum.inl a : 𝔸 ⊕ Unit)) 1 ∅ := by
+  rw [SafeTot.smul_iff (lvl := levelAt 𝔸 a) (lvl' := fun φ => levelAt 𝔸 a (π⁻¹ • φ))
+    Proofs.machine_equivariant Proofs.emptySem_equivariant
+    π (fun φ => congrArg (levelAt 𝔸 a) (inv_smul_smul π φ))]
+  exact Proofs.join_at_level_zero a
+
 end SSA.Machine.SafeTransfer.Examples

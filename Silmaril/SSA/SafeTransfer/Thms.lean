@@ -78,7 +78,7 @@ theorem SafeT.smul
     (π : FinPerm 𝔸) (hQ : MovesPost π Q Q') (hSp : MovesPost π Sp Sp')
     (hs : M.SafeT tot sem lvl Q Sp D c p m O) :
     M.SafeT tot sem lvl Q' Sp' (D.map π.toEmbedding) (π • c) (π • p) m O :=
-  SafeTransfer.smulT hE hsem hlvl π hQ hSp hs
+  SafeTransfer.smulT hE hsem π (hlvl π) hQ hSp hs
 
 /-- Renaming preserves the ordinal stage, including on both branches of a fork. -/
 theorem SafeTO.smul {α : Ordinal.{u}}
@@ -88,7 +88,7 @@ theorem SafeTO.smul {α : Ordinal.{u}}
     (π : FinPerm 𝔸) (hQ : MovesPost π Q Q') (hSp : MovesPost π Sp Sp')
     (hs : M.SafeTO tot sem lvl α Q Sp D c p m O) :
     M.SafeTO tot sem lvl α Q' Sp' (D.map π.toEmbedding) (π • c) (π • p) m O :=
-  SafeTransfer.smulTO hE hsem hlvl π hQ hSp hs
+  SafeTransfer.smulTO hE hsem π (hlvl π) hQ hSp hs
 
 /-- Equivariance of the least safety relation. -/
 theorem SafeTot.smul
@@ -99,6 +99,33 @@ theorem SafeTot.smul
     (hs : M.SafeTot tot sem lvl Q Sp D c p m O) :
     M.SafeTot tot sem lvl Q' Sp' (D.map π.toEmbedding) (π • c) (π • p) m O :=
   ⟨hs.choose, hs.choose_spec.smul hE hsem hlvl π hQ hSp⟩
+
+/-- Exact equivariance. Only the levels at corresponding formulas must agree. -/
+theorem SafeT.smul_iff {lvl' : Fml → ℕ}
+    (hE : M.Equivariant)
+    (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ) :
+    M.SafeT tot sem lvl' (permutePost π Q) (permutePost π Sp)
+      (D.map π.toEmbedding) (π • c) (π • p) m O ↔ M.SafeT tot sem lvl Q Sp D c p m O :=
+  SafeTransfer.iffT hE hsem π hlvl
+
+/-- Exact equivariance at the same ordinal, allowing the level function to move. -/
+theorem SafeTO.smul_iff {α : Ordinal.{u}} {lvl' : Fml → ℕ}
+    (hE : M.Equivariant)
+    (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ) :
+    M.SafeTO tot sem lvl' α (permutePost π Q) (permutePost π Sp)
+      (D.map π.toEmbedding) (π • c) (π • p) m O ↔ M.SafeTO tot sem lvl α Q Sp D c p m O :=
+  SafeTransfer.iffTO hE hsem π hlvl
+
+/-- Exact equivariance of total safety. One may take `lvl' φ = lvl (π⁻¹ • φ)`. -/
+theorem SafeTot.smul_iff {lvl' : Fml → ℕ}
+    (hE : M.Equivariant)
+    (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ) :
+    M.SafeTot tot sem lvl' (permutePost π Q) (permutePost π Sp)
+      (D.map π.toEmbedding) (π • c) (π • p) m O ↔ M.SafeTot tot sem lvl Q Sp D c p m O :=
+  exists_congr fun _ => SafeTO.smul_iff hE hsem π hlvl
 
 /-- Part names stay known at both exits, even with name-dependent posts. Only (W1) is needed. -/
 theorem SafeT.names (hW1 : NomSepAlg.W1 𝔸 W)

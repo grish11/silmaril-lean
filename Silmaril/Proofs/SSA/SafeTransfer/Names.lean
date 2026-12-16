@@ -337,7 +337,7 @@ theorem SafeTransfer.forgetT
       Q₀, S₀, E, rfl, rfl, hQ, hS, ha, hDE, hs⟩, ?_⟩
   rintro _ _ _ _ _ _ _ ⟨Q, Sp, hQ', hS', hc, hp, Q₀, S₀, E, eQ, eS, hQ, hS, ha, hDE, hs⟩
   refine track_step hW1 ⟨Q, Sp, hQ', hS', hc, hp, ?_⟩
-  exact shrink_step hE hsem hlvl hW1 (fun π => SafeTransfer.smulT hE hsem hlvl π) hc hp
+  exact shrink_step hE hsem hlvl hW1 (fun π => SafeTransfer.smulT hE hsem π (hlvl π)) hc hp
     ⟨Q₀, S₀, E, eQ, eS, hQ, hS, ha, hDE, hs.unfold⟩
 
 private theorem shrunkTO {α : Ordinal.{u}}
@@ -351,7 +351,7 @@ private theorem shrunkTO {α : Ordinal.{u}}
   | _ α ih =>
     obtain ⟨Q', Sp', hQ', hS', hc, hp, Q₀, S₀, E, eQ, eS, hQ, hS, ha, hDE, hs⟩ := ht
     obtain ⟨β, hβ, hF⟩ := safeTO_iff.1 hs
-    have h := shrink_step hE hsem hlvl hW1 (fun π => SafeTransfer.smulTO hE hsem hlvl π) hc hp
+    have h := shrink_step hE hsem hlvl hW1 (fun π => SafeTransfer.smulTO hE hsem π (hlvl π)) hc hp
       ⟨Q₀, S₀, E, eQ, eS, hQ, hS, ha, hDE, hF⟩
     exact safeTO_iff.2 ⟨β, hβ, (track_step hW1 ⟨Q', Sp', hQ', hS', hc, hp, h⟩).mono
       fun _ _ _ _ _ _ _ h => ih β hβ h⟩

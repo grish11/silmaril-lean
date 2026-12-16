@@ -68,6 +68,28 @@ theorem lock_rename (π : FinPerm 𝔸) (a : 𝔸) (E : Finset 𝔸) (ha : a ∈
       (fun _ _ => ∅) (E.map π.toEmbedding) (lockTree 𝔸) (hdl (World 𝔸) (π a) (π a)) ⊤ ∅ :=
   Proofs.lock_rename π a E ha
 
+/-- A level-one thread may join this level-zero handle. -/
+theorem join_at_level_zero (a : 𝔸) :
+    (machine 𝔸).SafeTot True (emptySem 𝔸) (levelAt 𝔸 a) (fun _ _ => Set.univ)
+      (fun _ _ => ∅) {a} (joinTree 𝔸 a) (hdl (World 𝔸) a (.inl a)) 1 ∅ :=
+  Proofs.join_at_level_zero a
+
+/-- Fixing a name-sensitive level map can invalidate K3h, for any target posts. -/
+theorem same_level_map_fails (π : FinPerm 𝔸) (a : 𝔸) (ha : π a ≠ a)
+    {Q : PostT 𝔸 (World 𝔸) (𝔸 ⊕ Unit) Unit} {Sp : PostP 𝔸 (World 𝔸) (𝔸 ⊕ Unit)} :
+    ¬ (machine 𝔸).SafeTot True (emptySem 𝔸) (levelAt 𝔸 a) Q Sp
+      (({a} : Finset 𝔸).map π.toEmbedding) (π • joinTree 𝔸 a)
+      (π • hdl (World 𝔸) a (Sum.inl a : 𝔸 ⊕ Unit)) 1 ∅ :=
+  Proofs.same_level_map_fails π a ha
+
+/-- Transporting the level map with the formulas restores safety. -/
+theorem rename_level_map (π : FinPerm 𝔸) (a : 𝔸) :
+    (machine 𝔸).SafeTot True (emptySem 𝔸) (fun φ => levelAt 𝔸 a (π⁻¹ • φ))
+      (permutePost π (fun _ _ => Set.univ)) (permutePost π (fun _ _ => ∅))
+      (({a} : Finset 𝔸).map π.toEmbedding) (π • joinTree 𝔸 a)
+      (π • hdl (World 𝔸) a (Sum.inl a : 𝔸 ⊕ Unit)) 1 ∅ :=
+  Proofs.rename_level_map π a
+
 /-- The step always has outcomes. -/
 theorem draw_enabled (a : (sig 𝔸).Act) (w : World 𝔸) :
     (machine 𝔸).step a w ≠ none ∧ (machine 𝔸).step a w ≠ some ∅ :=

@@ -20,7 +20,7 @@ open scoped Pointwise ProdAlg
 variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W : Type u}
   [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W]
   {M : Machine 𝔸 S W} {tot : Prop} {Fml : Type u} [Nominal 𝔸 Fml]
-  {sem : Fml → Set (Part 𝔸 W Fml)} {lvl : Fml → ℕ} {X : Type u} [Nominal 𝔸 X]
+  {sem : Fml → Set (Part 𝔸 W Fml)} {lvl lvl' : Fml → ℕ} {X : Type u} [Nominal 𝔸 X]
 
 variable {Q Q' : PostT 𝔸 W Fml X} {Sp Sp' : PostP 𝔸 W Fml}
   {D : Finset 𝔸} {c : Tree (thrSig 𝔸 S).R X} {p : Part 𝔸 W Fml}
@@ -40,11 +40,11 @@ private theorem moved_intro (π : FinPerm 𝔸) {R : SafeRel 𝔸 S W Fml X}
 private theorem move_step
     (hE : M.Equivariant)
     (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
-    (hlvl : ∀ (π : FinPerm 𝔸) φ, lvl (π • φ) = lvl φ)
-    (π : FinPerm 𝔸) {R : SafeRel 𝔸 S W Fml X} {D' : Finset 𝔸}
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ)
+    {R : SafeRel 𝔸 S W Fml X} {D' : Finset 𝔸}
     {c' : Tree (thrSig 𝔸 S).R X} {p' : Part 𝔸 W Fml}
     (hs : moved π (M.SafeTF tot sem lvl R) Q' Sp' D' c' p' m O) :
-    M.SafeTF tot sem lvl (moved π R) Q' Sp' D' c' p' m O := by
+    M.SafeTF tot sem lvl' (moved π R) Q' Sp' D' c' p' m O := by
   obtain ⟨Q, Sp, hQ, hSp, hF⟩ := hs
   have go : ∀ {Q Sp D c p m O Q' Sp' D' c' p'}, R Q Sp D c p m O →
       MovesPost π Q Q' → MovesPost π Sp Sp' → D = D'.map π⁻¹.toEmbedding →
@@ -188,7 +188,7 @@ private theorem move_step
           rw [e]
           exact Tree.smul_inv_node_mk π _ _ κ
         obtain ⟨cl, p₀, hh, hj, hb, h⟩ := hF.acquire _ _ e'
-        have e5 : lvl (π • cl).fml = lvl cl.fml := hlvl π cl.fml
+        have e5 : lvl' (π • cl).fml = lvl cl.fml := hlvl cl.fml
         refine ⟨π • cl, π • p₀, hh, ?_, fun ht => ?_, fun pR hpR p₁ p'' h1 h2 => ?_⟩
         · have := hjf hj
           rwa [smul_cell, FinPerm.apply_inv_self] at this
@@ -209,7 +209,7 @@ private theorem move_step
           rw [e]
           exact Tree.smul_inv_node_mk π _ _ κ
         obtain ⟨cl, p₀, pR, p₁, hh, hj, hm, hj', hn, h⟩ := hF.release _ _ e'
-        have e5 : lvl (π • cl).fml = lvl cl.fml := hlvl π cl.fml
+        have e5 : lvl' (π • cl).fml = lvl cl.fml := hlvl cl.fml
         refine ⟨π • cl, π • p₀, π • pR, π • p₁, hh, ?_, hsem π _ _ hm,
           NomSepAlg.join_smul π hj', fun ht => (hn ht).smul π, fun p'' hp'' => ?_⟩
         · have := hjf hj
@@ -236,25 +236,25 @@ private theorem move_step
 theorem SafeTransfer.smulT
     (hE : M.Equivariant)
     (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
-    (hlvl : ∀ (π : FinPerm 𝔸) φ, lvl (π • φ) = lvl φ)
-    (π : FinPerm 𝔸) (hQ : MovesPost π Q Q') (hSp : MovesPost π Sp Sp')
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ)
+    (hQ : MovesPost π Q Q') (hSp : MovesPost π Sp Sp')
     (hs : M.SafeT tot sem lvl Q Sp D c p m O) :
-    M.SafeT tot sem lvl Q' Sp' (D.map π.toEmbedding) (π • c) (π • p) m O := by
+    M.SafeT tot sem lvl' Q' Sp' (D.map π.toEmbedding) (π • c) (π • p) m O := by
   refine ⟨moved π (M.SafeT tot sem lvl), moved_intro π hs hQ hSp, ?_⟩
   rintro _ _ _ _ _ _ _ ⟨Q, Sp, hQ, hSp, h⟩
-  exact move_step hE hsem hlvl π ⟨Q, Sp, hQ, hSp, h.unfold⟩
+  exact move_step hE hsem π hlvl ⟨Q, Sp, hQ, hSp, h.unfold⟩
 
 theorem SafeTransfer.smulTO {α : Ordinal.{u}}
     (hE : M.Equivariant)
     (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
-    (hlvl : ∀ (π : FinPerm 𝔸) φ, lvl (π • φ) = lvl φ)
-    (π : FinPerm 𝔸) (hQ : MovesPost π Q Q') (hSp : MovesPost π Sp Sp')
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ)
+    (hQ : MovesPost π Q Q') (hSp : MovesPost π Sp Sp')
     (hs : M.SafeTO tot sem lvl α Q Sp D c p m O) :
-    M.SafeTO tot sem lvl α Q' Sp' (D.map π.toEmbedding) (π • c) (π • p) m O := by
+    M.SafeTO tot sem lvl' α Q' Sp' (D.map π.toEmbedding) (π • c) (π • p) m O := by
   induction α using WellFoundedLT.induction generalizing Q Sp D c p m O Q' Sp' with
   | _ α ih =>
     obtain ⟨β, hβ, hF⟩ := safeTO_iff.1 hs
-    have h := move_step hE hsem hlvl π (moved_intro π hF hQ hSp)
+    have h := move_step hE hsem π hlvl (moved_intro π hF hQ hSp)
     refine safeTO_iff.2 ⟨β, hβ, h.mono ?_⟩
     rintro _ _ _ _ _ _ _ ⟨_, _, hQ, hSp, h⟩
     simpa only [FinPerm.map_inv_map, smul_inv_smul] using ih β hβ hQ hSp h
@@ -270,8 +270,43 @@ theorem SafeTransfer.renamesTF
     (hlvl : ∀ (π : FinPerm 𝔸) φ, lvl (π • φ) = lvl φ)
     {R : SafeRel 𝔸 S W Fml X} (hR : Renames R) : Renames (M.SafeTF tot sem lvl R) := by
   intro Q Q' Sp Sp' D c p m O π hQ hSp hF
-  refine (move_step hE hsem hlvl π (moved_intro π hF hQ hSp)).mono ?_
+  refine (move_step hE hsem π (hlvl π) (moved_intro π hF hQ hSp)).mono ?_
   rintro _ _ _ _ _ _ _ ⟨_, _, hQ, hSp, h⟩
   simpa only [FinPerm.map_inv_map, smul_inv_smul] using hR π hQ hSp h
+
+omit [DecidableEq 𝔸] [Infinite 𝔸] in
+private theorem moves_permute {Y : Type u} [MulAction (FinPerm 𝔸) Y]
+    (π : FinPerm 𝔸) (Q : Finset ℕ → Finset 𝔸 → Set Y) :
+    MovesPost π Q (permutePost π Q) ∧ MovesPost π⁻¹ (permutePost π Q) Q := by
+  constructor
+  · intro O D y hy
+    rw [permutePost, FinPerm.map_map_inv]
+    exact ⟨y, hy, rfl⟩
+  · rintro O D _ ⟨y, hy, rfl⟩
+    rwa [inv_smul_smul]
+
+theorem SafeTransfer.iffT {lvl' : Fml → ℕ}
+    (hE : M.Equivariant)
+    (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ) :
+    M.SafeT tot sem lvl' (permutePost π Q) (permutePost π Sp)
+      (D.map π.toEmbedding) (π • c) (π • p) m O ↔ M.SafeT tot sem lvl Q Sp D c p m O := by
+  obtain ⟨hQ, hQi⟩ := moves_permute π Q
+  obtain ⟨hSp, hSi⟩ := moves_permute π Sp
+  refine ⟨fun h => ?_, smulT hE hsem π hlvl hQ hSp⟩
+  have hi : ∀ φ, lvl (π⁻¹ • φ) = lvl' φ := fun φ => by rw [← hlvl, smul_inv_smul]
+  simpa only [FinPerm.map_map_inv, inv_smul_smul] using smulT hE hsem π⁻¹ hi hQi hSi h
+
+theorem SafeTransfer.iffTO {α : Ordinal.{u}} {lvl' : Fml → ℕ}
+    (hE : M.Equivariant)
+    (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (π : FinPerm 𝔸) (hlvl : ∀ φ, lvl' (π • φ) = lvl φ) :
+    M.SafeTO tot sem lvl' α (permutePost π Q) (permutePost π Sp)
+      (D.map π.toEmbedding) (π • c) (π • p) m O ↔ M.SafeTO tot sem lvl α Q Sp D c p m O := by
+  obtain ⟨hQ, hQi⟩ := moves_permute π Q
+  obtain ⟨hSp, hSi⟩ := moves_permute π Sp
+  refine ⟨fun h => ?_, smulTO hE hsem π hlvl hQ hSp⟩
+  have hi : ∀ φ, lvl (π⁻¹ • φ) = lvl' φ := fun φ => by rw [← hlvl, smul_inv_smul]
+  simpa only [FinPerm.map_map_inv, inv_smul_smul] using smulTO hE hsem π⁻¹ hi hQi hSi h
 
 end SSA.Machine
