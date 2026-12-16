@@ -41,4 +41,38 @@ theorem cancel_at (hq : Precise Q) {g : W}
       (I.exhale .unit (Q.wk.fam γ)).bind fun _ => r) g = I.M.out r g :=
   Proofs.cancel_at he hi h1 h2 γ hq room hr
 
+include he hi h1 h2 in
+/-- Discard an intermediate refill. The last exhale may forget information
+about the refilled part. Room is relative to the part removed first. -/
+theorem discard_refill (hp : Precise P) (hr : Precise R) (hqr : Q.Entails R)
+    (room : P.Room (Q.wk (A := .unit))) {r : I.T X} {a : Finset 𝔸}
+    (hs : Supports (↑a : Set 𝔸) r) :
+    I.M.Agree ((I.exhale .unit (P.wk.fam γ)).bind fun _ =>
+      (I.inhale .unit (Q.wk.fam γ)).bind fun _ => (I.exhale .unit (R.wk.fam γ)).bind fun _ => r)
+      ((I.exhale .unit (P.wk.fam γ)).bind fun _ => r) (P.sat γ) :=
+  Proofs.discard_refill he hi h1 h2 γ hp hr hqr room hs
+
+include he hi h1 in
+theorem exhale_commutes (hq : Precise Q) {c : I.T X} {r : X → I.T Y}
+    {s t : Finset 𝔸} {D : Set W} (hc : Supports (↑s : Set 𝔸) c)
+    (hr : FunSupports (↑t : Set 𝔸) r) (hl : Local I.M c D)
+    (hn : ∀ p ∈ D, I.M.Diverges c p ∨ ∃ o, I.M.ExitsTo c p o) :
+    I.M.Agree ((I.exhale .unit (Q.wk.fam γ)).bind fun _ => c.bind r)
+      (c.bind fun x => (I.exhale .unit (Q.wk.fam γ)).bind fun _ => r x)
+      (star (Q.sat γ) D) :=
+  Proofs.exhale_commutes he hi h1 γ hq hc hr hl hn
+
+include he hi h1 h2 in
+/-- Havoc before a disjoint local prefix disappears if repeated afterwards.
+The prefix may free cells, make choices or diverge. -/
+theorem havoc_past (hq : Precise Q) {c : I.T X} {r : X → I.T Y}
+    {s t u : Finset 𝔸} {D : Set W} (hc : Supports (↑s : Set 𝔸) c)
+    (hr : FunSupports (↑t : Set 𝔸) r) (hD : Supports (↑u : Set 𝔸) D) (hl : Local I.M c D)
+    (hn : ∀ p ∈ D, I.M.Diverges c p ∨ ∃ o, I.M.ExitsTo c p o) :
+    I.M.Agree ((I.havocT (Q.wk.fam γ)).bind fun _ =>
+      c.bind fun x => (I.havocT (Q.wk.fam γ)).bind fun _ => r x)
+      (c.bind fun x => (I.havocT (Q.wk.fam γ)).bind fun _ => r x)
+      (star (Q.sat γ) D) :=
+  Proofs.havoc_past he hi h1 h2 γ hq hc hr hD hl hn
+
 end SSA.ResourceLaws
