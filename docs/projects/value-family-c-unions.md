@@ -102,6 +102,29 @@ argument proves the binding has arms. An enum or a struct cannot supply this
 proof. The generated code table is available because `Cell` explicitly
 declares a stored tag. A bare declaration provides no such table.
 
+## Reuse a finite enum's codes
+
+Import [CUnion.Enum](../../Silmaril/Prelude/ValueFamily/CUnion/Enum.lean)
+to obtain `StoredTags` for a finite enum family. The table uses declaration
+order, even when the sorted set of integer codes has a different order.
+`encode_enum` and `decode_enum` prove agreement with the enum's own
+assignment and decoder. This optional import adds no layout for a payload
+and makes no claim that scalar enum storage has a tagged record's layout.
+
+```lean
+module
+import Silmaril.Prelude.ValueFamily.CUnion.Enum
+import Silmaril.Prelude.CEnum.Examples
+
+open Silmaril.ValueFamily Silmaril.CEnum.Examples
+
+example : StoredTags Success.VariantFamily Int32 := inferInstance
+example : StoredTags.encode Success.VariantFamily Int32 Success.row = 100 := rfl
+example : StoredTags.decode? Success.VariantFamily Int32 1 = none := by decide +kernel
+```
+
+## Run the checks
+
 See [grouped arm checks](../../Silmaril/Prelude/ValueFamily/CUnion/Grouped.lean)
 for both ABIs and nested padding, and
 [independent arms](../../Silmaril/Prelude/ValueFamily/CUnion/Examples.lean)

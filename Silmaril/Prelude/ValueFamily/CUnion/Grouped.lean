@@ -14,6 +14,12 @@ open ScalarABI CReflect
 private abbrev Addr := Silmaril.CUnion.Examples.Pointer
 
 private abbrev F := Cell.VariantFamily
+
+private def labelAt {Fam : Type} [FamilyClass Fam] [OrderedFamilyClass Fam] [LabelsFamilyClass Fam]
+    (key : Fam) (i : Fin (Ordered.count key)) := label? key (fromFin key i)
+
+example : labelAt Cell.VariantFamily (1 : Fin 2) = some "bytes" := rfl
+
 private abbrev host := Target.x86_64SysV
 private abbrev guest := Target.i386SysV
 

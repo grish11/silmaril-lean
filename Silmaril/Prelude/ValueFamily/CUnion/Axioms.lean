@@ -7,6 +7,8 @@ import all Silmaril.Prelude.ValueFamily.CUnion.Reflect
 import all Silmaril.Prelude.ValueFamily.CUnion.Thms
 import all Silmaril.Prelude.ValueFamily.CUnion.Examples
 import all Silmaril.Prelude.ValueFamily.CUnion.Grouped
+import all Silmaril.Prelude.ValueFamily.CUnion.Enum
+import all Silmaril.Prelude.ValueFamily.CUnion.EnumExamples
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
