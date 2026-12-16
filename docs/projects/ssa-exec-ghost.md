@@ -256,6 +256,25 @@ arbitrary result on an inhabited sort.
   Their structural premise is `Projects`. This result introduces no
   fairness condition and does not equate the lengths of executions.
 
+## Why the hypotheses matter
+
+[Witnesses](../../Silmaril/SSA/ExecGhost/Witnesses/Thms.lean) gives
+three closed regions in the pinned syntax.
+
+* `leak_rejected` tries to jump with the value just observed.
+  Strengthening fails even when that value has a computational data type.
+* `invalid_observation_counterexample` observes unit at the false
+  predicate and then returns unit. Separation and the action test pass.
+  The original scheduler faults and the erased scheduler cannot fault.
+  Thus reachable observation validity or a sufficient typing premise
+  is essential.
+* `observeLoop` observes unit at the empty resource and jumps back.
+  `loop_safe` proves partial safety for every postcondition.
+  `loop_diverges` shows divergence in the resource pool with empty
+  initial tokens on any whole of an equivariant model. `loop_bottom`
+  identifies the erased tail call with bottom, and `loop_unbounded`
+  rules out every finite-prefix erasure of this source.
+
 ## Checking the whole extension
 
 ```sh
