@@ -24,6 +24,12 @@ class FamilyClass (Fam : Type k) where
   Tag : Fam → Type u
   type : (F : Fam) → Tag F → Type v
 
+/-- A single descriptor for a declaration and role, usable as an ordinary value. -/
+structure Descriptor (Owner : Type w) (role : String) : Type where
+
+abbrev FamilyClass.const (Fam : Type k) (τ : Type u) (types : τ → Type v) : FamilyClass Fam :=
+  ⟨fun _ => τ, fun _ => types⟩
+
 instance (priority := low) FamilyClass.family [c : FamilyClass Fam] (F : Fam) : Family F :=
   ⟨c.Tag F, c.type F⟩
 
@@ -34,6 +40,12 @@ abbrev family (F : Fam) [Family F] : TypeFamily (Tag F) := ⟨El F⟩
 
 class Labels (F : Fam) [Family F] where
   label? : Tag F → Option String
+
+class LabelsFamilyClass (Fam : Type k) [FamilyClass Fam] where
+  labels : (F : Fam) → Labels F
+
+instance (priority := low) [FamilyClass Fam] [c : LabelsFamilyClass Fam] (F : Fam) : Labels F :=
+  c.labels F
 
 abbrev label? (F : Fam) [Family F] [Labels F] (t : Tag F) := Labels.label? (F := F) t
 
