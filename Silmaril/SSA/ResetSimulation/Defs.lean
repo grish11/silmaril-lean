@@ -12,6 +12,10 @@ namespace SSA.ResetSimulation
 
 open Ref
 
+/-- A sufficient rule restriction for weakening and stoup substitution,
+including when the loop argument contains names. -/
+abbrev WithoutReplaceInv (c : BaseStructure.Rule) : Prop := c ≠ .replace ∧ c ≠ .roInv
+
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k : S.LTy} {A : S.Ty}
 

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Defs
+public import Silmaril.SSA.ResetSimulation.Insert.Thms
 
 /-! Factor the entry havoc in Neel Krishnaswami's base proof system.
 The two factors have different entry invariants. -/
@@ -76,27 +76,40 @@ private theorem argument_beta (r : RTm I (A :: Γ) l .reg) :
     cases x <;> rfl
   rw [h, RuleCorrespondence.subst_identity]
 
+theorem contract_of_type {r : RTm I (A :: Γ) l .reg} {ε : E.E (A :: Γ)}
+    (j : Der Sg E (.reg .part L.wk (.app (RTm.lam r).wk (.var .z)) P E.inhale))
+    (d : Der Sg E (.reg .part L.wk r P ε)) :
+    Der Sg E (.eqReg L.wk (.app (RTm.lam r).wk (.var .z)) r P) := by
+  rw [← argument_beta r] at d
+  have eq := Der.arrBeta (r := r.ren Ren.wk.lift) j d
+  rwa [argument_beta] at eq
+
 include g hA in
 theorem contract {r : RTm I (A :: Γ) l .reg} {ε : E.E (A :: Γ)}
     (d : Der Sg E (.reg .part L.wk r P ε)) :
     Der Sg E (.eqReg L.wk (.app (RTm.lam r).wk (.var .z)) r P) := by
   have t : Der Sg E (.lab .part L (.lam r) (rest P)) :=
     (Der.lam d).subLab (.arr (fun _ _ h => h) (Fx.le_none _))
-  rw [← argument_beta r] at d
-  have eq := Der.arrBeta (r := r.ren Ren.wk.lift) (jump g hA t) d
-  rwa [argument_beta] at eq
+  exact contract_of_type (jump g hA t) d
 
-include g hq hA in
-/-- Contract the change to the smaller invariant followed by the refill. -/
-theorem factor (d : Der Sg E (.lab .part L u (inv P Q))) :
+include g hq in
+theorem factor_of_beta
+    (b : Der Sg E (.eqReg L.wk (.app (refill Q u).wk (.var .z))
+      (.inhale .unit Q.wk (RTm.app u.wk (.var .z)).wk) P)) :
     Der Sg E (.eqLab L (erase Q (refill Q u)) (hv Q u) (inv P Q)) := by
   let r := RTm.app u.wk (.var .z)
-  have h := weaken_nameFree g (contract g hA (add_part g hA d)) .unit Std.supp_punit
+  have h := weaken_nameFree g b .unit Std.supp_punit
   change Der Sg E (.eqReg (L.wk (A := A) |>.wk (A := .unit))
     (RTm.app (refill Q u).wk (.var .z)).wk (RTm.inhale .unit Q.wk r.wk).wk P.wk) at h
   have e : (RTm.inhale .unit Q.wk r.wk).wk (A := .unit) = .inhale .unit Q.wk.wk r.wk.wk := by
     rw [wk_eq_subst, RTm.subst, subst_wk, Assn.substS_wk, Assn.substS_ofRen, ← Assn.wk_eq_ren, ← wk_eq_subst]
   rw [e] at h
   exact Der.congLam ((Der.congExhale (F := P) .unit hq (h.conseqEq (fun _ _ h' => h'.1))).conseqEq swap)
+
+include g hq hA in
+/-- Contract the change to the smaller invariant followed by the refill. -/
+theorem factor (d : Der Sg E (.lab .part L u (inv P Q))) :
+    Der Sg E (.eqLab L (erase Q (refill Q u)) (hv Q u) (inv P Q)) := by
+  exact factor_of_beta g hq (contract g hA (add_part g hA d))
 
 end SSA.ResetSimulation.Proofs

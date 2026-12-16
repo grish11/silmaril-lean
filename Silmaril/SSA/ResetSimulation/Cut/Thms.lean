@@ -20,17 +20,6 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {E : EffAlg I} {Sg : Specs I} {L : LTyR I Γ l} {K : LTyR I Γ k}
   {P Q : Assn I (A :: Γ)} {u : RTm I Γ l (.lab (.arr A))}
   (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise Q)
-  (hA : ∀ x : I.ty A, supp (𝔸 := N) x = ∅)
-
-include g hq in
-theorem erase_insert (d : On Sg E NoReplace (.lab .part L u (rest P))) :
-    On Sg E NoReplace (.lab .part L (erase Q u) (inv P Q)) :=
-  Proofs.erase_insert g hq d
-
-include g hq in
-theorem reset_insert (d : On Sg E NoReplace (.lab .part L u (inv P Q))) :
-    On Sg E NoReplace (.lab .part L (hv Q u) (inv P Q)) :=
-  Proofs.reset_insert g hq d
 
 include g hq in
 /-- Both back-edge typings follow from substitution on the active stoup.

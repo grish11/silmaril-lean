@@ -32,12 +32,11 @@ variable {P : Assn (model N) (A :: Γ)}
   (a : Tm sig .pure (A :: Γ) (.base .loc))
   (hA : ∀ x : (model N).ty A, supp (𝔸 := N) x = ∅)
 
-include hA in
 /-- Derive absorption of an entry reset by removal of the addressed cell. -/
 theorem cell_absorbs (g : EffectSubst E) :
     Der (baseSpecs N) E (.eqLab (rest P)
       (hv (ptAny a) (erase (ptAny a) .stoup)) (erase (ptAny a) .stoup) (inv P (ptAny a))) :=
-  Proofs.cell_absorbs a hA g
+  Proofs.cell_absorbs a g
 
 variable {t : RTm (model N) Γ (.prod k (.arr A)) (.lab (.arr A))}
   {s : RTm (model N) Γ l (.lab k)}

@@ -18,57 +18,6 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {E : EffAlg I} {Sg : Specs I} {L : LTyR I Γ l} {K : LTyR I Γ k}
   {P Q : Assn I (A :: Γ)} {u : RTm I Γ l (.lab (.arr A))}
   (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise Q)
-  (hA : ∀ x : I.ty A, supp (𝔸 := N) x = ∅)
-
-include g in
-private theorem fresh_wk {j : Judg I E} (h : On Sg E NoReplace j) (C : S.Ty) :
-    On Sg E NoReplace (wk C j) := by
-  exact weaken g (by unfold NoReplace; decide) (fun _ => by unfold NoReplace; decide)
-    (fun h => h rfl) h C
-
-private theorem swap {P Q : Assn I Γ} : (P.star Q).Entails (Q.star P) :=
-  fun _ _ ⟨p, q, hp, hq, j⟩ => ⟨q, p, hq, hp, join_comm j⟩
-
-include g in
-private theorem call {d : RTm I Γ l (.lab (.arr A))}
-    (ht : On Sg E NoReplace (.lab .part L d (rest P))) :
-    On Sg E NoReplace (.reg .part L.wk (.app d.wk (.var .z)) P E.inhale) := by
-  have h : On Sg E NoReplace (.lab .part (L.wk (A := A)) d.wk (rest P).wk) := fresh_wk g ht A
-  refine On.conseq (by unfold NoReplace; decide)
-    (On.app (by unfold NoReplace; decide) h (.var .z) ⟨E.not_inhale _, E.not_inhale _, E.not_inhale _⟩) ?_
-  rintro ⟨γ, x⟩ w hp
-  simpa only [Assn.subst, Assn.map, Model.val, Model.var] using hp
-
-include g in
-private theorem remove {V U : Assn I Γ} (hp : Silmaril.SSA.FixIgnores.Precise U)
-    {ε : E.E Γ} {r : RTm I Γ l .reg} (d : On Sg E NoReplace (.reg .part L r V ε)) :
-    On Sg E NoReplace (.reg .part L (.exhale .unit U.wk r.wk) (V.star U) (E.seq E.exhale ε)) := by
-  have h : On Sg E NoReplace (.reg .part (L.wk (A := .unit)) r.wk V.wk (E.wk ε)) := fresh_wk g d .unit
-  refine On.conseq (by unfold NoReplace; decide) (On.exhale (F := V) (by unfold NoReplace; decide)
-    .unit hp (On.conseq (by unfold NoReplace; decide) h (fun _ _ hx => hx.1))) swap
-
-private theorem abstract {ε : E.E (A :: Γ)} {r : RTm I (A :: Γ) l .reg}
-    (h : On Sg E NoReplace (.reg .part L.wk r P ε)) :
-    On Sg E NoReplace (.lab .part L (.lam r) (rest P)) := by
-  exact On.subLab (by unfold NoReplace; decide) (On.lam (by unfold NoReplace; decide) h)
-    (.arr (fun _ _ h => h) (Fx.le_none _))
-
-include g hq in
-theorem erase_insert (d : On Sg E NoReplace (.lab .part L u (rest P))) :
-    On Sg E NoReplace (.lab .part L (erase Q u) (inv P Q)) := by
-  exact abstract (remove g hq (call g d))
-
-include g hq in
-theorem reset_insert (d : On Sg E NoReplace (.lab .part L u (inv P Q))) :
-    On Sg E NoReplace (.lab .part L (hv Q u) (inv P Q)) := by
-  have a := On.conseq (by unfold NoReplace; decide) (call (P := P.star Q) g d) swap
-  have b := fresh_wk g (fresh_wk g a .unit) .unit
-  change On Sg E NoReplace (.reg .part (((L.wk (A := A)).wk (A := .unit)).wk (A := .unit))
-    (RTm.app u.wk (.var .z)).wk.wk (Q.wk.wk.star P.wk.wk) (E.wk (E.wk E.inhale))) at b
-  have c := On.inhale (F := P.wk) (by unfold NoReplace; decide) b
-  rw [← wk_inhale_seq g] at c
-  exact abstract (On.conseq (by unfold NoReplace; decide) (On.exhale (F := P) (by unfold NoReplace; decide)
-    .unit hq (On.conseq (by unfold NoReplace; decide) c (fun _ _ hx => hx.1))) swap)
 
 include g hq in
 /-- Both back-edge typings follow from substitution on the active stoup.
@@ -78,12 +27,12 @@ theorem back_types (f : FrameLaw E) (b : ThenLaws E) (rep : Represents E)
     (ht : Scoped Sg E True (.lab .part (.prod K (inv P Q)) t (inv P Q))) :
     Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)) ∧
     Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)) := by
-  have st (M : LTyR I Γ (.arr A)) : On Sg E NoReplace (.lab .part (.prod K M) .stoup (.prod K M)) :=
-    On.stoup (by unfold NoReplace; decide)
-  have ret (M : LTyR I Γ (.arr A)) := On.snd (by unfold NoReplace; decide) (st M)
+  have st (M : LTyR I Γ (.arr A)) : On Sg E WithoutReplaceInv (.lab .part (.prod K M) .stoup (.prod K M)) :=
+    On.stoup (by decide)
+  have ret (M : LTyR I Γ (.arr A)) := On.snd (by decide) (st M)
   have back (M : LTyR I Γ (.arr A)) {v : RTm I Γ (.prod k (.arr A)) (.lab (.arr A))}
-      (d : On Sg E NoReplace (.lab .part (.prod K M) v (inv P Q))) :=
-    On.pair (by unfold NoReplace; decide) (On.fst (by unfold NoReplace; decide) (st M)) d
+      (d : On Sg E WithoutReplaceInv (.lab .part (.prod K M) v (inv P Q))) :=
+    mono (On.pair (by decide) (On.fst (by decide) (st M)) d) (R' := NoReplace) (fun _ hc => hc.1)
   exact ⟨ssubst_lab g f b rep ht (fun h => h) (back _ (reset_insert g hq (ret _))),
     ssubst_lab g f b rep ht (fun h => h) (back _ (erase_insert g hq (ret _)))⟩
 

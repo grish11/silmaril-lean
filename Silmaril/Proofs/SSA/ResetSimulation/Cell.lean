@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.ResetSimulation.Loop.Thms
 public import Silmaril.SSA.RuleCorrespondence.Derived
+import Silmaril.Proofs.SSA.ResetSimulation.Insert
 import Silmaril.Proofs.SSA.ResetSimulation.Factor
 
 /-! Discharge the removal premise by Krishnaswami's validated free/exhale
@@ -47,14 +48,14 @@ variable {P : Assn (model N) (A :: Γ)}
   (a : Tm sig .pure (A :: Γ) (.base .loc))
   (hA : ∀ x : (model N).ty A, supp (𝔸 := N) x = ∅)
 
-include hA in
 /-- Derive absorption of an entry reset by removal of the addressed cell. -/
 theorem cell_absorbs (g : EffectSubst E) :
     Der (baseSpecs N) E (.eqLab (rest P)
       (hv (ptAny a) (erase (ptAny a) .stoup)) (erase (ptAny a) .stoup) (inv P (ptAny a))) := by
-  have h : Der (baseSpecs N) E (.lab .part (rest P) .stoup (rest P)) := Der.stoup
-  have j := jump g hA h
-  have b := contract g hA (drop_part g (precise a) j)
+  have h : On (baseSpecs N) E WithoutReplaceInv (.lab .part (rest P) .stoup (rest P)) := .stoup (by decide)
+  have j := toDer (call g h)
+  have st := toDer (call (P := P.star (ptAny a)) g (erase_insert g (precise a) h))
+  have b := contract_of_type st (drop_part g (precise a) j)
   exact Der.congLam ((havoc_cong g (precise a) b).transReg (discard_cell g a j))
 
 variable {t : RTm (model N) Γ (.prod k (.arr A)) (.lab (.arr A))}
@@ -71,7 +72,7 @@ theorem fix_cell
     (eq : Der (baseSpecs N) (HeapTypicality.effects N) (.eqLab (.prod K (inv P (ptAny a)))
       (onBack (ptAny a) t) (hv (ptAny a) (onBack (ptAny a) t)) (inv P (ptAny a)))) :
     Der (baseSpecs N) (HeapTypicality.effects N) (.eqLab L (.fix s t) (hv (ptAny a) (.fix s t)) (inv P (ptAny a))) := by
-  exact fix_remove (heapSubst N) (precise a) hA (cell_absorbs a hA (heapSubst N))
+  exact fix_remove (heapSubst N) (precise a) hA (cell_absorbs a (heapSubst N))
     ⟨trivial, trivial⟩ hs ht hb hr eq
 
 end SSA.ResetSimulation.Proofs

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.ResetSimulation.Defs
+public import Silmaril.SSA.ResetSimulation.Insert.Thms
 
 import Silmaril.Proofs.SSA.ResetSimulation.Factor
 
