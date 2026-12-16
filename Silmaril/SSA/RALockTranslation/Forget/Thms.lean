@@ -42,4 +42,20 @@ theorem covered_iff (ha : Acts (coveredAct alloc D) c) (hs : Supports (↑s : Se
     (tracked A).Triple c (kn P) (knPost Q) ↔ (heapThreads A).Triple (plain c) P Q :=
   Proofs.covered_iff ha hs ht
 
+/-- Support of the §8.8 section. It need not bound all pointer
+values that the protected heap can store. -/
+theorem supports_trackedSection (F : Fam A Unit (Heap A)) {b : Tree (heapSig A).R X}
+    (hs : Supports (↑s : Set A) b) :
+    Supports (↑(supp F ∪ s) : Set A) (trackedSection F b) :=
+  Proofs.supports_trackedSection F hs
+
+omit [Nominal A X] in
+/-- Check a bracketed section once. Use `Acts.bind` and
+`Acts.dagger` to combine sections under the same discipline. -/
+theorem covered_section {b : Tree (heapSig A).R X} (hf : F.Determinate)
+    (hb : alloc = false → Acts (fun a : (heapSig A).Act => a.kind ≠ .alloc) b)
+    (hd : alloc = true → ∀ p ∈ F.sat (), supp p ⊆ D ∪ supp F) :
+    Acts (coveredAct alloc D) (trackedSection F b) :=
+  Proofs.covered_section hf hb hd
+
 end SSA.RALockTranslation

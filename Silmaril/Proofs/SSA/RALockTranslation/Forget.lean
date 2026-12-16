@@ -170,4 +170,47 @@ theorem covered_iff (ha : Acts (coveredAct alloc D) c) (hs : Supports (↑s : Se
     (tracked A).Triple c (kn P) (knPost Q) ↔ (heapThreads A).Triple (plain c) P Q := by
   exact ⟨covered_all ha hs ht, plain_implies_tracked (covered_plain ha) hs ht⟩
 
+/-- Support of the §8.8 section. It need not bound all pointer
+values that the protected heap can store. -/
+theorem supports_trackedSection (F : Fam A Unit (Heap A)) {b : Tree (heapSig A).R X}
+    (hs : Supports (↑s : Set A) b) :
+    Supports (↑(supp F ∪ s) : Set A) (trackedSection F b) := by
+  have ht : Supports (↑s : Set A) (trackedBody b) :=
+    Tree.mapSig_supports (fun _ _ => rfl) (fun _ _ _ => HEq.rfl) hs
+  intro π hp
+  have hf := supp_supports F π (fun a ha => hp a (Finset.mem_union_left _ ha))
+  unfold trackedSection
+  rw [Tree.smul_node]
+  refine Tree.node_congr (by change (⟨.inr (.take ()), π • F⟩ : (trackedSig A).Act) = _; rw [hf])
+    fun _ _ _ => ?_
+  erw [Tree.smul_bind, ht π (fun a ha => hp a (Finset.mem_union_right _ ha))]
+  congr 1
+  funext x
+  unfold trackedGive
+  rw [Tree.smul_node]
+  refine Tree.node_congr (by change (⟨.inr (.give ()), π • F⟩ : (trackedSig A).Act) = _; rw [hf])
+    fun _ _ _ => ?_
+  rw [Tree.smul_ret, smul_inv_smul]
+
+omit [Nominal A X] in
+/-- Check a bracketed section once. Use `Acts.bind` and
+`Acts.dagger` to combine sections under the same discipline. -/
+theorem covered_section {b : Tree (heapSig A).R X} (hf : F.Determinate)
+    (hb : alloc = false → Acts (fun a : (heapSig A).Act => a.kind ≠ .alloc) b)
+    (hd : alloc = true → ∀ p ∈ F.sat (), supp p ⊆ D ∪ supp F) :
+    Acts (coveredAct alloc D) (trackedSection F b) := by
+  refine Acts.node_intro hd fun _ => Acts.bind ?_ (fun x => Acts.node_intro hf (fun _ => Acts.ret _ x))
+  refine ⟨fun u => ∃ v : Tree (heapSig A).R X, u = trackedBody v ∧
+    (alloc = false → Acts (fun a : (heapSig A).Act => a.kind ≠ .alloc) v), ⟨b, rfl, hb⟩, ?_⟩
+  rintro _ a κ ⟨v, rfl, hv⟩ e
+  rcases Tree.cases v with rfl | ⟨x, rfl⟩ | ⟨⟨k, w⟩, f, rfl⟩
+  · erw [trackedBody, Tree.mapSig_bot] at e
+    exact (Tree.bot_ne_node _ _ e).elim
+  · erw [trackedBody, Tree.mapSig_ret] at e
+    exact (Tree.ret_ne_node _ _ _ e).elim
+  erw [trackedBody, Tree.mapSig_node] at e
+  obtain rfl := Tree.node_act_inj e
+  obtain rfl := Tree.node_inj e
+  exact ⟨fun he => (hv he).node.1, fun r => ⟨f r, rfl, fun he => (hv he).node.2 r⟩⟩
+
 end SSA.RALockTranslation.Proofs
