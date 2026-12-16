@@ -57,6 +57,9 @@ variable {abi F} (b : ArmBundle abi F ι)
 def payload (packed : Bool) : Tree ι :=
   .record .union packed b.shape.variants.count b.arms.group.members
 
+theorem payload_original : b.payload b.arms.group.packed = CReflect.root b.tree :=
+  b.arms.group.eq.symm
+
 def repack (packed : Bool) : Alternatives b.shape (b.payload packed) :=
   ⟨⟨packed, b.arms.group.members, rfl, b.arms.group.names⟩, b.arms.products⟩
 

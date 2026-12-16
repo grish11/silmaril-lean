@@ -4,6 +4,7 @@ public import Silmaril.Prelude.ValueFamily.CUnion.Layout
 public import Silmaril.Prelude.ValueFamily.Thms
 import Silmaril.Prelude.CUnion.Thms
 import Silmaril.Prelude.CLayout.Thms
+import Silmaril.Prelude.OffsetSet.Placement.Thms
 
 /-! # Code lookup and geometry of the selected physical declaration -/
 
@@ -52,6 +53,11 @@ variable [HasLayoutIn abi Code]
 theorem TaggedUnion.default_eq_selected :
     layoutOf (TaggedUnion abi F Code packed payloadPacked) =
       layoutIn abi (TaggedUnion abi F Code packed payloadPacked) := rfl
+
+@[simp] theorem TaggedUnion.tagOffset_zero : tagOffset abi F Code packed payloadPacked = 0 := by
+  let field := CLayout.effective packed (layoutIn abi Code)
+  change OffsetSet.Placement.alignUp 0 field.align = 0
+  exact Nat.eq_zero_of_le_zero (OffsetSet.Placement.alignUp_le field.positive le_rfl (Nat.dvd_zero _))
 
 theorem TaggedUnion.tag_before_payload :
     let p := placement abi F Code packed payloadPacked
