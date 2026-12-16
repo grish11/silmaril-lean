@@ -5,6 +5,7 @@ import Silmaril.Proofs.SSA.LocalDivergence.Standard.Outcomes
 import Silmaril.Proofs.SSA.LocalDivergence.Standard.Live
 import Silmaril.Proofs.SSA.LocalDivergence.Standard.Syntax
 import Silmaril.Proofs.SSA.LocalDivergence.Standard.Labels
+import Silmaril.Proofs.SSA.LocalDivergence.Standard.Derived
 
 /-! Standard instructions of Neel Krishnaswami's concurrent SSA calculus.
 See NOTICES/KrishnaswamiSSA for the source and attribution. -/
@@ -120,5 +121,17 @@ theorem typed_fix_divAt (hp : h.Pure)
     DivAt (model A).Mt (thr A).sem E D (Cfg.one T i ((CTm.fix s t).den γ e) p.1 o) q q' ↔
     DivAt (model A).Mt (thr A).sem E D (Cfg.one T i ((h.ssubst (.fix s t')).den γ e) p.1 o) q q' :=
   fix_divAt hp (valid hs) (valid ht) (valid ht') (valid hh) he fs ft ft' hm hD ha hf
+
+/-- An inner derivation of the square gives all pool observations, even
+with unrestricted inhale. This stronger premise supplies thread equality. -/
+theorem derived_fix (hp : h.Pure)
+    (hs : CDer (specs A) (eff A) (ax A) (.lab .part L s K))
+    (ht : CDer (specs A) (eff A) (ax A) (.lab .part (.prod K M) t M))
+    (ht' : CDer (specs A) (eff A) (ax A) (.lab .part (.prod K M') t' M'))
+    (hh : CDer (specs A) (eff A) (ax A) (.lab .part M' h M))
+    (he : CDer (specs A) (eff A) (ax A) (.eqLab false (.prod K M')
+      (t.ssubst (.pair (.fst .stoup) (h.ssubst (.snd .stoup)))) (h.ssubst t') M)) :
+    CEqLab (poolEq A) L (.fix s t) (h.ssubst (.fix s t')) M :=
+  Proofs.derived_fix hp hs ht ht' hh he
 
 end SSA.LocalDivergence.Standard
