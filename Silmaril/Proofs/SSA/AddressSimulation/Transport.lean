@@ -24,7 +24,7 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise Q)
 
 include g hq in
-private theorem factor_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (inv P Q))) :
+theorem factor_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (inv P Q))) :
     Der Sg E (.eqLab L (remove Q (refill Q u)) (hv Q u) (inv P Q)) := by
   have j := toDer (call g (refill_insert g d))
   have swap : (Q.star P).Entails (P.star Q) :=
