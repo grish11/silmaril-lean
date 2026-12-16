@@ -25,12 +25,22 @@ The witness must avoid the environment, but may occur in the result. -/
 noncomputable def freshExit (Q : Assn (Std.model 𝔸) (A :: .base .loc :: Γ)) :
     Assn (Std.model 𝔸) (A :: Γ) := ((Q.ren Ren.swap).and Assn.fresh₂).ex
 
+/-- Producer rules whose heap postconditions can track inaccessible names.
+All five standard actions, both fix rules, new, exhale and read-only invariance are allowed. -/
+def HeapRule : Rule → Prop
+  | .inhale | .inhaleTotal | .refillTotal | .newInhaleTotal | .observe | .par
+  | .eqEffectReg | .eqEffectLab => False
+  | _ => True
+
 /-- A total, nonblocking certificate for the first premise of replacement.
 The block case allows an unrestricted derivation and any allocation bound. -/
 inductive Producer (Q : Assn (Std.model 𝔸) (A :: .base .loc :: Γ))
     (c : RTm (Std.model 𝔸) Γ (.arr A) .reg) (P : Assn (Std.model 𝔸) Γ) : Prop
   | block {d n : ℕ} {ε : Fx} : HeapTypicality.Block A d n c →
       Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .tot (.arr A (freshExit Q) .one) c P ε) →
+      ε.nb → Producer Q c P
+  | heap {ε : Fx} :
+      On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) HeapRule (.reg .tot (.arr A (freshExit Q) .one) c P ε) →
       ε.nb → Producer Q c P
 
 /-- Right side of one-name replacement, with the actual continuation. -/

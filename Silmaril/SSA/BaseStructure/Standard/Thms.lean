@@ -7,6 +7,7 @@ import Silmaril.Proofs.SSA.BaseStructure.Standard.Cut
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Fresh
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Replace
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Allocation
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Refine
 
 /-!
 # Structural rules for the standard heap
@@ -214,6 +215,29 @@ theorem allocate_producer (v : Tm Std.sig .pure Γ (.base .val)) :
 theorem allocation_equation (v : Tm Std.sig .pure Γ (.base .val)) :
     WithProducers (allocationEquation (𝔸 := 𝔸) v) :=
   Proofs.allocation_equation v
+
+end
+
+/-! ## Preserving a fresh exit through heap operations and loops -/
+
+section
+
+variable {Δ : Ctx Std.sig} {A : Std.sig.Ty} {Q : Assn (Std.model 𝔸) (A :: .base .loc :: Γ)}
+  {c : RTm (Std.model 𝔸) Γ (.arr A) .reg} {P : Assn (Std.model 𝔸) Γ}
+
+/-- Preserve the marker for a fresh name relative to the *target* environment,
+including through total loops. No determinism or allocation-count premise is used. -/
+theorem heap_producer {m : Mode} {ε : Fx} (σ : Subst Γ Δ) (hp : HeapTypicality.Exact P)
+    (h : On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) HeapRule (.reg m (.arr A (freshExit Q) .one) c P ε)) :
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)
+      (.reg m (.arr A (freshExit (Q.substS σ.lift.lift)) .one) (c.subst σ) (P.substS σ) ε) :=
+  Proofs.heap_producer σ hp h
+
+/-- Either certificate suffices for replacement after arbitrary substitution. -/
+theorem producer_exit (σ : Subst Γ Δ) (hp : HeapTypicality.Exact P) (h : Producer Q c P) :
+    ∃ ε : Fx, ε.nb ∧ Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)
+      (.reg .tot (.arr A (freshExit (Q.substS σ.lift.lift)) .one) (c.subst σ) (P.substS σ) ε) :=
+  Proofs.producer_exit σ hp h
 
 end
 

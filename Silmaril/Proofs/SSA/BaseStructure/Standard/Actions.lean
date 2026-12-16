@@ -112,5 +112,70 @@ theorem fresh_action (hf : (Std.specs 𝔸).fresh f)
   exact ⟨⟨h.1, Assn.fresh_substS g.σ _ ha⟩, h.2⟩
 
 end Action
+section Pure
+variable (P : Assn (Std.model 𝔸) Γ)
+
+theorem jump (U : Assn (Std.model 𝔸) (A :: Γ)) (v : Tm Std.sig .pure Γ A) :
+    (g.pre (U.subst v)).Entails ((g.lift.pre U).subst (v.subst g.σ)) := by
+  rintro δ w ⟨hp, he, hw⟩
+  change w ∈ (g.lift.pre U).sat (δ, (Std.model 𝔸).val (v.subst g.σ) δ)
+  rw [Model.val_subst]
+  exact (g.pre_pair _ _ _ _).mpr ⟨hp, he, safe_val _ _ v he, hw⟩
+
+theorem value (v : Tm Std.sig .pure Γ A) :
+    ((g.pre P).wk.and (Assn.eqTop (v.subst g.σ))).Entails (g.lift.pre (P.wk.and (Assn.eqTop v))) := by
+  rintro ⟨δ, a⟩ w ⟨⟨hp, he, hw⟩, ha⟩
+  change a = (Std.model 𝔸).val (v.subst g.σ) δ at ha
+  rw [Model.val_subst] at ha
+  refine (g.pre_pair _ _ _ _).mpr ⟨⟨hp, ha⟩, he, ?_, hw⟩
+  rw [ha]
+  exact safe_val _ _ v he
+
+theorem pair (v : Tm Std.sig .pure Γ (.prod A B)) :
+    ((g.pre P).wk.wk.and (Assn.pairTop (v.subst g.σ))).Entails
+      (g.lift.lift.pre (P.wk.wk.and (Assn.pairTop v))) := by
+  rintro ⟨⟨δ, a⟩, b⟩ w ⟨⟨hp, he, hw⟩, ha⟩
+  change (Std.model 𝔸).val (v.subst g.σ) δ = (a, b) at ha
+  rw [Model.val_subst] at ha
+  have hs := safe_val (g.names δ) ((Std.model 𝔸).substEnv g.σ δ) v he
+  rw [ha, Safe, supp_prod, Finset.disjoint_union_left] at hs
+  apply (g.lift.pre_pair _ (δ, a) b w).mpr
+  rw [old_pair, safe_cons]
+  exact ⟨⟨hp, ha⟩, ⟨he, hs.1⟩, hs.2, hw⟩
+
+theorem left (v : Tm Std.sig .pure Γ (.sum A B)) :
+    ((g.pre P).wk.and (Assn.inlTop (v.subst g.σ))).Entails (g.lift.pre (P.wk.and (Assn.inlTop v))) := by
+  rintro ⟨δ, a⟩ w ⟨⟨hp, he, hw⟩, ha⟩
+  change (Std.model 𝔸).val (v.subst g.σ) δ = Sum.inl a at ha
+  rw [Model.val_subst] at ha
+  have hs := safe_val (g.names δ) ((Std.model 𝔸).substEnv g.σ δ) v he
+  rw [ha, Safe, supp_inl] at hs
+  exact (g.pre_pair _ _ _ _).mpr ⟨⟨hp, ha⟩, he, hs, hw⟩
+
+theorem right (v : Tm Std.sig .pure Γ (.sum A B)) :
+    ((g.pre P).wk.and (Assn.inrTop (v.subst g.σ))).Entails (g.lift.pre (P.wk.and (Assn.inrTop v))) := by
+  rintro ⟨δ, b⟩ w ⟨⟨hp, he, hw⟩, hb⟩
+  change (Std.model 𝔸).val (v.subst g.σ) δ = Sum.inr b at hb
+  rw [Model.val_subst] at hb
+  have hs := safe_val (g.names δ) ((Std.model 𝔸).substEnv g.σ δ) v he
+  rw [hb, Safe, supp_inr] at hs
+  exact (g.pre_pair _ _ _ _).mpr ⟨⟨hp, hb⟩, he, hs, hw⟩
+
+theorem newName : ((g.pre P).wk.and (Assn.fresh (A := A))).Entails (g.lift.pre (P.wk.and .fresh)) := by
+  rintro ⟨δ, a⟩ w ⟨⟨hp, he, hw⟩, ha⟩
+  change Disjoint (supp (𝔸 := 𝔸) a) (supp δ) at ha
+  exact (g.pre_pair _ _ _ _).mpr ⟨⟨hp, ha.mono_right (supp_substEnv g.σ δ)⟩,
+    he, ha.mono_right (g.sub δ), hw⟩
+
+theorem consume (Q : Assn (Std.model 𝔸) (A :: Γ)) (v : Tm Std.sig .pure Γ A) :
+    (g.pre ((Q.subst v).star P)).Entails (((Q.substS g.σ.lift).subst (v.subst g.σ)).star (g.pre P)) := by
+  rw [pre_star]
+  rintro δ w ⟨p, q, hp, hq, hj⟩
+  refine ⟨p, q, ?_, hq, hj⟩
+  change p ∈ Q.sat ((Std.model 𝔸).substEnv g.σ.lift (δ, (Std.model 𝔸).val (v.subst g.σ) δ))
+  rw [Model.substEnv_lift, Model.val_subst]
+  exact hp.1
+
+end Pure
 end Mask
 end SSA.BaseStructure.Standard.Proofs
