@@ -78,16 +78,16 @@ private theorem hide_join (U V : Refine D (a :: Δ) P) :
   · exact Entails.ex_join _ _
 
 theorem head (h : H Δ ρ U Q) : Block A H Δ ρ U Q :=
-  ⟨U, refl, .leaf (.leaf h (refl (P := .lab L)))⟩
+  ⟨U, refl, .leaf (.leaf ⟨_, h, refl (P := .lab L)⟩)⟩
 
 theorem strengthen (h : Block A H Δ ρ V Q) (sub : Below A P U V) : Block A H Δ ρ U Q := by
   obtain ⟨W, k, c⟩ := h
   exact ⟨W, trans sub k, c⟩
 
-private theorem narrow_clause (h : Clause A H Δ ρ U Q) (sub : Below A (.lab L) Q R) :
-    Clause A H Δ ρ U R := by
+private theorem narrow_clause (h : Clause (Narrowed A H) Δ ρ U Q) (sub : Below A (.lab L) Q R) :
+    Clause (Narrowed A H) Δ ρ U R := by
   induction h with
-  | leaf h k => exact .leaf h (trans k sub)
+  | leaf h => obtain ⟨_, h, k⟩ := h; exact .leaf ⟨_, h, trans k sub⟩
   | exists_ _ ih => exact .exists_ (ih (fun p => Entails.sub _ (sub p)))
 
 theorem narrow (h : Block A H Δ ρ U Q) (sub : Below A (.lab L) Q R) : Block A H Δ ρ U R := by
@@ -118,9 +118,11 @@ private theorem quantify {U : Refine D (a :: Δ) P}
     | reg => cases h; exact ⟨.bot, Entails.exLeft (.bot _), .empty rfl⟩
   | either _ _ i j => exact strengthen (either i j) (hide_join _ _)
 
-private theorem clause_raw (h : Clause A H Δ ρ U Q) : Closure A H Δ ρ U Q := by
+private theorem clause_raw (h : Clause (Narrowed A H) Δ ρ U Q) : Closure A H Δ ρ U Q := by
   induction h with
-  | leaf h sub => exact .conseq (.head h) refl sub
+  | leaf h =>
+    obtain ⟨_, h, sub⟩ := h
+    exact .conseq (.head h) refl sub
   | exists_ _ ih => exact .exists_ ih
 
 theorem expand (h : Block A H Δ ρ U Q) : Closure A H Δ ρ U Q := by
@@ -136,10 +138,12 @@ variable (hf : ∀ Δ ρ U Q F, H Δ ρ U Q → Block A H Δ ρ (frame P U F) (f
 
 include hf
 
-private theorem frame_clause (h : Clause A H Δ ρ U Q) (F : Form D Δ) :
+private theorem frame_clause (h : Clause (Narrowed A H) Δ ρ U Q) (F : Form D Δ) :
     Block A H Δ ρ (frame P U F) (frame (.lab L) Q F) := by
   induction h with
-  | leaf h sub => exact narrow (hf _ _ _ _ F h) (frame_mono sub F)
+  | leaf h =>
+    obtain ⟨_, h, sub⟩ := h
+    exact narrow (hf _ _ _ _ F h) (frame_mono sub F)
   | exists_ _ ih =>
     have b := ih F.up
     rw [← frame_up] at b

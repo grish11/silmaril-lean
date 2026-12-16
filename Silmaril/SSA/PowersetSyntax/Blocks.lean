@@ -42,21 +42,26 @@ inductive Closure : Relation D Γ L P
   | frame_ {Δ ρ U Q} (F : Form D Δ) :
       Closure Δ ρ U Q → Closure Δ ρ (frame P U F) (frame (.lab L) Q F)
 
+/-- Narrow the stoup immediately after the head, before binding
+any of the parameters in the clause. -/
+def Narrowed : Relation D Γ L P := fun Δ ρ U Q =>
+  ∃ R, H Δ ρ U R ∧ Below A (.lab L) R Q
+
 /-- One head with its own finite telescope of existential parameters.
 There is no inhabitance premise on any sort. -/
 inductive Clause : Relation D Γ L P
-  | leaf {Δ ρ U Q R} : H Δ ρ U Q → Below A (.lab L) Q R → Clause Δ ρ U R
+  | leaf {Δ ρ U Q} : H Δ ρ U Q → Clause Δ ρ U Q
   | exists_ {Δ a ρ U Q} :
       Clause (a :: Δ) (Names.up ρ) U (Label.up Q) → Clause Δ ρ (hide P U) Q
 
 /-- Finite disjunction, or meet on label types. -/
 inductive Cover {Δ : List D.Kind} (ρ : Names D Γ Δ) (Q : Label D Δ L) : Refine D Δ P → Prop
-  | leaf {U} : Clause A H Δ ρ U Q → Cover ρ Q U
+  | leaf {U} : Clause H Δ ρ U Q → Cover ρ Q U
   | empty {U} : EmptyInput P U → Cover ρ Q U
   | either {U V} : Cover ρ Q U → Cover ρ Q V → Cover ρ Q (join P U V)
 
 /-- Exactly one ordered block. Its final step is input consequence. -/
 def Block : Relation D Γ L P := fun Δ ρ U Q =>
-  ∃ V : Refine D Δ P, Below A P U V ∧ Cover A H ρ Q V
+  ∃ V : Refine D Δ P, Below A P U V ∧ Cover (Narrowed A H) ρ Q V
 
 end Silmaril.SSA.PowersetSyntax

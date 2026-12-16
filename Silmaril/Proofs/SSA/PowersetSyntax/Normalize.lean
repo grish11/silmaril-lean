@@ -92,8 +92,24 @@ private theorem replace_wrap (t : LTm S Γ L P)
 
 theorem normalize (A : Sequents D) (C : Contracts D) (t : LTm S Γ L P) :
     Typing A C t = Normal A C t := by
-  induction t <;> apply replace_wrap <;> first
-    | unfold Typing Normal at *; simp only [Head, *]
-    | rfl
+  induction t <;> apply replace_wrap <;> simp only [Typing, Normal, Head] at * <;> simp only [*]
+
+private theorem narrow_op (f : S.EOp) (v : Tm S .pure Γ (S.esrc f)) (r : Reg S (S.etrg f :: Γ) L) :
+    Narrowed A (OpStep (C f) v (Normal A C r)) = OpStep (C f) v (Normal A C r) := by
+  funext Δ ρ U Q
+  apply propext
+  constructor
+  · rintro ⟨R, ⟨e, F, hu, k⟩, h⟩
+    exact ⟨e, F, hu, narrow k (fun p => Entails.sub _ (h p))⟩
+  · intro k
+    exact ⟨Q, k, refl⟩
+
+theorem op_inversion {f : S.EOp} {v : Tm S .pure Γ (S.esrc f)}
+    {r : Reg S (S.etrg f :: Γ) L} {U : Form D Δ} :
+    Typing A C (.op f v r) Δ ρ U Q ↔
+      ∃ V, Entails A U V ∧ Cover (OpStep (C f) v (Normal A C r)) ρ Q V := by
+  rw [normalize]
+  change (∃ V, Entails A U V ∧ Cover (Narrowed A (OpStep (C f) v (Normal A C r))) ρ Q V) ↔ _
+  rw [narrow_op]
 
 end Silmaril.SSA.PowersetSyntax.Proofs
