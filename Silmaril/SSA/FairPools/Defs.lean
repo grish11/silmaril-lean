@@ -151,4 +151,8 @@ noncomputable def runFair (m : Mode) (s : St A S X) (w : W) :
   else some {v | (∃ B x w', Exits M m (s, w) B x w' ∧ v = some (Res.mk B (x, w'))) ∨
     (Diverges M m (s, w) ∧ v = none)}
 
+/-- A maximal execution can finish without any further completed turn. -/
+def CanStop (c : St A S X × W) : Prop :=
+  (∃ x, c.1.Done x) ∨ M.PoolFault c.1 c.2 ∨ M.PoolStuck c.1 c.2 ∨ ∃ i, c.1.tree i = some ⊥
+
 end SSA.FairPools

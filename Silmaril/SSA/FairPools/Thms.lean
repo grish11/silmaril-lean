@@ -6,6 +6,7 @@ import Silmaril.Proofs.SSA.FairPools.Realization
 import Silmaril.Proofs.SSA.FairPools.Growth
 import Silmaril.Proofs.SSA.FairPools.Finite
 import Silmaril.Proofs.SSA.FairPools.Infinite
+import Silmaril.Proofs.SSA.FairPools.Extend
 
 /-!
 # Fair growing pools in Neel Krishnaswami's concurrent SSA
@@ -107,5 +108,14 @@ theorem runFair_eq (hE : M.Equivariant) :
     runFair M m s w = (M.withSched.out (run s) w).map
       (fun O => {v ∈ O | v = none → ReachesBottom M (s,w) ∨ FairPath M m (s,w)}) :=
   Proofs.out hE
+
+/-- Any finite history extends to a pool that can finish, fault, block
+or reach bottom, or to a strongly fair schedule with the same choices.
+There need not be an infinite extension of a finite history. -/
+theorem History.extend (h : History M c l B d) :
+    (∃ xs K e, History M d xs K e ∧ CanStop M e) ∨
+      ∃ p a, Path M c p a ∧ Scheduled .strong (fun n => (p n).1.enabled) a ∧
+        p l.length = d ∧ ∀ n (hn : n < l.length), l[n] = ((p n).1.enabled, a n) :=
+  Proofs.extend_history h
 
 end SSA.FairPools
