@@ -5,6 +5,7 @@ import Silmaril.Proofs.SSA.BaseStructure.Standard.Erase
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Beta
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Cut
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Fresh
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Replace
 
 /-!
 # Structural rules for the standard heap
@@ -163,6 +164,39 @@ theorem block_producer {m : Mode} {ε : Fx} {d n : ℕ} (σ : Subst Γ Δ)
     Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)
       (.reg .tot (.arr A (freshExit (Q.substS σ.lift.lift)) .one) (c.subst σ) (P.substS σ) Fx.detNb) :=
   Proofs.block_producer σ hb hp h
+
+end
+
+/-! ## Weakening through one-name replacement -/
+
+section
+
+variable {j : Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸)}
+
+/-- Apply any base rule except replacement to premises in the restricted system. -/
+theorem step {c : Rule} (hc : c ≠ .replace)
+    (h : Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) WithProducers c j) : WithProducers j :=
+  Proofs.step hc h
+
+/-- The system includes the previous positive weakening theorem's entire fragment. -/
+theorem of_noReplace (h : On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) NoReplace j) :
+    WithProducers j :=
+  Proofs.of_noReplace h
+
+/-- Forget the producer restriction. -/
+theorem producer_der (h : WithProducers j) : Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) j :=
+  Proofs.producer_der h
+
+/-- Simultaneous substitution through one-name replacement for all four judgments.
+No hypothesis on the supports of the two environments is needed. -/
+theorem producer_subst {Δ : Ctx Std.sig} (h : WithProducers j) (σ : Subst (ctx j) Δ) :
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (subst (heapSubst 𝔸) j σ) :=
+  Proofs.producer_subst h σ
+
+/-- S2 under the original allocation contract. The new variable can carry arbitrary names. -/
+theorem producer_wk (h : WithProducers j) (A : Std.sig.Ty) :
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk A j) :=
+  Proofs.producer_wk h A
 
 end
 
