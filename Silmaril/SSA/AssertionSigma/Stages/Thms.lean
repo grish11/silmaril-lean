@@ -34,4 +34,14 @@ theorem kleisli_iff_extension (t : Answer (D.tests B) → Answer (D.tests A)) :
       ∃ F : Stages A B, D.Coherent F ∧ Extends F t :=
   Proofs.kleisli_iff_extension t
 
+/-- Identity graphs classify to the unit of the lifting monad. -/
+theorem classify_id (D : Dominance C) (A : PSh C) :
+    D.classify (D.ofHom (𝟙 A)) = D.lifting.η.app A :=
+  Proofs.classify_id D A
+
+/-- The graph category composes by the actual monad's Kleisli composition. -/
+theorem classify_kleisli {E : PSh C} (p : D.Map A B) (q : D.Map B E) :
+    D.classify (p.comp q) = D.classify p ≫ D.lifting.map (D.classify q) ≫ D.lifting.μ.app E :=
+  Proofs.classify_kleisli p q
+
 end Silmaril.SSA.AssertionSigma.Dominance

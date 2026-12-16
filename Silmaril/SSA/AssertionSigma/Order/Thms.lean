@@ -102,4 +102,24 @@ theorem agrees_iff_eq_of_singletons (h : ∀ y, {y} ∈ B) :
     Agrees B P r s ↔ ∀ x ∈ P, r x = s x := by
   simp only [agrees_iff_hull, hull_eq_of_singletons h]
 
+/-- On deterministic partial behaviours, may success is exactly termination
+with liberal correctness. This equivalence is false for arbitrary relations. -/
+theorem may_graph (f : X → Option Y) (Q : Set Y) :
+    may (graph f) Q = may (graph f) Set.univ ∩ liberal (graph f) Q := by
+  ext x
+  cases e : f x <;> simp [may, liberal, graph, e, Set.Nonempty, Set.subset_def]
+
+/-- A closed postcondition has a closed liberal precondition. -/
+theorem Observable.closed (h : Observable A B r) {Q : Set Y} (q : Qᶜ ∈ B) :
+    (liberal r Q)ᶜ ∈ A := by
+  rw [liberal_dual, compl_compl]; exact h _ q
+
+/-- No finite exit is distinguishable from divergence iff there are no
+such exits, provided that the always-true test is allowed. -/
+theorem agrees_diverge (top : Set.univ ∈ B) :
+    Agrees B P r (fun _ => ∅) ↔ ∀ x ∈ P, r x = ∅ := by
+  rw [agrees_iff, refines_iff_hull]
+  exact ⟨fun h x p => Set.eq_empty_of_subset_empty fun _ a => (h.1 x p a _ top trivial).choose_spec.1,
+    fun h => ⟨fun x p => by rw [h x p]; exact Set.empty_subset _, diverge_le r⟩⟩
+
 end Silmaril.SSA.AssertionSigma

@@ -88,4 +88,26 @@ theorem kleisli_iff_extension (t : Answer (D.tests B) → Answer (D.tests A)) :
     ext ⟨i, x⟩
     exact Set.ext_iff.mp ((e q i).symm.trans (stage_slice p q.val i)) x
 
+/-- Identity graphs classify to the unit of the lifting monad. -/
+theorem classify_id (D : Dominance C) (A : PSh C) :
+    D.classify (D.ofHom (𝟙 A)) = D.lifting.η.app A :=
+  rfl
+
+private theorem eval_classify (p : D.Map A B) :
+    (D.ofHom (D.classify p)).comp (D.decode (𝟙 (D.liftObj B))) = p := by
+  apply (D.liftEquiv A B).injective
+  change D.classify _ = D.classify p
+  rw [classify_comp, classify_decode, Category.comp_id]
+
+/-- The graph category composes by the actual monad's Kleisli composition. -/
+theorem classify_kleisli {E : PSh C} (p : D.Map A B) (q : D.Map B E) :
+    D.classify (p.comp q) = D.classify p ≫ D.lifting.map (D.classify q) ≫ D.lifting.μ.app E := by
+  let g : D.inclusion.obj B ⟶ D.inclusion.obj (D.liftObj E) := D.ofHom (D.classify q)
+  let h : D.inclusion.obj (D.liftObj E) ⟶ D.inclusion.obj E := D.decode (𝟙 (D.liftObj E))
+  change _ = D.classify p ≫ D.right.map g ≫ D.right.map h
+  erw [← D.right.map_comp g h]
+  change _ = D.classify p ≫ D.classify ((D.decode (𝟙 (D.liftObj B))).comp
+    ((D.ofHom (D.classify q)).comp (D.decode (𝟙 (D.liftObj E)))))
+  rw [eval_classify, ← classify_comp, ← comp_assoc, eval_classify]
+
 end Silmaril.SSA.AssertionSigma.Dominance.Proofs
