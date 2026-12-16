@@ -12,11 +12,15 @@ variable {α : Type} {reader : ByteArray → Option α} {data : ByteArray}
 namespace Snapshot
 
 @[simp] theorem read?_eq_some {s : Snapshot reader} : read? reader data = some s ↔ data = s.data :=
-  ⟨fun h => by unfold read? at h; split at h <;> cases h; rfl,
+  ⟨fun h => by simp only [read?] at h; split at h <;> cases h; rfl,
    fun h => h ▸ read?_data s⟩
 
+theorem readFrom?_iff {S : Type} [Blob.Image S] [Blob.Bytes S] (a : S) (s : Snapshot reader) :
+    readFrom? reader a = some s ↔ Blob.ValEq a s :=
+  read?_eq_some.trans (Blob.valEq_iff_bytes_eq a s).symm
+
 @[simp] theorem read?_isSome : (read? reader data).isSome = (reader data).isSome := by
-  unfold read?
+  simp only [read?]
   split <;> simp_all
 
 theorem valid_iff : Valid (Snapshot reader) (Blob.ofBytes data) ↔ (reader data).isSome := by

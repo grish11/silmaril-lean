@@ -30,6 +30,11 @@ private meta def expected : List Value :=
 #guard (List.range mixed.size).all fun i => (Wire.record? (mixed.extract 0 i)).isNone
 #guard (Wire.record? (mixed.push 0)).isNone
 
+private meta def framed := File.View.ofByteArray ⟨#[99, 2, 1, 42, 99]⟩
+#guard ((framed.sub? 1 3).bind (Snapshot.readFrom? Wire.record?)).map Snapshot.data =
+  some ⟨#[2, 1, 42]⟩
+#guard ((framed.sub? 1 2).bind (Snapshot.readFrom? Wire.record?)).isNone
+
 #guard Row.values? .utf16le little = some [.text "𝄞"]
 #guard Row.values? .utf16be big = some [.text "𝄞"]
 #guard Row.values? .utf16be little ≠ Row.values? .utf16le little

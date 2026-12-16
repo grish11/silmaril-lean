@@ -5,6 +5,7 @@ public import Silmaril.Formats.Sqlite.Snapshot.Thms
 public import Silmaril.Formats.Sqlite.Record.Layout.Thms
 import Silmaril.Proofs.Formats.Sqlite.Record.Wire.Header
 import Silmaril.Formats.Sqlite.Varint.Thms
+import Silmaril.Prelude.Header.Thms
 
 /-! Byte identity, sizes and checked subreads of persistent records. -/
 
@@ -57,6 +58,9 @@ theorem bytes_eq : Blob.bytes s.value = s.data := by
   simp [File.View.materialize, File.View.ofByteArray, File.View.ofBytes, Bytes.length, ByteArray.extract_zero_size]
 
 theorem valEq : Blob.ValEq s.value s := (Blob.valEq_iff_bytes_eq _ _).2 s.bytes_eq
+
+instance : Header.Specific Parsed RecordSnapshot :=
+  Header.Specific.ofBlobEq (fun r => congrArg Blob.ofBytes (bytes_eq r).symm)
 
 theorem length_eq : s.value.headerSize +
     (s.value.columns.toList.map fun c => (serialType c.code).width).sum = Blob.byteLength s :=

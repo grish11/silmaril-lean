@@ -27,6 +27,9 @@ namespace Wire
 def record? (data : ByteArray) := parse? (.ofByteArray data)
 abbrev RecordSnapshot := Snapshot record?
 
+instance : Image Parsed RecordSnapshot := Image.ofFn Snapshot.value
+instance : Canon Parsed RecordSnapshot := Canon.ofFn Snapshot.value
+
 def persistent (code : Nat) : Bool :=
   match serialType code with
   | .reserved _ => false

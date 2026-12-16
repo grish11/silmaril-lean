@@ -21,9 +21,14 @@ structure Snapshot where
 namespace Snapshot
 
 def read? (data : ByteArray) : Option (Snapshot reader) :=
-  if h : (reader data).isSome then
-    some ⟨data, (reader data).get h, (Option.some_get h).symm⟩
+  let result := reader data
+  if h : result.isSome then
+    some ⟨data, result.get h, (Option.some_get h).symm⟩
   else none
+
+/-- Read just the bytes visible through the carrier. -/
+def readFrom? {S : Type} [Blob.Image S] [Blob.Bytes S] (s : S) :=
+  read? reader (Blob.bytes s)
 
 def codec : Blob.Codec (Snapshot reader) := ⟨data⟩
 
