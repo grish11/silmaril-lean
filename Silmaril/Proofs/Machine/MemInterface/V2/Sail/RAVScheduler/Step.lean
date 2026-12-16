@@ -17,7 +17,7 @@ open Silmaril.SSA.MemoryDialects.Typed (continuation)
 variable {s r : MixedScheduler.Site X} {w w' : Protocol.World Nat} {i : Thr Nat}
   {σ : SSA.RAModelBridge.Scheduler Nat X} {τ : Pool X} {tree t : SchedulerRA.Tree X}
 
-private theorem decode (inv : Invariant root lock (s, w)) (node : s.pool.tree i = some tree) :
+theorem decode (inv : Invariant root lock (s, w)) (node : s.pool.tree i = some tree) :
     slot root (tid root i) = i := by
   cases i with
   | inr u => simp [slot, tid, Thr.main]
@@ -28,7 +28,7 @@ private theorem decode (inv : Invariant root lock (s, w)) (node : s.pool.tree i 
 private theorem pending (h : Matches σ τ) (node : σ.tree i = some tree) :
     τ.tree i = some (translate tree) := by rw [h.trees, node]; rfl
 
-private theorem advance (h : Matches σ τ) (node : σ.tree i = some tree) (hs : SSA.HasSupp t) :
+theorem advance (h : Matches σ τ) (node : σ.tree i = some tree) (hs : SSA.HasSupp t) :
     Matches (σ.setTree i t) (τ.setTree i (translate t)) := by
   refine ⟨?_, by rw [St.lk_setTree, St.lk_setTree, h.locks], fun a => by
     rw [St.mode_setTree, St.mode_setTree, h.modes]⟩
@@ -40,7 +40,7 @@ private theorem advance (h : Matches σ τ) (node : σ.tree i = some tree) (hs :
     rfl
   · rw [St.tree_setTree_of_ne he, St.tree_setTree_of_ne he, h.trees]
 
-private theorem set_lock (h : Matches σ τ) (k : Nat) (b : SSA.LockSt) :
+theorem set_lock (h : Matches σ τ) (k : Nat) (b : SSA.LockSt) :
     Matches (σ.setLock k b) (τ.setLock k b) := by
   exact ⟨h.trees, by rw [St.lk_setLock, St.lk_setLock, h.locks], h.modes⟩
 
