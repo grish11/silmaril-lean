@@ -4,6 +4,7 @@ public import Silmaril.SSA.FairPools.Ageing.Defs
 import Silmaril.Proofs.SSA.FairPools.Ageing.Blocking
 import Silmaril.Proofs.SSA.FairPools.Ageing.Strong
 import Silmaril.Proofs.SSA.FairPools.Ageing.Replay
+import Silmaril.Proofs.SSA.FairPools.Ageing.Handler
 
 /-! # Scheduling on Neel Krishnaswami's blocking lock table -/
 
@@ -43,12 +44,46 @@ theorem agePrefix_iff {ι : Type*} [DecidableEq ι] {P E : ℕ → Finset ι} {p
 /-- The integer scheduler of the fork plan realizes exactly strong
 fairness on infinite sequences of completed source turns. -/
 theorem Path.aged_iff (r : Path M c p a) : Aged p a ↔ Strong (fun k i => i ∈ (p k).1.enabled) a :=
-  ⟨Aged.strong r, fun hf => hf.ageing (fun _ _ h =>
-    St.mem_threads.mpr ⟨_,(St.mem_enabled.mp h).choose_spec.1⟩) (fun k => (r.2 k).choose_spec.1)⟩
+  Proofs.aged_path r
 
 theorem Path.aged_iff_scheduled (r : Path M c p a) :
     Aged p a ↔ Scheduled .strong (fun k => (p k).1.enabled) a :=
   ⟨fun h => scheduled_iff.mpr ⟨fun k => (r.2 k).choose_spec.1,r.aged_iff.mp h⟩,
    fun h => r.aged_iff.mpr h.fair⟩
+
+variable {xs : List (Finset (Thr A) × Thr A)} {z z' : Thr A → ℤ} {x : X}
+
+theorem AgeHistory.erase (h : AgeHistory M c z xs B d z') : History M c xs B d :=
+  Proofs.unweigh h
+
+/-- Realize any finite source history with prescribed nonnegative final priorities. -/
+theorem History.weigh (h : History M c xs B d) (hz : ∀ i, 0 ≤ z' i) :
+    ∃ z, (∀ i, 0 ≤ z i) ∧ AgeHistory M c z xs B d z' :=
+  Proofs.weigh h hz
+
+theorem ageSelects_iff : AgeSelects M c s w i ↔ M.PoolReaches c.1 c.2 s w ∧ s.Enabled i :=
+  Proofs.age_selects.trans selects_iff
+
+theorem ageExits_iff : AgeExits M (s,w) B x v ↔ M.PoolExits s w B x v :=
+  Proofs.age_exits.trans exits_iff
+
+theorem ageFaults_iff : AgeFaults M (s,w) ↔ M.PoolFaults s w := by
+  rw [← faults_iff (m := .strong)]
+  simp only [AgeFaults,Faults,Proofs.age_selects]
+
+theorem ageDiverges_iff : AgeDiverges M c ↔ ReachesBottom M c ∨ FairPath M .strong c :=
+  Proofs.age_divergence.trans diverges_iff
+
+/-- No machine equivariance is required to compare the two pool handlers. -/
+theorem runAged_eq : runAged M s w = runFair M .strong s w := by
+  unfold runAged runFair
+  rw [propext (ageFaults_iff.trans (faults_iff (m := .strong)).symm)]
+  simp only [Proofs.age_exits, Proofs.age_divergence]
+
+/-- Exact comparison to the outcomes of the original effect tree. -/
+theorem runAged_out (hE : M.Equivariant) :
+    runAged M s w = (M.withSched.out (run s) w).map
+      (fun O => {v ∈ O | v = none → ReachesBottom M (s,w) ∨ FairPath M .strong (s,w)}) :=
+  runAged_eq.trans (runFair_eq hE)
 
 end SSA.FairPools
