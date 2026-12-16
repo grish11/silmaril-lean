@@ -158,3 +158,15 @@ structure CDependent where
 
 #check_failure CDependent.reflectedFields
 #check_failure WrongWidth.reflectedFields
+
+structure Shaped where
+  x : UInt8
+
+instance : CReflect.StructLike Shaped := ⟨.single "x" UInt8⟩
+
+/-- error: 'Shaped' already has a CReflect.HasShape -/
+#guard_msgs in
+attribute [c_struct] Shaped
+
+#check_failure Shaped.field.x
+#check_failure Shaped.instHasType

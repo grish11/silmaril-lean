@@ -92,7 +92,10 @@ example : CTypeLike Batch CScalar := inferInstance
 example (n : Nat) : CTypeLike (Prefix n) CScalar := inferInstance
 example (T : Type) [CLayout.HasType T] : CTypeLike (Checked T) CScalar := inferInstance
 example (abi : Target) : CTypeLikeIn abi (Checked PrivateImport.Entry) CScalar := inferInstance
-example : PointerFree Batch := by decide +kernel
+example : PointerFree Batch := inferInstance
+example (n : Nat) : PointerFree (Prefix n) := inferInstance
+example (T : Type) [HasPointerInfo T] [PointerFree T] : PointerFree (Checked T) := inferInstance
+#check_failure (inferInstance : PointerFree (Checked Opaque))
 
 @[c_struct layout=Target.i386SysV]
 structure Callback where
@@ -135,5 +138,47 @@ example : HasBinding Pair CScalar := inferInstance
 #check_failure (inferInstance : CTypeLikeIn Target.x86_64SysV Pair CScalar)
 example : CTypeLikeIn Target.win64 Pair CScalar := inferInstance
 end
+
+example : PointerMeta.Full Batch CScalar := inferInstance
+example : PointerMeta.Full Callback CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] (T : Type) :
+    PointerMeta.FullIn abi (Checked (TypedPtr T)) CScalar := inferInstance
+#check_failure (inferInstance : PointerFree Pair)
+#check_failure (inferInstance : PointerMeta.Full Pair CScalar)
+#check_failure (inferInstance : PointerMeta.Full Operations CScalar)
+
+section
+local instance : HasPointerInfo UInt8 := ⟨.direct⟩
+example : pointerInfo (Checked UInt32) = .indirect := by decide +kernel
+#check_failure (inferInstance : PointerFree (Checked UInt32))
+end
+
+@[c_struct]
+private structure Block where
+  (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : Opaque)
+  (c0 c1 c2 c3 c4 c5 c6 c7 d0 d1 d2 d3 d4 d5 d6 d7 : Opaque)
+example : (StructLike.fields Block).count = 32 := rfl
+example : (StructLike.fields Block).equivFin Block.field.d7 = 31 := rfl
+example : HasConjLayoutTree Block CScalar := inferInstance
+example : CTypeLike Block CScalar := inferInstance
+example : (PointerMeta.fields Block (0 : Fin 1)).unknown.length = 32 := by decide +kernel
+
+inductive Uniform where
+  | slot
+
+instance : ABI.Aligned Uniform.slot CScalar where
+  size _ := 16
+  alignment _ := 8
+  positive _ := by decide
+
+@[c_struct layout=Uniform.slot]
+structure Wide where
+  first : Opaque
+  second : Opaque
+
+example : CTypeLike Wide CScalar := inferInstance
+example : ((bindingOf Wide).field (0 : Fin 1) Wide.field.second).offset = 16 := by decide +kernel
+example : (layoutOf Wide).toPair = (32, 8) := by decide +kernel
+example : (layoutIn Target.i386SysV Wide).toPair = (16, 4) := by decide +kernel
 
 end Silmaril.ByteStruct.Reflection.Examples

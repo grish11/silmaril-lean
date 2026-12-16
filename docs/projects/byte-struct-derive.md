@@ -70,9 +70,10 @@ without a fixed codec yields geometry only. Use [C layout trees](layout-trees.md
 for named traversal via `treeOf Stamp` or `treeIn abi Stamp`. Both
 attributes reject an existing default when deriving fixed geometry.
 
-`@[c_struct]` checks the default and ABI-generic trees separately. When a
-shape reduces to a product of leaves, including nested structs, it generates
-the corresponding [conjunction evidence](layout-families.md#tree-projections).
+`@[c_struct]` checks the field declarations once. When they reduce to
+products of leaves, it proves [conjunction evidence](layout-families.md#tree-projections)
+for the default and every aligned ABI. Resolving sizes and adding labels
+preserve this property.
 An unknown shape may need a proof. An embedded union requires an arm choice
 when flattening to a single struct.
 
@@ -109,31 +110,99 @@ alignment of its selected schema. For one layout,
 preserve and reflect image membership respectively. Changing layouts can
 change the bytes even when the underlying value is unchanged.
 
+## Typed fields and pointer metadata
+
+This example needs no byte codec for the context pointer.
+
+```lean
+module
+public import Silmaril.Prelude.ByteStruct.Thms
+import Silmaril.Prelude.ByteStruct.Derive
+import Silmaril.Prelude.CReflect.Projection
+@[expose] public section
+open Silmaril CReflect ScalarABI
+
+@[c_struct]
+structure Handler where
+  code : UInt8
+  valid : code ≠ 0
+  context : TypedPtr Unit
+
+example (h : Handler) :
+    (Handler.reflectedFields Handler.field.context).get h = h.context := rfl
+example : (StructLike.fields Handler).type Handler.field.context = TypedPtr Unit := rfl
+example : (shapeOf Handler).variants.count = 1 := rfl
+example : CTypeLike Handler CScalar := inferInstance
+example : ((bindingOf Handler).field (0 : Fin 1) Handler.field.context).offset = 8 :=
+  by decide +kernel
+example : ((bindingIn Target.i386SysV Handler).field (0 : Fin 1) Handler.field.context).offset = 4 :=
+  by decide +kernel
+example : (PointerMeta.fields Handler (0 : Fin 1)).direct = [1] := by decide +kernel
+example : PointerMeta.Full Handler CScalar := inferInstance
+#check_failure (inferInstance : PointerFree Handler)
+#check_failure (inferInstance : PointerIn Target.i386SysV (TypedPtr Unit))
+```
+
+`T.reflectedFields` and `StructLike.fields T` preserve the stored field
+names, Lean types and declaration order. `T.field.x` indexes both tables.
+The first table also projects the value. Neither needs evidence about
+polymorphic fields. The common index is `Fin count`, with inverse maps
+`toFin` and `fromFin`. Import `Silmaril.Prelude.CReflect.Thms` for
+`Slots.equivFin`. A record has one semantic variant of type `T`, with
+no tag. The binding's `.flatten` keeps nested union choices lazy.
+
+| Evidence | What it establishes |
+| --- | --- |
+| `HasBinding`, `HasBindingIn` | Field ordinals and labels match the C record. Projections give offsets and effective alignment under packing. |
+| `CTypeLike`, `CTypeLikeIn` | Each selected child tree agrees with its C declaration after removing labels. Leaf IDs matter even at equal widths. |
+| `PointerMeta.Full`, `PointerMeta.FullIn` | The selected field classifications and aggregate summary agree with the typed geometry. |
+| `PointerFree` | The stored classification is free. All stored fields of a derived record must be known free. |
+
+The default binding uses the record's selected ABI throughout, including
+children with different defaults. A custom child tree can supply
+`ByteStruct.ReflectedField.Matches abi T`. A conflicting tree can prevent
+typed agreement while leaving the geometry binding available.
+
+`PointerMeta.fields` lists direct pointer slots, indirect occurrences
+inside by-value fields, their union (`either`), and unknown positions.
+Child metadata is selected at the use site. An empty `either` list alone
+cannot certify freedom. `Vector T n` preserves the element schema and
+names. A zero-length array stores no elements. `Blob.FixedBytes n` uses
+an array of unsigned chars. The 64-bit `TypedPtr` carrier needs separate
+`PointerIn` evidence for width agreement. These classifications never
+follow a pointer or establish target validity.
+
 ## Parameters and checks
 
-Direct fields must be independent of earlier values. A parent subobject
-occupies one field. Recursive structures and proof fields are rejected.
+Stored fields must be independent of earlier values. A parent subobject
+occupies one field. Recursive structures are rejected. `@[c_struct]`
+omits proof fields, including proofs about earlier values, from every
+stored table and getter. `@[bytestruct]` still rejects proof fields.
 The generator specializes universe parameters to zero. Unresolved field
 providers involving ordinary parameters become instance assumptions. An
 abstract packed field requires `Blob.Bytes` in the absence of a known
 representative. Polymorphic C fields can use `ByteStruct.CWidth`.
 
-Derivation rejects an existing `CLayout.HasType`, `Blob.Image` or
+Derivation rejects an existing `CReflect.HasShape`, `CLayout.HasType`, `Blob.Image` or
 `ByteStruct.Alignment profile` when it would install another instance
 for that same role. Geometry-only derivation leaves byte providers and
 alignments alone. The checks use Lean instance synthesis under the
 parameters and field assumptions available at each step. A specialization,
 an extra assumption or an instance introduced later can still create overlap.
 
-See the [executable examples](../../Silmaril/Prelude/ByteStruct/Examples.lean)
+See the [byte examples](../../Silmaril/Prelude/ByteStruct/Examples.lean),
+[reflection examples](../../Silmaril/Prelude/ByteStruct/Reflection/Examples.lean)
 and [diagnostics](../../Silmaril/Prelude/ByteStruct/Diagnostics.lean).
 Build, audit and replay with the pinned toolchain.
 
 ```sh
 set -e
 lake build --wfail +Silmaril.Prelude.ByteStruct.Axioms +Silmaril.Prelude.ByteStruct.Diagnostics
-for part in Defs Thms Derive Examples Diagnostics Axioms; do
-  SILMARIL_REPLAY_MODULE=Silmaril.Prelude.ByteStruct.$part \
-    lake env lean tools/compiler-explorer/Replay.lean
-done
+lake env leanchecker --fresh Silmaril.Prelude.ByteStruct.Axioms
+tests/formats/c-struct/check.sh
 ```
+
+The [compiler comparison](../../tests/formats/c-struct/check.sh) emits
+static assertions for two records, including a packed outer record and
+a zero-length array. It checks GCC and Clang on x86-64 and i386 SysV,
+and Clang on GNU Win64. It needs no target headers, linker or emulator.

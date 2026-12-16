@@ -1,9 +1,10 @@
 module
 
-public import Silmaril.Prelude.CReflect.Typed
-public import Silmaril.Prelude.PointerMeta.Shape
+public import Silmaril.Prelude.PointerMeta.Full
+public import Silmaril.Prelude.PointerMeta.Bytes
 public import Silmaril.Prelude.LayoutTree.Normal.Evidence
 import Silmaril.Prelude.LayoutTree.Thms
+import Silmaril.Prelude.PointerMeta.ShapeThms
 
 /-! Typed projections from the stored fields of a C record. -/
 
@@ -50,6 +51,21 @@ def Evidence.nil (P : Type → Type) (T : Type) : Evidence P ([] : List (Reflect
 def Evidence.cons {P : Type → Type} (f : ReflectedField T) {fs : List (ReflectedField T)}
     (x : P f.type) (xs : Evidence P fs) : Evidence P (f :: fs) :=
   Fin.cases x xs
+
+abbrev Evidence.AllFree {fs : List (ReflectedField T)} (xs : Evidence HasPointerInfo fs) : Prop :=
+  ∀ i, (xs i).info = .free
+
+theorem Evidence.nil_free (T : Type) : (nil HasPointerInfo T).AllFree :=
+  fun i => Fin.elim0 i
+
+theorem Evidence.cons_free (f : ReflectedField T) {fs : List (ReflectedField T)}
+    (x : HasPointerInfo f.type) (xs : Evidence HasPointerInfo fs)
+    (h : @PointerFree f.type x) (hs : xs.AllFree) : (cons f x xs).AllFree :=
+  Fin.cases (@PointerFree.free _ x h) hs
+
+theorem freeOfChildren (T : Type) [CReflect.HasShape T] [c : PointerMeta.Children T]
+    (h : c.policy = .payloads) (hc : ∀ v i, (c.child v i).info = .free) : PointerFree T :=
+  PointerFree.ofFree T ((PointerMeta.stored_payloads_free T h).2 hc)
 
 open CReflect
 

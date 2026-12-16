@@ -213,17 +213,49 @@ private def withProviders (r : Record) (cls : Name) (types : List Expr)
     withLocalDecl `provider .instImplicit (← mkAppM cls #[ty]) fun inst =>
       withProviders { r with params := r.params.push inst } cls rest k
 
+private def withFree (r : Record) (types : List Expr) (k : Record → MetaM Unit) : MetaM Unit := do
+  match types with
+  | [] => k r
+  | ty :: rest =>
+    let ev ← mkAppOptM ``PointerMeta.Child.evidence #[some ty, none]
+    let prop ← mkAppOptM ``PointerFree #[some ty, some ev]
+    withLocalDecl `free .instImplicit (← whnf prop) fun h =>
+      withFree { r with params := r.params.push h } rest k
+
+private def singletonFn (body : Expr) : Expr :=
+  mkLambda `variant .default (mkApp (mkConst ``Fin) (mkNatLit 1)) body
+
+private def childTable (r : Record) (fields : List Expr) (free : Bool) : MetaM Expr := do
+  let mut table ← mkAppM ``ReflectedField.Evidence.nil #[mkConst ``HasPointerInfo [.zero], r.type]
+  let mut proof ← mkAppM ``ReflectedField.Evidence.nil_free #[r.type]
+  for (slot, f) in (fields.zip r.fields.toList).reverse do
+    let ev ← mkAppOptM ``PointerMeta.Child.evidence #[some f.type, none]
+    if free then
+      let h ← synthInstance (← mkAppOptM ``PointerFree #[some f.type, some ev])
+      proof ← mkAppM ``ReflectedField.Evidence.cons_free #[slot, ev, table, h, proof]
+    table ← mkAppM ``ReflectedField.Evidence.cons #[slot, ev, table]
+  return singletonFn (if free then proof else table)
+
 private def pointerChildren (r : Record) (fields : List Expr) : MetaM Unit := do
-  let types := r.fields.toList.map Field.type
-  withProviders r ``PointerMeta.Child types.eraseDups fun r => do
-    let mut table ← mkAppM ``ReflectedField.Evidence.nil #[mkConst ``HasPointerInfo [.zero], r.type]
-    for (slot, ty) in (fields.zip types).reverse do
-      let child ← mkAppOptM ``PointerMeta.Child.evidence #[some ty, none]
-      table ← mkAppM ``ReflectedField.Evidence.cons #[slot, child, table]
-    let child := mkLambda `variant .default (mkApp (mkConst ``Fin) (mkNatLit 1)) table
-    let inst ← mkAppOptM ``PointerMeta.Children.mk
-      #[some r.type, none, some child, some (mkConst ``PointerMeta.Policy.payloads)]
+  let types := (r.fields.toList.map Field.type).eraseDups
+  let policy := mkConst ``PointerMeta.Policy.payloads
+  withProviders r ``PointerMeta.Child types fun r => do
+    let table ← childTable r fields false
+    let inst ← mkAppOptM ``PointerMeta.Children.mk #[some r.type, none, some table, some policy]
     discard <| emit r `instPointerChildren inst true
+  let params := types.filter Expr.hasFVar
+  unless params.isEmpty do
+    for ty in types do
+      unless ty.hasFVar do
+        let ev ← mkAppOptM ``PointerMeta.Child.evidence #[some ty, none]
+        if (← synthInstance? (← mkAppOptM ``PointerFree #[some ty, some ev])).isNone then return
+    withProviders r ``PointerMeta.Child params fun r =>
+      withFree r params fun r => do
+        let all ← childTable r fields true
+        let inst ← synthInstance (← mkAppOptM ``PointerMeta.Children #[some r.type, none])
+        let proof ← mkAppOptM ``ReflectedField.freeOfChildren
+          #[some r.type, none, some inst, some (← mkEqRefl policy), some all]
+        discard <| emit r `instPointerFree proof true
 
 private def reflectedSlot (r : Record) (f : Field) : MetaM Expr :=
   mkAppOptM ``ReflectedField.mk #[some r.type, some (mkStrLit f.name.toString), some f.type, some f.get]
