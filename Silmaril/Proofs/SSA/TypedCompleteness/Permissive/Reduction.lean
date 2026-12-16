@@ -53,4 +53,20 @@ theorem failure_iff : ¬ TypedC2 N ↔
   · rintro ⟨Γ, A, P, r, s, h⟩
     exact ⟨Γ, A, .top, P, r, s, h⟩
 
+open FootprintCompleteness
+
+theorem based {U : Assn (model N) (A :: Γ)} {r s : Reg sig Γ (.arr A)} {φ : Fx} {d n e m k : ℕ}
+    (hr : Block A d n (realize (model N) r)) (hs : Block A e m (realize (model N) s))
+    (hp : Based k P) (hb : OneLive n (realize (model N) r) (small k P))
+    (tr : Der (specs N) (effects N) (.reg .part (.arr A U φ) (realize (model N) r) P ε))
+    (ts : Der (specs N) (effects N) (.reg .part (.arr A U φ) (realize (model N) s) P δ))
+    (h : ∀ γ w, w ∈ (small k P).sat γ →
+      (model N).M.out ((realize (model N) r).den γ) w = (model N).M.out ((realize (model N) s).den γ) w) :
+    Der (specs N) (effects N) (.eqReg (.arr A U φ) (realize (model N) r) (realize (model N) s) P) := by
+  have hc : Named (small k P) := named_iff_bounded.mpr ⟨k, fun _ _ hw => hw.2⟩
+  have dt := tr.conseq (P' := small k P) (fun _ _ hw => hw.1)
+  have post := (local_iff_typ hr hc).mpr (Existing.Proofs.sound dt).typ
+  have eq := HeapTypicality.complete (φ := φ) hr hs hc hb post h
+  exact change_exits tr ts ((eq.frameEq .top).conseqEq hp)
+
 end SSA.TypedCompleteness.Permissive.Proofs
