@@ -256,9 +256,33 @@ subsumption. A proof of typability alone cannot invert that loss.
 | Compile intrinsic terms | [`Silmaril.Calculi.SSABridge`](../ssa-krishnaswami-bridge.md). `toIter` gives positional code and `derivation` exact typing. `toRegion` compiles with exit zero. `exits_representable` uses encoding and decoding to recover multiple exits observationally. |
 | Work with flat blocks | Native `FiniteCFG` and named mutable RTL have [distinct interfaces](../logic/lambda-iter-family.md). [`PhiView`](ssa-phi-view.md) recovers columns from certified block arguments, per edge occurrence. Its variable tuples have a unit tail. The [ordinary SSA nesting API](ssa-nesting.md) instead uses a dominance derivation. |
 
+### Recover an intrinsic term without loss
+
+Keep the native typing **derivation** in addition to the positional
+LetIter code. [`Annotated.institutions`](ssa-compiled-institution.md#recovering-the-entire-source)
+then gives exact round trips on intrinsic equations. Every native
+derivation at the translated judgment is admitted, with syntactic
+purity required at the lower effect. Readback uses classical choice
+of a unique term. For indexed expressions this means that annotated
+code distinguishes precisely the binary expansion classes.
+
+```lean
+module
+import Silmaril.SSA.IndexedKrishnaswami.Retract
+import Silmaril.Calculi.CompiledInstitution.Annotated
+
+open SSA SSA.Indexed Silmaril.SSA.CompiledInstitution
+
+example {S : Sig} {Γ : Ctx S} {A : S.Ty} {d : Dialect} {ε : Eff}
+    (x y : Expr d S ε Γ A) :
+    Annotated.emit (j := (Γ, A)) x.expand = Annotated.emit y.expand ↔
+      (Expr.split d).classOf x = (Expr.split d).classOf y :=
+  Annotated.injective.eq_iff.trans ((Expr.split d).classOf_eq_iff x y).symm
+```
+
 ### Validate the compiled code
 
-The [compiled institutions](ssa-compiled-institution.md) use relational
+The [bare-code comparisons](ssa-compiled-institution.md) use relational
 interpretations and their isomorphisms. `Backend.institutions .iter ε`
 covers positional LetIter at the translated type, with syntactic purity
 required at the lower bound. `Backend.institutions .region ε` and
@@ -381,11 +405,20 @@ It introduces one slot per field into the continuation. At zero it
 runs just the continuation, at one it binds once, and at two it uses
 the binary fork. `gather_serial` needs purity of every branch.
 
+`IndexedParallel.toNative` identifies institutions using **identical
+typed expansions**, retaining intermediate typing indices and all model
+morphisms. `Profiles.between` also changes the spelling of input
+and output types, including products and coproducts. For computation
+syntax, `Term.par` and `bindPar` take indexed families. Sequential
+data can always use the native binary pair, injections and case.
+The model supplies a lawful monad, Elgot iteration and symmetric
+parallel pairing.
+
 [`Forks.replace`][forks] needs **no purity assumption**.
 Keep the branches fixed and check the two continuations on every
 environment extended by the result slots. The monadic bind then
-preserves equality. `Forks.link` proves the same optimization
-under premises after relabelling every opcode. This argument has no
+preserves equality. `Forks.indexed` accepts indexed operands.
+`Forks.link` proves the optimization under premises after relabelling every opcode. This argument has no
 general converse. A blocked fork can leave the continuation untested.
 
 For actual forks, joins and residual threads use the
@@ -473,6 +506,22 @@ A Freyd equation alone does not establish a concurrent safety contract.
    guard needs a race-freedom argument. Scheduler progress and fairness
    require their own [hypotheses](../ssa-fair-pools.md).
 
+For [indexed refinement and concurrency](../ssa-indexed-concurrent.md),
+fix the machine, resources, context and input and exit sorts.
+`SSA.Indexed.RControl.institutionIso` and `CControl.institutionIso`
+invert expansion on classes of code by changing names in the linked
+signatures. `CControl.equationIso` treats pairs of operands.
+`RJudgment.holds_iff` and `CJudgment.sem_iff` recover the native
+judgments. The comparison leaves model-dependent assertions, effect
+interpretations and obligation tokens fixed. It does not turn a refined
+machine into a concurrent one.
+
+[`Contracts.run_label`][contracts] takes a safety contract for an
+indexed concurrent label all the way to release/acquire execution.
+The name in the contract is the raw indexed term. Its reserve is
+`supp γ ∪ supp x` for environment `γ` and label argument `x`.
+Total mode still requires discharge at the exits.
+
 For refined actions use [implementation maps](ssa-implementation-maps.md).
 In concurrent judgments `Valid` tests safety of both sides, whereas
 `Sem` also tests the chosen equality. Check the
@@ -488,7 +537,7 @@ With the repository’s pinned toolchain, save any one Lean block as
 ```sh
 lake build --wfail +Silmaril.SSA.InstitutionAtlas.Thms +Silmaril.SSA.LabelSyntax.Translation.Thms \
   +Silmaril.Calculi.SSABridge.LabelModel.Thms +Silmaril.Calculi.IndexedKrishnaswami.Thms \
-  +Silmaril.Calculi.MLIRSSA.CF.Validation +Silmaril.Calculi.CompiledInstitution.Thms \
+  +Silmaril.Calculi.MLIRSSA.CF.Validation +Silmaril.Calculi.CompiledInstitution.Annotated \
   +Silmaril.Calculi.CompiledInstitution.Exits.Indexed
 lake env lean -DwarningAsError=true Client.lean
 lake env leanchecker --fresh Silmaril.SSA.InstitutionAtlas.Thms

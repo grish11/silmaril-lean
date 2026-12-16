@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.SSA.IndexedParallel.Institution
 public import Silmaril.SSA.IndexedParallel.Semantics
 
 /-!
@@ -41,5 +42,15 @@ theorem link (f : P ⟶ Q) (premises : Set (Sentence P ν))
     ((inst ν).obj Q).Entails (((inst ν).map f).sen '' premises)
       (((inst ν).map f).sen ⟨Γ, n, β, B, letPar X fields a, letPar X fields b⟩) :=
   ((inst ν).map f).entails_map (fun M h => replace X fields a b M (check M h))
+
+/-- The same certificate works with indexed spelling throughout,
+including in the branches and under the continuation binders. -/
+theorem indexed {p : IndexedProducts.Profile} (f : IndexedProducts.Spelling p k)
+    (e : ∀ i, Term p P Γ β (X i)) (t r : Term p P Γ (scope β X).2 B)
+    (M : Model P) (h : ((institution ν p).obj P).Sat M (t.equate r)) :
+    ((institution ν p).obj P).Sat M ((Term.bindPar f X e t).equate (Term.bindPar f X e r)) := by
+  rw [sat_equate] at h ⊢
+  simp only [Term.eval_expand, Term.expand] at h ⊢
+  exact replace X (fun i => (e i).expand) t.expand r.expand M h
 
 end Silmaril.SSA.InstitutionAtlas.Forks
