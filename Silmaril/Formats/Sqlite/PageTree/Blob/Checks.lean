@@ -56,6 +56,16 @@ private meta def roundtrip : Option Bool := do
 
 #guard roundtrip == some true
 
+-- Page 2 from SQLite 3.46.1. The rowids use nine and two bytes respectively.
+private meta def sqliteLeaf : List UInt8 :=
+  [13, 0, 0, 0, 2, 1, 235, 0, 1, 242, 1, 235] ++ List.replicate 479 0 ++
+  [4, 129, 0, 3, 0, 1, 42, 4] ++ List.replicate 9 255 ++ [3, 0, 1, 42]
+
+#guard (TableLeaf.read? (Write.Page.mk 2 sqliteLeaf).view 0).any fun cs =>
+  cs.map (·.key) == [-1, 128] && cs.all fun c =>
+    Blob.bytes c.payloadView == ⟨#[3, 0, 1, 42]⟩ &&
+    decide (TableLeaf.row? c = some (c.key.toInt, [.integer c.key, .integer 42]))
+
 -- The fourth byte is physical padding. Framing can also succeed on an invalid record.
 private meta def cell (bs : List UInt8) := TableLeaf.cell? (.ofBytes (.ofList bs)) 0
 #guard (cell [1, 7, 1, 255]).any fun c =>
