@@ -8,7 +8,7 @@ fi
 
 lake build --wfail +Silmaril.Prelude.{CEnum,CUnion,ByteStruct}.{Thms,Derive} \
   +Silmaril.Prelude.CEnum.Finite.Thms +Silmaril.Formats.Sqlite.File.Header.Reflect.Thms \
-  +Silmaril.Prelude.ValueFamily.{Axioms,Index,Algebra.Thms,CStruct.Thms,CStruct.Pair,CUnion.Thms,CUnion.Reflect}
+  +Silmaril.Prelude.ValueFamily.{Axioms,Index,Algebra.Thms,CStruct.Thms,CStruct.Pair,CStruct.Index,CUnion.Thms,CUnion.Reflect}
 
 src=tests/formats/value-family
 tmp=$(mktemp -d)
@@ -24,5 +24,7 @@ trap 'rm -rf "$tmp"' EXIT
   fi
 )
 if [[ $1 == --pinned ]]; then
+  lake build --wfail +Silmaril.Prelude.ValueFamily.{IndexAxioms,Algebra.Axioms,CStruct.Axioms,CUnion.Axioms} \
+    +Silmaril.Formats.Sqlite.ExtensionABI.CName.Axioms
   tests/formats/c-reflection/check.sh --pinned
 fi

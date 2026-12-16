@@ -17,8 +17,7 @@ Its generated `FieldFamily` works with the original record and a generic
 ```lean
 module
 import Silmaril.Prelude.LibC.Linux.Defs
-import Silmaril.Prelude.ValueFamily.CStruct.Defs
-import Silmaril.Prelude.ValueFamily.Index
+import Silmaril.Prelude.ValueFamily.CStruct.Index
 
 open Silmaril ValueFamily LibC.Linux
 abbrev F := FutexWaitv.FieldFamily
@@ -34,15 +33,26 @@ example (x : FutexWaitv) :
     (e.toFun x).get FutexWaitv.FieldTag.uaddr = x.uaddr ∧
     e.invFun (e.toFun x) = x :=
   ⟨rfl, Product.assemble_project x⟩
+
+local instance : Uniform KernelTimespec.FieldFamily Int64 := ⟨KernelTimespec.fieldTypes_eq⟩
+
+example (x : KernelTimespec) :
+    (CStruct.of ScalarABI.Target.x86_64SysV KernelTimespec.FieldFamily x)[1] = x.tv_nsec := rfl
 ```
 
-`Intersection` gives every projection. The bracket expression needs
-only the selected `ProjectField`. The last example uses `Product`,
-which accepts every tuple and proves both inverse laws. The isomorphism
+`Intersection` gives every projection. The `fieldKey` expression needs
+only the selected `ProjectField`. The isomorphism uses `Product`,
+which accepts every tuple and proves both inverse laws. It
 copies values. It makes no claim about i386 kernel compatibility.
 A [record with a proof field](../../tests/formats/value-family/ValueFixture.lean)
 can have projections without a total constructor. Use `PartialProduct`
 when a checked constructor rejects inadmissible tuples.
+
+`KernelTimespec` has two fields of type `Int64`. The
+[generated proof](byte-struct-derive.md) supplies `Uniform` locally.
+With `CStruct.Index` imported, `[1]` selects the second field in
+declaration order. Use `(fieldView F x)[i]` for a uniform family on a
+carrier that does not select the family itself.
 
 ## Choose an interpretation
 
@@ -110,7 +120,7 @@ codes and natural alignment occupies eight bytes. Both retain the logical
 choice. The consumer proves that no function of the payload bytes alone
 can always tell `begin` from `finish`.
 
-The fixture's `c_anonymous c_typedef = "mark_t"` refers to the outer
+The fixture's [C declaration](c-names.md) `c_anonymous c_typedef = "mark_t"` refers to the outer
 C struct. `cNameOf Mark.VariantFamily` agrees with `cNameOf Mark`.
 The inner union gets no name. A C aggregate tag, a typedef, a logical
 arm and a stored code are separate pieces of information.
@@ -129,4 +139,4 @@ RUSTUP_TOOLCHAIN=1.100.1 tests/formats/value-family/check.sh --pinned
 
 The Lean check compiles with warnings as errors, audits transitive axioms
 and replays the importing tests. The pinned check also replays the import
-closure in a fresh kernel and runs the [C reflection suite](c-reflection-guide.md#run-the-checks).
+closure in a fresh kernel, checks the topic audits and runs the [C reflection suite](c-reflection-guide.md#run-the-checks).

@@ -2,7 +2,7 @@ module
 
 import Silmaril.Prelude.ValueFamily.CStruct.Thms
 import Silmaril.Prelude.ValueFamily.Layout
-import Silmaril.Prelude.ValueFamily.Index
+import Silmaril.Prelude.ValueFamily.CStruct.Index
 import Silmaril.Prelude.ValueFamily.Algebra.Maps
 import Silmaril.Prelude.ValueFamily.CUnion.Defs
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Thms
@@ -53,6 +53,14 @@ theorem pageSize (h : Raw) :
   fail_if_success have := (inferInstance : Labels numbers)
   fail_if_success have := (inferInstance : Product Raw numbers)
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+local instance : Uniform numbers Nat := ⟨fun _ => rfl⟩
+
+theorem numeric (abi : ScalarABI.Target) (h : Raw) :
+    (CStruct.of abi numbers h)[1] = (fieldView numbers h)[1] ∧
+    (CStruct.of abi numbers h)[1] = h.value .pageSize := by
+  fail_if_success have : Nat := (CStruct.of abi octets h)[1]'(by decide)
+  exact ⟨rfl, rfl⟩
 
 instance : Labels octets := ⟨fun t => some t.label⟩
 
