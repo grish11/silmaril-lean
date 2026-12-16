@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.RALockTranslation.Reacquire.Thms
 public import Silmaril.SSA.RALockTranslation.Block.Thms
+public import Silmaril.SSA.RALockTranslation.Cut.Thms
 public import Silmaril.SSA.RALockTranslation.Read.Thms
 
 /-! Compositional lock rules for Neel Krishnaswami's heap and RA machines.
