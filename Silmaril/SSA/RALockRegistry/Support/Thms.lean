@@ -48,4 +48,29 @@ theorem invariant_bound (hD : Supports (↑D : Set A) (LockInv g.locks))
     (hi : (g.locks.R i).Nonempty) : footprint (g.inv i) (g.key i) ⊆ (↑D : Set A) :=
   Proofs.invariant_bound hD hi
 
+omit [Nominal A X] in
+/-- Framing a private post preserves the shared invariant on the whole. -/
+theorem shared_post {Q : Set (X × WStore A (Val A))} {z : X × (WStore A (Val A) × Free L)}
+    (hm : z ∈ starPost (upPost L Q) (LockInv g.locks)) : z.2 ∈ LockInv g.locks :=
+  Proofs.shared_post hm
+
+/-- Even a postcondition that selects just some free sets must name
+the footprint of each free lock it admits. -/
+theorem post_bound {Q : Set (X × (WStore A (Val A) × Free L))}
+    (hQ : ∀ z ∈ Q, z.2 ∈ LockInv g.locks) (hD : Supports (↑D : Set A) Q)
+    {x : X} {w : WStore A (Val A)} (hm : (x, w, Free.some F) ∈ Q) (hi : i ∈ F) :
+    footprint (g.inv i) (g.key i) ⊆ (↑D : Set A) :=
+  Proofs.post_bound hQ hD hm hi
+
+/-- A free lock's view key and domain are public in the actual restricted
+exit. None can be a name bound along the run, even with an external frame. -/
+theorem exit_public {c : Tree (raLockSig A (Val A) El).R X}
+    {P : Set (WStore A (Val A) × Free L)} {Q : Set (X × (WStore A (Val A) × Free L))}
+    (hQ : ∀ z ∈ Q, z.2 ∈ LockInv g.locks) (tr : (lockMachine g.locks).Triple c P Q)
+    {p f w : WStore A (Val A) × Free L} (hp : p ∈ P) (hj : Join p f w)
+    {x : X} {v : WStore A (Val A)}
+    (hex : (lockMachine g.locks).Exits c w B x (v, Free.some F)) (hi : i ∈ F) :
+    footprint (g.inv i) (g.key i) ⊆ (↑(supp (𝔸 := A) (Res.mk B (x, v, Free.some F))) : Set A) :=
+  Proofs.exit_public hQ tr hp hj hex hi
+
 end SSA.RALockRegistry
