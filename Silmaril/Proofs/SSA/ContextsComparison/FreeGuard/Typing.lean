@@ -48,7 +48,7 @@ private theorem op {r : CTm (thr ℕ) (.unit :: ctx) (.arr .unit) .reg}
     .part (f := SEOp.free) address .unit
   rwa [free_postAt, liftA_emp, liftA_wk, star_comm]
 
-/-- Even the effects are identical. -/
+/-- Both partial typings admit the same weakened effect. -/
 theorem typed :
     Der (.reg .part target havocFirst input Fx.none) ∧ Der (.reg .part target freeFirst input Fx.none) := by
   have cl : CLaw.SubstClosed (eff ℕ) (ax ℕ) := CLaw.substClosed ax_substClosed

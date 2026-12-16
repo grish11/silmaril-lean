@@ -31,7 +31,7 @@ def footprint : Assn (model ℕ) ctx := (HeapInterference.cell ℕ (some 0)).wk
 def input : CAssn (thr ℕ) ctx :=
   (liftA (thr ℕ) footprint).star (liftA (thr ℕ) (ptAny address))
 
-/-- Both orders return unit with exactly the older cell. -/
+/-- The common exit contract requires unit and exactly the older cell. -/
 def target : LTyR (thr ℕ).parts ctx (.arr .unit) :=
   .arr .unit (liftA (thr ℕ) footprint).wk Fx.one
 

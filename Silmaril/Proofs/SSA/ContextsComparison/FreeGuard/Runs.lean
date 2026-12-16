@@ -69,7 +69,7 @@ theorem supp_start (hk : k ∈ D) (hl : l ∈ D) (hne : k ≠ l) : supp (hStart 
   rw [Heap.w1 _ _ _ (join_start hne)]
   simp [Heap.supp_single, Val.supp_num, Finset.insert_subset_iff, hk, hl]
 
-/-- A single frame containing both cells distinguishes the two orders. -/
+/-- A move from the empty frame to one holding both cells distinguishes the orders. -/
 theorem not_refNom (hk : k ∈ D) (hl : l ∈ D) (hne : k ≠ l) :
     ¬ (M).RefNom D (dropCell l (restore k endTree)) (restore k (dropCell l endTree)) (hStart k l) := by
   intro ref

@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.SSA.Krishnaswami.Thread.Seq.Thms
 public import Silmaril.Proofs.SSA.ContextsComparison.FreeGuard.Trees
 
 /-! # Exact restoration is invisible in every fixed frame -/
@@ -41,5 +42,24 @@ theorem fixed (j : Join (Heap.single k (.num 0)) g w) (hl : l ∈ g.dom) :
   exact ⟨(restore_out (supp_drop (Finset.mem_singleton_self l) hs) j).trans (drop_out hs hm),
     (drop_out (supp_restore (Finset.mem_singleton_self k) hk) hm).trans
       (restore_out hk (join_comm (Heap.join_erase (join_comm j) hl)))⟩
+
+/-- The sequential machine with arbitrary fixed heap frame, tokens
+and obligation agrees on both region denotations at every input. -/
+theorem sequential (γ : (model ℕ).env FreeGuard.ctx) {p q : LPart ℕ (Heap ℕ) (thr ℕ).Fml}
+    (hp : p ∈ input.sat γ) (hj : Join p.1.1 g q.1.1) :
+    ((M).seq (thr ℕ).Fml).out (Tree.forget (havocFirst.den γ)) q =
+      ((M).seq (thr ℕ).Fml).out (Tree.forget (freeFirst.den γ)) q := by
+  rw [input, ← liftA_star] at hp
+  obtain ⟨a, b, ha, ⟨v, hb⟩, part⟩ := hp.1
+  change a ∈ (((HeapInterference.cell ℕ (some 0)).wk (A := .unit)).fam γ.1).sat () at ha
+  rw [family_eq] at ha
+  change a = Heap.single γ.1.2 (.num 0) at ha
+  rw [address, Std.val_var_z] at hb
+  obtain ⟨_, j₁, j₂⟩ := join_assoc part hj
+  rw [ha] at j₂
+  rw [hb] at j₁
+  obtain ⟨e, e'⟩ := fixed j₂ (mem_dom_left j₁ (mem_dom_single _ _))
+  rw [den_havocFirst, den_freeFirst, Tree.forget_thrF, Tree.forget_thrF,
+    Machine.out_seq mt_equivariant, Machine.out_seq mt_equivariant, e, e']
 
 end SSA.ContextsComparison.FreeGuard.Proofs
