@@ -42,15 +42,21 @@ theorem rev {P : Assn I Γ} {L : LTyR I Γ l} {r s : RTm I Γ l .reg}
     (h : Control sg e L r s P) : Control sg e L s r P :=
   ⟨_, h.choose_spec.symmReg⟩
 
-theorem body_typed (hj : PureJoin I e) {Q R : Assn I (A :: Γ)} (v : Transition Γ A B)
+theorem body_typed (hj : PureJoin I e) {F : Assn I (B :: Γ)}
+    {Q R : Assn I (A :: Γ)} (v : Transition Γ A B)
+    (exit : ∀ γ a y w, w ∈ Q.sat (γ, a) → I.val v (γ, a) = .inl y → w ∈ F.sat (γ, y))
     (step : ∀ γ a b w, w ∈ Q.sat (γ, a) → I.val v (γ, a) = .inr b → w ∈ R.sat (γ, b))
     {m : Mode} :
-    Der sg e (.lab m (.prod (dest I Γ B) (.arr A R .one))
+    Der sg e (.lab m (.prod (.arr B F .one) (.arr A R .one))
       (realize I (body v)) (.arr A Q .one)) := by
-  let L := LTyR.prod (dest I Γ B) (.arr A R .one)
+  let L := LTyR.prod (.arr B F .one) (.arr A R .one)
   have left : Der sg e (.reg m L.wk.wk (.app (.fst .stoup) (.var .z))
-      (Q.wk.and (.inlTop v)) (e.wk (A := B) e.one)) :=
-    app (.fst .stoup) (.var .z) (fun _ _ _ => trivial)
+      (Q.wk.and (.inlTop v)) (e.wk (A := B) e.one)) := by
+    apply app (.fst .stoup) (.var .z)
+    rintro ⟨⟨γ, a⟩, y⟩ w ⟨hq, he⟩
+    change w ∈ F.sat (γ, I.val (Γ := B :: A :: Γ) (.var .z) ((γ, a), y))
+    simp only [Model.val, Model.var]
+    exact exit γ a y w hq he
   have right : Der sg e (.reg m L.wk.wk (.app (.snd .stoup) (.var .z))
       (Q.wk.and (.inrTop v)) (e.wk (A := A) e.one)) := by
     apply app (.snd .stoup) (.var .z)
@@ -61,10 +67,5 @@ theorem body_typed (hj : PureJoin I e) {Q R : Assn I (A :: Γ)} (v : Transition 
   have d := (Der.case (L := L.wk) (P := Q) (ε := e.one) (ε' := e.one) left right).lam (L := L)
   rw [hj] at d
   exact d
-
-theorem loop_typed (hj : PureJoin I e) (v : Transition Γ A B) (Q : Assn I (A :: Γ)) :
-    Der sg e (.lab .part (dest I Γ B) (.fix .stoup (realize I (body v))) (.arr A Q .one)) :=
-  (Der.fix .stoup (body_typed hj (Q := .top) (R := .top) v (fun _ _ _ _ _ _ => trivial))).subLab
-    (.arr (fun _ _ _ => trivial) (Fx.le_refl _))
 
 end Silmaril.SSA.AssertionFlowcharts.PureLoop.Proofs

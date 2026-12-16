@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Proofs.SSA.AssertionFlowcharts.PureLoop.Simulation
 public import Silmaril.Proofs.SSA.AssertionFlowcharts.PureLoop.Unique
+import Silmaril.Proofs.SSA.AssertionFlowcharts.RulesFix
 
 public section
 
@@ -14,7 +15,7 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W] {S : Sig}
     {sg : Specs I} {e : EffAlg I} {l : S.LTy}
 
 variable {C : S.Ty} {v : Transition Γ A B} {u : Transition Γ C B}
-    {x : Tm S .pure Γ A} {z : Tm S .pure Γ C} {P : Assn I Γ}
+    {x : Tm S .pure Γ A} {z : Tm S .pure Γ C} {P : Assn I Γ} {F : Assn I (B :: Γ)}
 
 private theorem weaken {γ : I.env Γ} {y : I.ty B} {a : I.ty A} (h : Ends I v γ y a) :
     Ends I (v.ren (Ren.wk (A := B)).lift) (γ, y) y a := by
@@ -23,16 +24,17 @@ private theorem weaken {γ : I.env Γ} {y : I.ty B} {a : I.ty A} (h : Ends I v �
   | step h _ ih => exact .step (by rwa [I.val_ren, I.renEnv_lift, I.renEnv_wk]) ih
 
 private theorem saved (hj : PureJoin I e) (Q : Assn I (B :: Γ))
-    (hq : ∀ γ y w, w ∈ Q.sat (γ, y) → Ends I v γ y (I.val x γ)) :
-    Control sg e (dest I Γ B).wk (realize I (run v x)).wk (.app .stoup (.var .z)) Q := by
-  apply terminating hj (v.ren Ren.wk.lift) (x.ren Ren.wk)
+    (hq : ∀ γ y w, w ∈ Q.sat (γ, y) → Ends I v γ y (I.val x γ) ∧ w ∈ F.sat (γ, y)) :
+    Control sg e (LTyR.arr B F .one).wk (realize I (run v x)).wk (.app .stoup (.var .z)) Q := by
+  apply terminating hj (v.ren Ren.wk.lift) (under F B) (x.ren Ren.wk)
   rintro ⟨γ, y⟩ w hw
   rw [I.val_ren, I.renEnv_wk]
-  exact weaken (hq γ y w hw)
+  exact ⟨weaken (hq γ y w hw).1, (hq γ y w hw).2⟩
 
-theorem derive (hj : PureJoin I e)
+theorem derive (hj : PureJoin I e) {φ : Fx}
+    (post : ∀ γ y w, w ∈ P.sat γ → Ends I v γ y (I.val x γ) → w ∈ F.sat (γ, y))
     (eq : ∀ γ, (P.sat γ).Nonempty → ∀ y, Ends I v γ y (I.val x γ) ↔ Ends I u γ y (I.val z γ)) :
-    Control sg e (dest I Γ B) (realize I (run v x)) (realize I (run u z)) P := by
+    Control sg e (.arr B F φ) (realize I (run v x)) (realize I (run u z)) P := by
   let Y : Assn I (B :: Γ) := .pure (fun δ => Ends I v δ.1 δ.2 (I.val x δ.1)) (by
     rintro π ⟨γ, y⟩ h
     change Ends I v (π • γ) (π • y) (I.val x (π • γ))
@@ -42,16 +44,17 @@ theorem derive (hj : PureJoin I e)
   let R := P.and (neg Y.ex)
   let r := realize I (run v x)
   let s := realize I (run u z)
-  let L := dest I Γ B
+  let L := LTyR.arr B F .one
   have onExit : Control sg e L r s Q.ex := by
-    have a := saved (sg := sg) (v := v) (x := x) hj Q (fun _ _ _ h => h.2)
-    have b := saved (sg := sg) (v := u) (x := z) hj Q
-      (fun γ y w h => (eq γ ⟨w, h.1⟩ y).mp h.2)
+    have a := saved (sg := sg) (F := F) (v := v) (x := x) hj Q
+      (fun γ y w h => ⟨h.2, post γ y w h.1 h.2⟩)
+    have b := saved (sg := sg) (F := F) (v := u) (x := z) hj Q
+      (fun γ y w h => ⟨(eq γ ⟨w, h.1⟩ y).mp h.2, post γ y w h.1 h.2⟩)
     obtain ⟨_, he⟩ := chain a (rev b)
     exact ⟨_, he.exEq (L := L) (r := r) (r' := s)⟩
   have onLoop : Control sg e L r s R := by
-    have a := divergent (sg := sg) hj v x R (fun _ _ h => h.2)
-    have b := divergent (sg := sg) hj u z R
+    have a := divergent (sg := sg) hj v F x R (fun _ _ h => h.2)
+    have b := divergent (sg := sg) hj u F z R
       (fun γ w h ⟨y, p⟩ => h.2 ⟨y, (eq γ ⟨w, h.1⟩ y).mpr p⟩)
     exact chain a (rev b)
   obtain ⟨_, ha⟩ := onExit
@@ -62,13 +65,19 @@ theorem derive (hj : PureJoin I e)
     · obtain ⟨y, hh⟩ := h
       exact .inl ⟨y, hw, hh⟩
     · exact .inr ⟨hw, h⟩
-  exact ⟨_, (ha.orEq hb).conseqEq (h2 := cover)⟩
+  have one : Control sg e L r s P := ⟨_, (ha.orEq hb).conseqEq (h2 := cover)⟩
+  obtain ⟨d, he⟩ := one
+  exact ⟨_, he.effEq (d1 := d) (L' := .arr B F φ) (h2 := rfl)⟩
+
+theorem post_of_valid {φ : Fx}
+    (h : TypReg (.arr B F φ) (realize I (run v x)) P) {γ y w}
+    (hw : w ∈ P.sat γ) (hy : Ends I v γ y (I.val x γ)) : w ∈ F.sat (γ, y) :=
+  AssertionFlowcharts.Proofs.ret_post (h γ) hw (den_ret hy)
 
 theorem complete (hj : PureJoin I e) {φ : Fx}
-    (h : EqReg (.arr B .top φ) (realize I (run v x)) (realize I (run u z)) P) :
-    Control sg e (.arr B .top φ) (realize I (run v x)) (realize I (run u z)) P := by
-  obtain ⟨d, he⟩ := derive (sg := sg) hj (v := v) (x := x) (u := u) (z := z) (P := P)
+    (h : EqReg (.arr B F φ) (realize I (run v x)) (realize I (run u z)) P) :
+    Control sg e (.arr B F φ) (realize I (run v x)) (realize I (run u z)) P :=
+  derive hj (fun _ _ _ => post_of_valid h.1.typ)
     (fun _ hp _ => ⟨reflects h.2.2 hp, reflects h.2.2.symm hp⟩)
-  exact ⟨_, he.effEq (d1 := d) (L' := .arr B .top φ) (h2 := rfl)⟩
 
 end Silmaril.SSA.AssertionFlowcharts.PureLoop.Proofs

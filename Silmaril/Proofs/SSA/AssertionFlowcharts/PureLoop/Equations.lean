@@ -13,6 +13,7 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W] {S : Sig}
     {sg : Specs I} {e : EffAlg I} {l : S.LTy}
 
 variable {L : LTyR I Γ l} {P : Assn I Γ}
+    {U : Assn I (B :: Γ)} {V : Assn I (A :: Γ)}
 
 theorem beta {r : RTm I (A :: Γ) l .reg} {s : RTm I Γ l .reg} {x : Tm S .pure Γ A}
     (d : Der sg e (.reg .part L (.app (.lam r) x) P e.one))
@@ -29,16 +30,18 @@ theorem constant (hj : PureJoin I e) {t : RTm I (A :: Γ) l (.lab (.arr B))}
   exact d
 
 theorem fst_pair {s : RTm I Γ l (.lab (.arr B))} {t : RTm I Γ l (.lab (.arr A))}
-    (ds : Der sg e (.lab .part L s (dest I Γ B)))
-    (dt : Der sg e (.lab .part L t (dest I Γ A))) (x : Tm S .pure Γ B) :
+    (ds : Der sg e (.lab .part L s (.arr B U .one)))
+    (dt : Der sg e (.lab .part L t (.arr A V .one))) (x : Tm S .pure Γ B)
+    (hp : P.Entails (U.subst x)) :
     Control sg e L (.app (.fst (.pair s t)) x) (.app s x) P :=
-  apply_eq ⟨_, .andBeta1 (d1 := (ds.pair dt).fst) (d2 := ds)⟩ x (fun _ _ _ => trivial)
+  apply_eq ⟨_, .andBeta1 (d1 := (ds.pair dt).fst) (d2 := ds)⟩ x hp
 
 theorem snd_pair {s : RTm I Γ l (.lab (.arr B))} {t : RTm I Γ l (.lab (.arr A))}
-    (ds : Der sg e (.lab .part L s (dest I Γ B)))
-    (dt : Der sg e (.lab .part L t (dest I Γ A))) (x : Tm S .pure Γ A) :
+    (ds : Der sg e (.lab .part L s (.arr B U .one)))
+    (dt : Der sg e (.lab .part L t (.arr A V .one))) (x : Tm S .pure Γ A)
+    (hp : P.Entails (V.subst x)) :
     Control sg e L (.app (.snd (.pair s t)) x) (.app t x) P :=
-  apply_eq ⟨_, .andBeta2 (d1 := (ds.pair dt).snd) (d2 := dt)⟩ x (fun _ _ _ => trivial)
+  apply_eq ⟨_, .andBeta2 (d1 := (ds.pair dt).snd) (d2 := dt)⟩ x hp
 
 /-- Eliminate a case whose arms both reduce to one continuation. -/
 theorem branches {v : Tm S .pure Γ (.sum B A)}
@@ -47,7 +50,7 @@ theorem branches {v : Tm S .pure Γ (.sum B A)}
     (h₁ : Control sg e L.wk s r.wk (P.wk.and (.inlTop v)))
     (h₂ : Control sg e L.wk t r.wk (P.wk.and (.inrTop v)))
     (dr : Der sg e (.reg .part L r P e.one))
-    (dw : ∀ C (Q : Assn I (C :: Γ)), Der sg e (.reg .part L.wk r.wk Q (e.wk e.one)))
+    (dw : ∀ C (Q : Assn I (C :: Γ)), Q.Entails P.wk → Der sg e (.reg .part L.wk r.wk Q (e.wk e.one)))
     (sl : (r.wk (A := .sum B A)).substTop (.inl (.var .z)) = r.wk)
     (sr : (r.wk (A := .sum B A)).substTop (.inr (.var .z)) = r.wk)
     (sv : (r.wk (A := .sum B A)).subst₁ v = r) :
@@ -60,7 +63,7 @@ theorem branches {v : Tm S .pure Γ (.sum B A)}
   have d : Der sg e (.reg .part L (.case v (u.substTop (.inl (.var .z)))
       (u.substTop (.inr (.var .z)))) P (e.join e.one e.one)) := by
     rw [sl, sr]
-    exact .case (dw _ _) (dw _ _)
+    exact .case (dw _ _ (fun _ _ h => h.1)) (dw _ _ (fun _ _ h => h.1))
   have db : Der sg e (.reg .part L (u.subst₁ v) P e.one) := by rwa [sv]
   have he : Control sg e L (.case v (u.substTop (.inl (.var .z)))
       (u.substTop (.inr (.var .z)))) (u.subst₁ v) P := ⟨_, .sumEta (d1 := d) (d2 := db)⟩
