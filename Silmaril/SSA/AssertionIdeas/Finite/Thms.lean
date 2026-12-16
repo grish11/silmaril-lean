@@ -47,4 +47,8 @@ theorem check_iff [Fintype H] [Fintype X] [DecidableEq H] [DecidableEq X]
     check p f g q = true ↔ Equation {h | p h = true} c d (fun x => {h | q (x, h) = true}) :=
   Proofs.SSA.AssertionIdeas.Finite.check_iff p q left right
 
+theorem same_iff [Fintype H] [Fintype X] [DecidableEq H] [DecidableEq X]
+    (left : Computes f c) (right : Computes g d) : same f g = true ↔ c = d :=
+  Proofs.SSA.AssertionIdeas.Finite.same_iff left right
+
 end Silmaril.SSA.AssertionIdeas.Finite

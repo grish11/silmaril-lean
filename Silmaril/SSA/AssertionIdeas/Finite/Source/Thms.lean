@@ -27,4 +27,10 @@ theorem compare_iff [DecidableEq H] [DecidableEq (M.impl.lty L)] (r t : LTm S Γ
       (M.impl.interp r.D γ) (M.impl.interp t.D γ) (fun y => {h | q γ (y, h) = true}) :=
   Proofs.SSA.AssertionIdeas.Finite.compare_iff M r t p q
 
+/-- Untyped equivalence of every region and label in the given
+finite interpretation, including equally faulting terms. -/
+theorem equates_iff [DecidableEq H] [DecidableEq (M.impl.lty L)] (r t : LTm S Γ L K) :
+    M.equates r t = true ↔ M.impl.interpL r = M.impl.interpL t :=
+  Proofs.SSA.AssertionIdeas.Finite.equates_iff M r t
+
 end Silmaril.SSA.AssertionIdeas.Finite

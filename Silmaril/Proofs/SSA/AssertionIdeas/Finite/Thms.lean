@@ -103,4 +103,25 @@ theorem check_iff [Fintype H] [Fintype X] [DecidableEq H] [DecidableEq X]
   rw [check, decide_eq_true_eq, equation_iff_tests]
   simp only [test, left q, right q, Set.subset_def, Set.mem_ofPred_eq, raw, forall_and]
 
+theorem same_iff [Fintype H] [Fintype X] [DecidableEq H] [DecidableEq X]
+    (left : Computes f c) (right : Computes g d) : same f g = true ↔ c = d := by
+  rw [same, check_iff _ _ left right]
+  have safe (h : H) : (f (fun _ => true) h || g (fun _ => true) h) = true ↔
+      c h ≠ ⊤ ∨ d h ≠ ⊤ := by
+    rw [Bool.or_eq_true, left, right]
+    simp only [Catastrophic.wp_true_iff]
+  constructor
+  · intro e
+    funext h
+    by_cases m : c h ≠ ⊤ ∨ d h ≠ ⊤
+    · exact e.agrees ((safe h).mpr m)
+    · push Not at m
+      exact m.1.trans m.2.symm
+  · rintro rfl
+    have ht : {h | (f (fun _ => true) h || g (fun _ => true) h) = true} ⊆
+        raw c (fun _ => {h | true = true}) := by
+      intro h m
+      simpa only [raw, Set.mem_ofPred_eq, Catastrophic.wp_true_iff, or_self] using (safe h).mp m
+    exact ⟨ht, ht, fun _ _ => rfl⟩
+
 end Silmaril.Proofs.SSA.AssertionIdeas.Finite

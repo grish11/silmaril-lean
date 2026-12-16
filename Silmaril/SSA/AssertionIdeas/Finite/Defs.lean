@@ -59,4 +59,10 @@ def check [Fintype H] [Fintype X] [DecidableEq H] [DecidableEq X]
   decide (∀ h, p h = true → f q h = true ∧ g q h = true ∧
     ∀ z, f (fun o => decide (o ≠ z)) h = g (fun o => decide (o ≠ z)) h)
 
+/-- Untyped comparison. Where both sides fault there is nothing
+else to compare. Where either is safe require both to be safe. -/
+def same [Fintype H] [Fintype X] [DecidableEq H] [DecidableEq X]
+    (f g : Query H X) : Bool :=
+  check (fun h => f (fun _ => true) h || g (fun _ => true) h) f g (fun _ => true)
+
 end Silmaril.SSA.AssertionIdeas.Finite

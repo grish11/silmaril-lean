@@ -83,5 +83,11 @@ def compare [DecidableEq H] [DecidableEq (M.impl.lty L)] (r t : LTm S Γ L K)
   letI := M.inputs (K.ext Γ)
   decide (∀ γ, check (p γ) (M.query r.D γ) (M.query t.D γ) (q γ) = true)
 
+/-- Compare denotations without requiring either side to be safe. -/
+def equates [DecidableEq H] [DecidableEq (M.impl.lty L)] (r t : LTm S Γ L K) : Bool :=
+  letI := M.values L.erase
+  letI := M.inputs (K.ext Γ)
+  decide (∀ γ, same (M.query r.D γ) (M.query t.D γ) = true)
+
 end Machine
 end Silmaril.SSA.AssertionIdeas.Finite

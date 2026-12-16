@@ -66,4 +66,17 @@ theorem compare_iff [DecidableEq H] [DecidableEq (M.impl.lty L)] (r t : LTm S Γ
   simp only [Machine.compare, decide_eq_true_eq]
   exact forall_congr' fun γ => check_iff _ _ (query_correct M r.D γ) (query_correct M t.D γ)
 
+/-- Untyped equivalence of every region and label in the given
+finite interpretation, including equally faulting terms. -/
+theorem equates_iff [DecidableEq H] [DecidableEq (M.impl.lty L)] (r t : LTm S Γ L K) :
+    M.equates r t = true ↔ M.impl.interpL r = M.impl.interpL t := by
+  let _ := M.values L.erase
+  let _ := M.inputs (K.ext Γ)
+  have test : M.equates r t = true ↔ M.impl.interp r.D = M.impl.interp t.D := by
+    rw [Machine.equates, decide_eq_true_eq]
+    exact (forall_congr' fun γ => same_iff (query_correct M r.D γ) (query_correct M t.D γ)).trans
+      ⟨fun h => funext h, fun e => congrFun e⟩
+  rw [test, ← M.impl.interp_D r, ← M.impl.interp_D t]
+  cases K <;> rfl
+
 end Silmaril.Proofs.SSA.AssertionIdeas.Finite
