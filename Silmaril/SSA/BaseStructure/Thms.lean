@@ -8,6 +8,9 @@ import Silmaril.Proofs.SSA.BaseStructure.Frame
 import Silmaril.Proofs.SSA.BaseStructure.Term
 import Silmaril.Proofs.SSA.BaseStructure.NameSubst
 import Silmaril.Proofs.SSA.BaseStructure.Value
+import Silmaril.Proofs.SSA.BaseStructure.Scope
+import Silmaril.Proofs.SSA.BaseStructure.Cut
+import Silmaril.Proofs.SSA.BaseStructure.Weak
 
 /-!
 # Base structural metatheory
@@ -271,5 +274,123 @@ theorem on_wk (g : EffectSubst 𝓔) {R : Rule → Prop} (hq : R .conseq)
     {j : Judg I 𝓔} (h : On Sg 𝓔 R j) (A : S.Ty) :
     On Sg 𝓔 R (subst g j (Subst.ofRen (Ren.wk (A := A)))) :=
   Proofs.on_wk g hq hq' hn h A
+
+/-! ## Sequencing on the active stoup -/
+
+/-- The local restriction never adds a base typing. -/
+theorem scoped_der {suffix : Prop} {j : Judg I 𝓔} (h : Scoped Sg 𝓔 suffix j) : Der Sg 𝓔 j :=
+  Proofs.scoped_der h
+
+/-- Global exclusion of `roInv` implies the local restriction. -/
+theorem on_scoped {R : Rule → Prop} (hn : ¬ R .roInv) {j : Judg I 𝓔}
+    (h : On Sg 𝓔 R j) : AtStoup Sg True j :=
+  Proofs.on_scoped hn h
+
+/-- S13 with the same local stoup restriction as S4. -/
+theorem scopedThen (f : ThenLaws 𝓔) (rep : Represents 𝓔) {j : Judg I 𝓔}
+    (h : Scoped Sg 𝓔 True j) : ScopedThen Sg j :=
+  Proofs.scopedThen f rep h
+
+/-! ## Substitution at the active stoup -/
+
+/-- forget-↓, to a mode below. -/
+theorem toMode_reg {μ μ' : Mode} {l : S.LTy} {L : LTyR I Γ l} {r : RTm I Γ l .reg}
+    {P : Assn I Γ} {ε : 𝓔.E Γ} (h : Der Sg 𝓔 (.reg μ L r P ε)) (hμ : Mode.Below μ' μ) :
+    Der Sg 𝓔 (.reg μ' L r P ε) :=
+  Proofs.toMode_reg h hμ
+
+/-- forget-↓, to a mode below, for a label term. -/
+theorem toMode_lab {μ μ' : Mode} {l k : S.LTy} {L : LTyR I Γ l}
+    {t : RTm I Γ l (.lab k)} {M : LTyR I Γ k} (h : Der Sg 𝓔 (.lab μ L t M))
+    (hμ : Mode.Below μ' μ) : Der Sg 𝓔 (.lab μ' L t M) :=
+  Proofs.toMode_lab h hμ
+
+/-- Weakening in the native syntax of the base rules. -/
+theorem weaken (g : EffectSubst 𝓔) {R : Rule → Prop} (hq : R .conseq)
+    (hq' : R .congNew → R .conseqEq) (hn : ¬ R .replace)
+    {j : Judg I 𝓔} (h : On Sg 𝓔 R j) (A : S.Ty) : On Sg 𝓔 R (wk A j) :=
+  Proofs.weaken g hq hq' hn h A
+
+theorem mode_insert {μ μ' : Mode} {l k : S.LTy} {L : LTyR I Γ l}
+    {t : RTm I Γ l (.lab k)} {M : LTyR I Γ k}
+    (h : On Sg 𝓔 NoReplace (.lab μ L t M)) (hμ : Mode.Below μ' μ) :
+    On Sg 𝓔 NoReplace (.lab μ' L t M) :=
+  Proofs.mode_insert h hμ
+
+theorem wk_insert (g : EffectSubst 𝓔) {μ : Mode} {l k : S.LTy} {L : LTyR I Γ l}
+    {t : RTm I Γ l (.lab k)} {M : LTyR I Γ k} {F : Assn I Γ}
+    (ht : On Sg 𝓔 NoReplace (.lab μ L t (M.star F))) (A : S.Ty) :
+    On Sg 𝓔 NoReplace (.lab μ (L.wk (A := A)) t.wk (M.wk.star F.wk)) :=
+  Proofs.wk_insert g ht A
+
+theorem wk_inhale_seq (g : EffectSubst 𝓔) {A : S.Ty} (ε : 𝓔.E Γ) :
+    𝓔.wk (A := A) (𝓔.seq 𝓔.inhale ε) = 𝓔.seq 𝓔.inhale (𝓔.wk ε) :=
+  Proofs.wk_inhale_seq g ε
+
+/-- S4 for both modes, with an arbitrary separating frame at the cut. -/
+theorem stoupOK (g : EffectSubst 𝓔) (f : FrameLaw 𝓔) {j : Judg I 𝓔}
+    (h : Scoped Sg 𝓔 False j) : StoupOK Sg j :=
+  Proofs.stoupOK g f h
+
+variable {μ μ' : Mode} {l₀ l k : S.LTy} {L : LTyR I Γ l₀} {M : LTyR I Γ l}
+  {t : RTm I Γ l₀ (.lab l)}
+
+/-- S4 at the active stoup. The region keeps its effect, including the exits. -/
+theorem ssubst_reg (g : EffectSubst 𝓔) (f : FrameLaw 𝓔) (a : ThenLaws 𝓔) (rep : Represents 𝓔)
+    {r : RTm I Γ l .reg} {P : Assn I Γ} {ε : 𝓔.E Γ}
+    (hr : Scoped Sg 𝓔 True (.reg μ M r P ε)) (hm : Mode.Below μ' μ)
+    (ht : On Sg 𝓔 NoReplace (.lab μ' L t M)) : Der Sg 𝓔 (.reg μ' L (r.ssubst t) P ε) :=
+  Proofs.ssubst_reg g f a rep hr hm ht
+
+/-- S4 at a label, with the output type unchanged. -/
+theorem ssubst_lab (g : EffectSubst 𝓔) (f : FrameLaw 𝓔) (a : ThenLaws 𝓔) (rep : Represents 𝓔)
+    {s : RTm I Γ l (.lab k)} {K : LTyR I Γ k}
+    (hs : Scoped Sg 𝓔 True (.lab μ M s K)) (hm : Mode.Below μ' μ)
+    (ht : On Sg 𝓔 NoReplace (.lab μ' L t M)) : Der Sg 𝓔 (.lab μ' L (s.ssubst t) K) :=
+  Proofs.ssubst_lab g f a rep hs hm ht
+
+/-- **(S4) Substitution for the stoup, for equations**, in a region.  From `t = t' : M` and
+`r = r' : P`, with the typings of the four terms: `r[t/k'] = r'[t'/k'] : P`.  The typings are
+hypotheses: a derivation of an equation does not give them, since an equation does not depend on
+the effects of its label types (the rule `eff`). -/
+theorem ssubst_eqReg (g : EffectSubst 𝓔) (f : FrameLaw 𝓔) (a : ThenLaws 𝓔) (rep : Represents 𝓔)
+    {t' : RTm I Γ l₀ (.lab l)} {r r' : RTm I Γ l .reg}
+    {P : Assn I Γ} {ε ε' : 𝓔.E Γ} (ht : On Sg 𝓔 NoReplace (.lab .part L t M))
+    (ht' : On Sg 𝓔 NoReplace (.lab .part L t' M)) (hr : Scoped Sg 𝓔 True (.reg .part M r P ε))
+    (hr' : Scoped Sg 𝓔 True (.reg .part M r' P ε')) (et : Der Sg 𝓔 (.eqLab L t t' M))
+    (er : Der Sg 𝓔 (.eqReg M r r' P)) :
+    Der Sg 𝓔 (.eqReg L (r.ssubst t) (r'.ssubst t') P) :=
+  Proofs.ssubst_eqReg g f a rep ht ht' hr hr' et er
+
+/-- **(S4) Substitution for the stoup, for equations**, in a label term.  From `t = t' : M` and
+`s = s' : K`, with the typings of the four terms: `s[t/k'] = s'[t'/k'] : K`. -/
+theorem ssubst_eqLab (g : EffectSubst 𝓔) (f : FrameLaw 𝓔) (a : ThenLaws 𝓔) (rep : Represents 𝓔)
+    {t' : RTm I Γ l₀ (.lab l)} {s s' : RTm I Γ l (.lab k)}
+    {K : LTyR I Γ k} (ht : On Sg 𝓔 NoReplace (.lab .part L t M))
+    (ht' : On Sg 𝓔 NoReplace (.lab .part L t' M)) (hs : Scoped Sg 𝓔 True (.lab .part M s K))
+    (hs' : Scoped Sg 𝓔 True (.lab .part M s' K)) (et : Der Sg 𝓔 (.eqLab L t t' M))
+    (es : Der Sg 𝓔 (.eqLab M s s' K)) :
+    Der Sg 𝓔 (.eqLab L (s.ssubst t) (s'.ssubst t') K) :=
+  Proofs.ssubst_eqLab g f a rep ht ht' hs hs' et es
+
+/-! ## Scope of weakening -/
+
+/-- Omitting the two equality-based effect changes suffices in a typing. -/
+theorem typing_noReplace {R : Rule → Prop} (hr : ¬ R .eqEffectReg) (hl : ¬ R .eqEffectLab)
+    {j : Judg I 𝓔} (h : On Sg 𝓔 R j) : IsTyping j → On Sg 𝓔 NoReplace j :=
+  Proofs.typing_noReplace hr hl h
+
+/-- Weakening by a sort carrying no names allows even `replace`. -/
+theorem weaken_nameFree (g : EffectSubst 𝓔) {j : Judg I 𝓔} (h : Der Sg 𝓔 j)
+    (A : S.Ty) (hA : ∀ a : I.ty A, supp (𝔸 := 𝔸) a = ∅) : Der Sg 𝓔 (wk A j) :=
+  Proofs.weaken_nameFree g h A hA
+
+/-- An old exit's freshness need not imply freshness for an extended environment.
+Use the same supported value as the new variable and the promised witness. -/
+theorem fresh₂_not_preserved {A B : S.Ty} (γ : I.env Γ) (a : I.ty A) (y : I.ty B) (w : W)
+    (hy : (supp (𝔸 := 𝔸) y).Nonempty) (hf : Disjoint (supp (𝔸 := 𝔸) y) (supp γ)) :
+    ¬ ((Assn.fresh₂ : Assn I (B :: A :: Γ)).substS
+      (Subst.ofRen (Ren.wk (A := B))).lift.lift).Entails Assn.fresh₂ :=
+  Proofs.fresh₂_not_preserved γ a y w hy hf
 
 end SSA.BaseStructure

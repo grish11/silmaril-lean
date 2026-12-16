@@ -72,3 +72,32 @@ lifts. The axiom schema absorbs substitution by composition.
 The rule set must contain consequence and allow its equational form
 when it allows `congNew`. This proof does not establish arbitrary
 support-increasing weakening through `replace` or refute it.
+
+`weaken` expresses `on_wk` with the native weakening operations.
+`weaken_nameFree` allows all rules when the new variable carries no
+names. `fresh₂_not_preserved` isolates the obstruction to the direct
+induction. A supported value fresh for the old environment can itself
+be the new variable, invalidating the exit's freshness promise.
+
+## Substitution for the stoup (§1.6, S4)
+
+`Scoped Sg E True` forbids `roInv` on the active stoup. The body of
+a stoup binding, the recursive body of either fix rule, the threads
+of a parallel composition and the equations in the effect rules
+remain ordinary `Ref.Der` premises. `scoped_der` recovers the base
+derivation and `on_scoped` admits globally restricted ones.
+`scopedThen` removes both sequencing rules locally.
+
+`ssubst_reg` and `ssubst_lab` substitute in either mode. The result
+can be total when both premises are total. The region effect already
+includes its exits, so it is unchanged (§6.6). `stoupOK` gives the
+framed version after sequencing elimination. In partial mode the
+compound total rules decompose into their individual ghost operations.
+`ssubst_eqReg` and `ssubst_eqLab` use both equations and all four
+typings. They pass through stoup-let congruence and two stoup β steps.
+
+The inserted label's typing must omit `replace` to move under arbitrary
+binders. `typing_noReplace` discharges this restriction for typings
+without equality-based effect changes. The inserted label may use
+`roInv`. We make no claim about cutting through `roInv` on the active
+stoup.
