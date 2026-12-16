@@ -3,7 +3,7 @@ module
 public import Silmaril.Compiler.C.CLifting.Wrapper
 import Silmaril.Proofs.Compiler.C.CLifting.Wrapper
 import Silmaril.Proofs.Compiler.C.CLifting.Leaves
-public import Silmaril.Compiler.C.CLifting.Source
+public import Silmaril.Compiler.C.CLifting.Signatures
 
 public section
 namespace Silmaril.Proofs.Compiler.C.CLifting
@@ -41,10 +41,10 @@ theorem lengthCertificate : lengthSym.description = .id "sqlite3_str_length" ∧
 
 
 set_option maxRecDepth 6000 in
-theorem enterCertificate : enterSym.description = .id "pthreadMutexEnter" ∧
-    ∃ c : LockWrapper mutexProg enterSym, c.target = lockSym := by
+theorem enterTypedCertificate : enterSym.description = .id "pthreadMutexEnter" ∧
+    ∃ c : LockWrapper mutexProg enterSym, c.target = lockSym ∧ Signatures.lockTypes c := by
   refine' ⟨rfl, ⟨_, firstFormal mutexAil, _, lockSym, _, ?lookup,
-    ⟨?_, ?_, ?reg⟩, ?_, ?name, ⟨_, ?proto⟩, ?member, ?block⟩, rfl⟩
+    ⟨?_, ?_, ?reg⟩, ?_, ?name, ⟨_, ?proto⟩, ?member, ?block⟩, rfl, ?tags⟩
   case lookup => simp [mutexProg, C2.prepare, enterSym, entry, mutexAil]; rfl
   case reg =>
     change ((∅ : Std.HashMap Nat CType).insert 10 _).contains 10 && !(∅ : Std.HashSet Nat).contains 10
@@ -71,6 +71,8 @@ theorem enterCertificate : enterSym.description = .id "pthreadMutexEnter" ∧
         | some v => Except.ok v | none => Except.error (C0.Stop.unsupported _)) = _
         simp only [Std.HashMap.getElem?_insert])
 
+  case tags => exact ⟨rfl, _, rfl, rfl⟩
+
 theorem queryCall (q : Query) (k : Nat) (env : C1.Env) :
     C2.callFn q.prog (k+6) q.sym [] env = .ok (.scalar q.bits.toInt, env) := by
   obtain ⟨_, c, bits⟩ := queryCertificate q
@@ -89,7 +91,7 @@ theorem lengthCall (k : Nat) (env : C1.Env) (G : Grants) (h : Heap) (p : BitVec 
 theorem enterUnsupported (k : Nat) (env : C1.Env) (p : BitVec 64) :
     C2.callFn mutexProg (k+14) enterSym [.scalar p.toNat] env =
       .error (.unsupported "call of the external function pthread_mutex_lock") := by
-  obtain ⟨_, c, target⟩ := enterCertificate
+  obtain ⟨_, c, target, _⟩ := enterTypedCertificate
   have unknown : mutexProg.funcs[c.target.number]? = none := by
     rw [target]
     change ((∅ : Std.HashMap Nat C1.FunDef).insert 11 _)[9]? = none
@@ -100,5 +102,24 @@ theorem enterUnsupported (k : Nat) (env : C1.Env) (p : BitVec 64) :
     decide +kernel
   simp only [C1.Prog.name, c.symbol, Option.getD_some, name]
   rfl
+
+open Silmaril.SSA.SQLite.CallsABI.Nominal in
+theorem mutexAddress_of_within {Id : Type} {x : Location Id} {live : Id → Option Block}
+    {block : Block} (root : x.within live block Examples.sqliteMutexLayout.extent) :
+    MutexAddress (x.pointer block "sqlite3_mutex").bits := by
+  have addr := (member_within "sqlite3_mutex" root Examples.mutex_layout.2).2.2
+  change (x.pointer block "sqlite3_mutex").bits.toNat = x.address block at addr
+  obtain ⟨_, pos, last, room, align⟩ := root
+  change x.offset + 40 ≤ block.size at room
+  change 8 ∣ x.address block at align
+  unfold MutexAddress
+  erw [addr]
+  refine ⟨?_, Nat.mod_eq_zero_of_dvd align, ?_⟩
+  · intro hz
+    erw [hz] at addr
+    change 0 = block.base + x.offset at addr
+    omega
+  · unfold Location.address
+    omega
 
 end Silmaril.Proofs.Compiler.C.CLifting

@@ -1,11 +1,9 @@
 module
 
-public import Silmaril.Compiler.C.CLifting.Source
-public import Silmaril.Compiler.C.CLifting.Copy
+public import Silmaril.Compiler.C.CLifting.Signatures
+public import Silmaril.SSA.SimpleProfiles.Thms
 import Silmaril.Proofs.Compiler.C.CLifting.Copy
 import Silmaril.Proofs.Compiler.C.CLifting.Journal
-public import Silmaril.Compiler.C.CLifting.Wrapper
-public import Silmaril.SSA.SimpleProfiles.Thms
 import Silmaril.Proofs.Compiler.C.CLifting.Leaves
 import Silmaril.Proofs.Compiler.C.CLifting.Wrapper
 import Silmaril.Proofs.Compiler.C.CLifting.Source
@@ -65,9 +63,14 @@ theorem lengthCertificate : lengthSym.description = .id "sqlite3_str_length" ∧
     ∃ c : Getter lengthProg lengthSym, c.offset = 24 :=
   Proofs.Compiler.C.CLifting.lengthCertificate
 
+theorem enterTypedCertificate : enterSym.description = .id "pthreadMutexEnter" ∧
+    ∃ c : LockWrapper mutexProg enterSym, c.target = lockSym ∧ Signatures.lockTypes c :=
+  Proofs.Compiler.C.CLifting.enterTypedCertificate
+
 theorem enterCertificate : enterSym.description = .id "pthreadMutexEnter" ∧
-    ∃ c : LockWrapper mutexProg enterSym, c.target = lockSym :=
-  Proofs.Compiler.C.CLifting.enterCertificate
+    ∃ c : LockWrapper mutexProg enterSym, c.target = lockSym := by
+  obtain ⟨name, c, target, _⟩ := enterTypedCertificate
+  exact ⟨name, c, target⟩
 
 theorem queryCall (q : Query) (k : Nat) (env : C1.Env) :
     C2.callFn q.prog (k+6) q.sym [] env = .ok (.scalar q.bits.toInt, env) :=
@@ -91,9 +94,14 @@ theorem enterUnsupported (k : Nat) (env : C1.Env) (p : BitVec 64) :
       .error (.unsupported "call of the external function pthread_mutex_lock") :=
   Proofs.Compiler.C.CLifting.enterUnsupported k env p
 
+theorem sizeTypedCertificate : sizeSym.description = .id "memjrnlFileSize" ∧
+    ∃ c : Copy sizeProg sizeSym, Signatures.sizeTypes c :=
+  Proofs.Compiler.C.CLifting.sizeTypedCertificate
+
 theorem sizeCertificate : sizeSym.description = .id "memjrnlFileSize" ∧
-    Nonempty (Copy sizeProg sizeSym) :=
-  Proofs.Compiler.C.CLifting.sizeCertificate
+    Nonempty (Copy sizeProg sizeSym) := by
+  obtain ⟨name, c, _⟩ := sizeTypedCertificate
+  exact ⟨name, ⟨c⟩⟩
 
 theorem Copy.sound (c : Copy P g) (k : Nat) (env : C1.Env) (G : Grants)
     (h : Heap) (p out : BitVec 64) (ok : CopyReady env.mem G h p out) :
@@ -113,4 +121,34 @@ theorem sizeCall (k : Nat) (env : C1.Env) (G : Grants)
   obtain ⟨c⟩ := sizeCertificate.2
   exact c.sound k env G h p out ok
 
+namespace Signatures
+
+open Cerberus SSA.SQLite.CallsABI.Nominal
+
+theorem query_matches (q : Query) : Matches (query q) q.ail := by
+  cases q <;> exact ⟨by decide +kernel, rfl, rfl⟩
+
+theorem length_matches : Matches length lengthAil := ⟨by decide +kernel, rfl, rfl⟩
+
+theorem size_matches : Matches size sizeAil := ⟨by decide +kernel, rfl, rfl⟩
+
+theorem enter_matches : Matches Examples.enter mutexAil := ⟨by decide +kernel, rfl, rfl⟩
+
+theorem lock_checked : declaration? mutexAil lockSym = some Examples.lock ∧
+    check? Examples.enter Examples.lock = some Examples.site :=
+  ⟨rfl, (check_spec ..).2 rfl⟩
+
+/-- With a live parent, the C member address, nominal field argument and
+ABI-erased call produce exactly the same finite trace and final world. -/
+theorem enter_nominal {Id W E : Type} (c : LockWrapper mutexProg enterSym)
+    (env : C1.Env) (m : Model W E) (w w' : W) (tr : List E)
+    {x : Location Id} {live : Id → Option Block} {block : Block}
+    (root : x.within live block Examples.sqliteMutexLayout.extent) :
+    c.openCall m env (x.pointer block "sqlite3_mutex").bits w tr () w' ↔
+      ((Examples.site.call m ((x.member 0).pointer block "pthread_mutex_t", ())).bind
+        (fun _ => .ret ())) w tr () w' := by
+  erw [c.sound, Examples.first_field_call]
+  exact and_iff_right (Proofs.Compiler.C.CLifting.mutexAddress_of_within root)
+
+end Signatures
 end Silmaril.Compiler.C.CLifting

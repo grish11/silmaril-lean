@@ -55,7 +55,7 @@ def MutexAddress (p : BitVec 64) : Prop :=
   p ≠ 0#64 ∧ p.toNat % 8 = 0 ∧ p.toNat + 40 ≤ 2^64
 
 /-- Finite returns at the open call boundary, for an arbitrary world and
-trace. The handler receives the address computed by C2; the world describes
+trace. The handler receives the address computed by C2. The world describes
 externally visible state, excluding the wrapper's private activation. -/
 def LockWrapper.openCall {P g W E} (c : LockWrapper P g) (m : Model W E)
     (entry : C1.Env) (p : BitVec 64) : Rel W E Unit := fun before trace _ after =>
