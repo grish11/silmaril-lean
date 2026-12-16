@@ -29,6 +29,13 @@ theorem sub_read {v w : StoreView} {off len : Nat} (h : v.sub? off len = some w)
     simp only [Span.stop, Nat.min_eq_left (Nat.add_le_add_left bound v.start), Nat.add_assoc]
   · cases h
 
+theorem full_isSome (i : PageTree.Image) (n : Nat) :
+    (File.Image.fullView? i n).isSome ↔ 0 < n ∧ n ≤ i.logicalPageCount ∧
+      i.cfg.physicalOffset n 0 + i.cfg.pageSize ≤ i.store.logicalLen := by
+  change ((if n = 0 ∨ i.logicalPageCount < n then none else
+    (StoreView.ofStore i.store).sub? (i.cfg.physicalOffset n 0) i.cfg.pageSize).bind some).isSome ↔ _
+  simp [StoreView.sub?, StoreView.ofStore]; split <;> simp_all <;> omega
+
 theorem full_spec {i : PageTree.Image} {n : Nat} {v : StoreView}
     (h : File.Image.fullView? i n = some v) :
     v.store = i.store ∧ v.start = i.cfg.physicalOffset n 0 ∧ v.length = i.cfg.pageSize := by
@@ -68,6 +75,26 @@ theorem usable_isSome (i : PageTree.Image) (n : Nat) :
       rw [(full_spec h).2.2, Nat.zero_add]
       exact Nat.sub_le _ _
     simp only [Option.bind_some, StoreView.sub?, dite_eq_left inside, Option.isSome_some]
+
+theorem full_byte {i : PageTree.Image} {n : Nat} {v : StoreView}
+    (h : File.Image.fullView? i n = some v) (j : Nat) :
+    i.pageByte? n j = v.byte? j := by
+  obtain ⟨page, count, _⟩ := (full_isSome i n).1 (by simp [h])
+  obtain ⟨store, start, len⟩ := full_spec h
+  simp only [PageTree.Image.pageByte?, StoreView.byte?, store, start, len, Config.physicalOffset,
+    Nat.add_zero, Nat.ne_of_gt page, Nat.not_lt_of_ge count, false_or, ← Nat.not_lt, ite_not]
+
+theorem usable_byte {i : PageTree.Image} {n : Nat} {v : StoreView}
+    (h : File.Image.usableView? i n = some v) (j : Nat) :
+    i.usableByte? n j = v.byte? j := by
+  obtain ⟨page, count, _⟩ := (full_isSome i n).1 (by rw [← usable_isSome, h]; rfl)
+  obtain ⟨store, start, len⟩ := usable_spec h
+  by_cases hit : j < i.cfg.usableSize
+  · rw [PageTree.Image.usableByte?_eq_pageByte? hit, PageTree.Image.pageByte?_eq_store
+      (Nat.ne_of_gt page) count (Nat.lt_of_lt_of_le hit (Nat.sub_le _ _))]
+    simp only [StoreView.byte?, store, start, len, hit, ↓reduceIte, Config.physicalOffset, Nat.add_zero]
+  · rw [PageTree.Image.usableByte?_reserved_tail (Nat.le_of_not_gt hit)]
+    simp only [StoreView.byte?, len, hit, ↓reduceIte]
 
 variable {P : Type} [StoragePage P]
 

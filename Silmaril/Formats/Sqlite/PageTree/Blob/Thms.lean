@@ -43,6 +43,10 @@ theorem readBoth_store (v : StoreView) :
     v.store.contents_size.symm ▸ v.bounded
   rw [Blob.readBoth_segment_iff, Blob.segment?, ite_eq_left hit]; exact congrArg some v.contents_eq.symm
 
+theorem sub?_isSome (v : StoreView) (off len : Nat) :
+    (v.sub? off len).isSome ↔ off + len ≤ v.length := by
+  simp [sub?]
+
 theorem readBoth_sub? {v w : StoreView} {off len : Nat} (h : v.sub? off len = some w) :
     Blob.ReadBoth (Blob.segment ⟨off, len⟩) v w :=
   Proofs.Formats.Sqlite.PageTree.sub_read h
@@ -55,10 +59,8 @@ variable {i : Image} {n : Nat} {v : StoreView}
 
 theorem fullView?_isSome (i : Image) (n : Nat) :
     (File.Image.fullView? i n).isSome ↔ 0 < n ∧ n ≤ i.logicalPageCount ∧
-      i.cfg.physicalOffset n 0 + i.cfg.pageSize ≤ i.store.logicalLen := by
-  change ((if n = 0 ∨ i.logicalPageCount < n then none else
-    (StoreView.ofStore i.store).sub? (i.cfg.physicalOffset n 0) i.cfg.pageSize).bind some).isSome ↔ _
-  simp [StoreView.sub?, StoreView.ofStore]; split <;> simp_all <;> omega
+      i.cfg.physicalOffset n 0 + i.cfg.pageSize ≤ i.store.logicalLen :=
+  Proofs.Formats.Sqlite.PageTree.full_isSome i n
 
 /-- A complete physical page is required even for a shorter usable prefix. -/
 theorem usableView?_isSome (i : Image) (n : Nat) :
@@ -72,6 +74,14 @@ theorem fullView?_spec (h : File.Image.fullView? i n = some v) :
 theorem usableView?_spec (h : File.Image.usableView? i n = some v) :
     v.store = i.store ∧ v.start = i.cfg.physicalOffset n 0 ∧ v.length = i.cfg.usableSize :=
   Proofs.Formats.Sqlite.PageTree.usable_spec h
+
+theorem pageByte?_bytes (h : File.Image.fullView? i n = some v) (j : Nat) :
+    i.pageByte? n j = (Blob.bytes v)[j]? :=
+  (Proofs.Formats.Sqlite.PageTree.full_byte h j).trans (v.byte?_bytes j)
+
+theorem usableByte?_bytes (h : File.Image.usableView? i n = some v) (j : Nat) :
+    i.usableByte? n j = (Blob.bytes v)[j]? :=
+  (Proofs.Formats.Sqlite.PageTree.usable_byte h j).trans (v.byte?_bytes j)
 
 theorem readBoth_view (h : v.store = i.store) :
     Blob.ReadBoth (Blob.segment ⟨v.start, v.length⟩) i v := by
@@ -99,6 +109,10 @@ variable {P : Type} [StoragePage P]
 theorem byte?_bytes (v : StoragePageView P) (j : Nat) : v.byte? j = (Blob.bytes v)[j]? := by
   change _ = v.contents.data[j]?
   simp [StoragePageView.byte?, StoragePageView.contents, Array.getElem?_ofFn]
+
+theorem sub?_isSome (v : StoragePageView P) (off len : Nat) :
+    (v.sub? off len).isSome ↔ off + len ≤ v.length := by
+  simp [sub?]
 
 theorem readBoth_sub? {v w : StoragePageView P} {off len : Nat} (h : v.sub? off len = some w) :
     Blob.ReadBoth (Blob.segment ⟨off, len⟩) v w :=
