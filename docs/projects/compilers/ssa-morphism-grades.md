@@ -83,6 +83,24 @@ gives two further tests.
   some grade in each context whose self-join has all three predicates.
   The selected grades need satisfy no weakening or order law.
 
+[SilentUpdates](../../../Silmaril/SSA/MorphismCompleteness/SilentUpdates.lean)
+treats a loop that can change its payload on **every** round. Write
+`update f v` for the back edge starting at `v` and carrying `f(x)`
+next time. It has no exit.
+
+* `update_den`, `update_valid` and `update_typed` prove divergence
+  in every interpretation, the all-partial validity premise and
+  independent typing at every grade.
+* `update_control` uses a total mediator forgetting the payload.
+  Only **one deterministic grade** in the context of the argument is
+  needed. There is no bound on the data or number of rounds.
+* `fixed_control` and `stable_control` need **no grade laws**.
+  Unfold the fix with `update_step` a fixed number of times. Use
+  the assertion that `f(x) = x` as the recursive entry condition.
+  Conditional rewrite and label eta then give a projection. The
+  bound must be uniform over admitted inputs. Stabilization refers
+  to the data. The program runs forever.
+
 **Remaining question.** C3 for arbitrary nested pure control with
 every bare `EffAlg` is unresolved here. In particular `blind` has
 no deterministic grade. Failure of the rebasing criterion supplies
@@ -91,12 +109,12 @@ does not cover arbitrary payload updates in an infinite run.
 
 ## Reproduce
 
-Build with `lake build --wfail +Silmaril.SSA.MorphismCompleteness.BackEdge`.
+Build with `lake build --wfail +Silmaril.SSA.MorphismCompleteness.SilentUpdates`.
 Run the following with `lake env lean -DautoImplicit=false -DwarningAsError=true Client.lean`.
 
 ```lean
 module
-import Silmaril.SSA.MorphismCompleteness.BackEdge
+import Silmaril.SSA.MorphismCompleteness.SilentUpdates
 
 open SSA SSA.Ref Silmaril.SSA.MorphismCompleteness.Grades
 open Silmaril.SSA.AssertionCompleteness (Interpretation realize)
@@ -112,6 +130,22 @@ example {S : Sig} (i : Interpretation S) (sp : Specs i.model) :
       (realize i.model (loop .unit)) .top :=
   loop_control sp (blind i.model) .top (.pair .unit .unit) .unit .top
 
+-- The first update changes left to right. All later updates keep right.
+def flipOnce {S : Sig} :
+    Tm S .pure [.sum .unit .unit] (.sum .unit .unit) := .inr .unit
+
+example {S : Sig} (i : Interpretation S) (sp : Specs i.model) :
+    Silmaril.SSA.AssertionFlowcharts.PureLoop.Control sp (blind i.model)
+      .top (realize i.model (update flipOnce (.inl .unit)))
+      (realize i.model (loop .unit)) .top := by
+  apply stable_control _ _ _ _ _ _ 1
+  intro γ w _
+  change i.model.val flipOnce (γ, i.model.val (after flipOnce (.inl .unit) 1) γ) = _
+  simp only [flipOnce, after, Tm.subst₁, Tm.subst]
+  simp only [Model.val.eq_1, Model.var.eq_1, Model.val.eq_8, Model.val.eq_4]
+
+#print axioms update_control
+#print axioms stable_control
 #print axioms C3_iff
 #print axioms sparse_C3
 #print axioms loop_control

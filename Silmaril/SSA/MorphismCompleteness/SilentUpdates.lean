@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.MorphismCompleteness.Update
-import Silmaril.SSA.Krishnaswami.Iter.SubstLemmas.Thms
 
 import Silmaril.Proofs.SSA.MorphismCompleteness.SilentUpdates
 
