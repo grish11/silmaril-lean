@@ -62,4 +62,21 @@ theorem not_uniform_take (t : DetCounter.Tok) : ¬ Updates (mach 𝔸) aTake .ab
   obtain ⟨_, _, eq⟩ := upd .held .held (.inl ⟨rfl, rfl⟩)
   exact Set.singleton_ne_empty _ (Option.some.inj eq).symm
 
+theorem beside_named (D : Finset 𝔸) : (beside 𝔸).Named D :=
+  threadEnv_named mach_equivariant mach_noInvent tok_w1 (by rw [supp_tok]; exact Finset.empty_subset _)
+
+/-- A complete execution. The peer takes and gives back the token
+between the two instructions. Both threads return. -/
+theorem peer_exit (D : Finset 𝔸) :
+    (mach 𝔸).AExits (beside 𝔸) D (code refresh) .held (peer, .absent, .absent)
+      ∅ ∅ () .held (Tree.ret (), .absent, .absent) :=
+  Proofs.peer_exit D
+
+/-- With the atomic action there is no exit at that environment
+state, even up to renaming and restriction. -/
+theorem no_peer_exit (D N : Finset 𝔸) (o : Res 𝔸 (Unit × DetCounter.Tok)) :
+    ¬ (spec 𝔸).AExitsTo (beside 𝔸) D (Tree.op refresh) .held (peer, .absent, .absent)
+      N (Tree.ret (), .absent, .absent) o :=
+  Proofs.no_peer_exit D N o
+
 end SSA.ConcurrentMorphisms.Gap

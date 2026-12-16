@@ -64,19 +64,72 @@ theorem total :
     (ConcurrentMorphisms.Proofs.unblocked_node (y := ()) (v := .held) rfl
       ConcurrentMorphisms.Proofs.unblocked_ret)
 
+private theorem keep (D : Finset 𝔸) :
+    Reduces (spec 𝔸) (mach 𝔸) D (Tree.op refresh) .held (Tree.ret ()) .held := by
+  rw [← Tree.bind_ret (Tree.op refresh)]
+  refine .fold (.erase (fun _ h => h) (by rw [supp_tok]; exact Finset.empty_subset _) ?_)
+  intro g B x h _ st
+  obtain ⟨rfl, rfl, rfl⟩ := (effect refresh).unique st
+  exact ⟨rfl, .fold .done⟩
+
 theorem cannot_cover (D : Finset 𝔸) :
     ¬ (spec 𝔸).ACovers (env 𝔸) D (Tree.op refresh) .held .absent .held := by
   intro cov
-  have keep : Reduces (spec 𝔸) (mach 𝔸) D (Tree.op refresh) .held (Tree.ret ()) .held := by
-    rw [← Tree.bind_ret (Tree.op refresh)]
-    refine .fold (.erase (fun _ h => h) (by rw [supp_tok]; exact Finset.empty_subset _) ?_)
-    intro g B x h _ st
-    obtain ⟨rfl, rfl, rfl⟩ := (effect refresh).unique st
-    exact ⟨rfl, .fold .done⟩
   have fit : (env 𝔸).Fits .held .absent := ⟨.held, .inr ⟨rfl, rfl⟩⟩
-  have impossible := keep.replay (E := env 𝔸) (ob := .cover .held) (Finset.Subset.refl D) fit cov
+  have impossible := (keep D).replay (E := env 𝔸) (ob := .cover .held) (Finset.Subset.refl D) fit cov
   obtain ⟨_, _, _, _, run⟩ := aCovers_iff.mp impossible
   obtain ⟨_, j⟩ := run.moves_of_ret.2.2.2.fits fit
   cases (join_held j).1
+
+private theorem peer_step : (mach 𝔸).Step peer .absent ∅ (Tree.op aFree) .held :=
+  Step.node_empty (s := ∅) (Tree.supports_node_const (fun _ _ => rfl)
+    (Tree.supports_op (fun _ _ => rfl))) (b := ()) rfl rfl
+
+private theorem free_step : (mach 𝔸).Step (Tree.op aFree) .held ∅ (Tree.ret ()) .absent :=
+  step_op_iff.mpr ⟨_, (), rfl, rfl, Finset.empty_subset _, Finset.disjoint_empty_left _,
+    Finset.disjoint_empty_left _, rfl⟩
+
+theorem peer_exit (D : Finset 𝔸) :
+    (mach 𝔸).AExits (beside 𝔸) D (code refresh) .held (peer, .absent, .absent)
+      ∅ ∅ () .held (Tree.ret (), .absent, .absent) := by
+  let before : (beside 𝔸).Q := (peer, .absent, .absent)
+  let during : (beside 𝔸).Q := (Tree.op aFree, .held, .held)
+  let after : (beside 𝔸).Q := (Tree.ret (), .absent, .absent)
+  have take : (beside 𝔸).move before ∅ true during :=
+    ⟨peer_step, .inr ⟨rfl, rfl⟩, Finset.disjoint_empty_left _⟩
+  have give : (beside 𝔸).move during ∅ true after :=
+    ⟨free_step, .inr ⟨rfl, rfl⟩, Finset.disjoint_empty_left _⟩
+  have exit : (mach 𝔸).AExits (beside 𝔸) D freeTake .held before
+      (∅ ∪ (∅ ∪ ∅)) (∅ ∪ (∅ ∪ ∅)) () .held after := by
+    refine .step (.inr ⟨rfl, rfl⟩) freeTake_step (h' := .absent) (.inr ⟨rfl, rfl⟩) (Finset.disjoint_empty_left _) ?_
+    refine .move take (w := .held) (.inl ⟨rfl, rfl⟩)
+      (Finset.disjoint_empty_left _) (Finset.disjoint_empty_left _) ?_
+    refine .move give (w := .absent) (.inl ⟨rfl, rfl⟩)
+      (Finset.disjoint_empty_left _) (Finset.disjoint_empty_left _) ?_
+    exact .step (.inr ⟨rfl, rfl⟩) takeT_step (.inr ⟨rfl, rfl⟩) (Finset.disjoint_empty_left _) (.ret _ _ _ _)
+  rw [Finset.empty_union, Finset.empty_union] at exit
+  exact exit
+
+private theorem cannot_start {D N : Finset 𝔸} {r q : (beside 𝔸).Q}
+    (m : (beside 𝔸).Moves .held D r N q) (hr : r = (peer, .absent, .absent)) : q.1 = peer := by
+  cases m with
+  | refl => rw [hr]
+  | move action fit _ _ _ =>
+    rw [hr] at action
+    obtain ⟨st, j, _⟩ := action
+    obtain ⟨_, _, raw, mem, sub, _⟩ := st.node_inv
+    obtain rfl := Option.some.inj raw
+    have eq := (Prod.mk.inj (res_eq_empty mem sub).1).2
+    have missing := (join_held fit).1
+    cases eq.symm.trans ((join_absent j).symm.trans missing)
+
+theorem no_peer_exit (D N : Finset 𝔸) (o : Res 𝔸 (Unit × DetCounter.Tok)) :
+    ¬ (spec 𝔸).AExitsTo (beside 𝔸) D (Tree.op refresh) .held (peer, .absent, .absent)
+      N (Tree.ret (), .absent, .absent) o := by
+  rintro ⟨B, x, u, exit, _⟩
+  have fit : (beside 𝔸).Fits .held (peer, .absent, .absent) := ⟨.held, .inr ⟨rfl, rfl⟩⟩
+  have e := (keep D).replay (E := beside 𝔸) (ob := .exit B N x u (Tree.ret (), .absent, .absent))
+    (Finset.Subset.refl D) fit exit
+  exact Tree.ret_ne_node _ _ _ (cannot_start (AExits.moves_of_ret e) rfl)
 
 end SSA.ConcurrentMorphisms.Gap.Proofs

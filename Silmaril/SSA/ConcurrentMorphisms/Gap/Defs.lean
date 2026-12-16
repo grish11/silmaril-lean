@@ -29,4 +29,12 @@ noncomputable def spec (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     Machine 𝔸 language Machine.DetCounter.Tok :=
   pull (mach 𝔸) code
 
+/-- A real peer that borrows the token and returns it. -/
+noncomputable def peer : Tree sig.R Unit :=
+  Tree.node aTake fun _ => Tree.op aFree
+
+/-- Let that peer run as the environment, with no outer frame. -/
+abbrev beside (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :=
+  (mach 𝔸).threadEnv .absent Unit
+
 end SSA.ConcurrentMorphisms.Gap
