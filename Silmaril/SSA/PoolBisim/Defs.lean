@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Krishnaswami.Seg.Res.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PoolEnv.Thms
+public import Silmaril.SSA.Krishnaswami.Thread.PoolHoles.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.TEq.Thms
 
 /-!
@@ -197,3 +198,28 @@ theorem TEq.tRef (h : M.TEq sem Q Sp D c c' p) : M.TRef sem Q Sp D c c' p :=
     ⟨hh.unfold.part, hh.unfold.safe, hh.unfold.safe', hh.unfold.seg.left⟩⟩
 
 end SSA.Machine
+
+namespace SSA.Pool
+open Nom
+
+variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W : Type u}
+  [NomSepAlg 𝔸 W] {Fml : Type u} [Nominal 𝔸 Fml]
+  [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)]
+  {H : ActSig.{u}} [∀ k, Nominal 𝔸 (H.Arg k)] [∀ k, Nominal 𝔸 (H.Ret k)]
+
+/-- Pointwise first-segment refinement at the types of the holes.
+The argument and part are known, and a filling cannot stop its thread. -/
+def Fill.TRef (M : Machine 𝔸 S W) (sem : Fml → Set (Part 𝔸 W Fml)) (ty : HoleTy 𝔸 W Fml H)
+    (s : Finset 𝔸) (r r' : Fill 𝔸 S Fml H) : Prop :=
+  Fill.Supports s r ∧ Fill.Supports s r' ∧
+    ∀ k (γ : H.Arg k) D p, s ⊆ D → supp γ ⊆ D → supp p ⊆ D → p ∈ ty.pre k γ →
+      M.TRef sem (ty.post k γ) (fun _ => ∅) D (r k γ) (r' k γ) p
+
+/-- Krishnaswami's first method (G6) at the types of a family of holes. -/
+def Fill.TEq (M : Machine 𝔸 S W) (sem : Fml → Set (Part 𝔸 W Fml)) (ty : HoleTy 𝔸 W Fml H)
+    (s : Finset 𝔸) (r r' : Fill 𝔸 S Fml H) : Prop :=
+  Fill.Supports s r ∧ Fill.Supports s r' ∧
+    ∀ k (γ : H.Arg k) D p, s ⊆ D → supp γ ⊆ D → supp p ⊆ D → p ∈ ty.pre k γ →
+      M.TEq sem (ty.post k γ) (fun _ => ∅) D (r k γ) (r' k γ) p
+
+end SSA.Pool

@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.PoolBisim.Defs
 public import Silmaril.SSA.Krishnaswami.Conc.EqPoolBridgeFin.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.TEqRefl.Thms
+public import Silmaril.SSA.Krishnaswami.Thread.PoolHolesAdequacy.Thms
 import Silmaril.Proofs.SSA.PoolBisim.Refine
 import Silmaril.Proofs.SSA.PoolBisim.All
 
@@ -340,6 +341,91 @@ theorem resObservations_dagger (f : Y → FsTree 𝔸 (thrSigF 𝔸 Fml S) (X �
   exact resObservations_toRes hW hM hE hI hsem hl _ hb hs hf
 
 end PoolBisim
+
+/-! ## Krishnaswami's semantic programs with holes (G6, P4, P6) -/
+
+namespace Pool
+
+variable {H : ActSig.{u}} [∀ k, Nominal 𝔸 (H.Arg k)] [∀ k, Nominal 𝔸 (H.Ret k)]
+  {ty : HoleTy 𝔸 W Fml H} {sr : Finset 𝔸} {r r' : Fill 𝔸 S Fml H}
+  {Φ : Fill 𝔸 S Fml H → Tree (thrSigF 𝔸 Fml S).R X} {h g w : W}
+
+omit hW hM hE hI hsem in
+/-- The pointwise simulations already give both typing derivations. -/
+theorem Fill.TRef.has (hr : Fill.TRef M sem ty sr r r') :
+    Fill.Has M sem ty sr r ∧ Fill.Has M sem ty sr r' :=
+  ⟨⟨hr.1, fun k γ D p a b c d => (hr.2.2 k γ D p a b c d).unfold.safe⟩,
+    ⟨hr.2.1, fun k γ D p a b c d => (hr.2.2 k γ D p a b c d).unfold.safe'⟩⟩
+
+omit hW hM hE hI hsem in
+theorem Fill.TEq.tRef (hr : Fill.TEq M sem ty sr r r') : Fill.TRef M sem ty sr r r' :=
+  ⟨hr.1, hr.2.1, fun k γ D p a b c d => (hr.2.2 k γ D p a b c d).tRef⟩
+
+theorem Fill.TRef.le (hr : Fill.TRef M sem ty sr r r') : Fill.Le M sem ty sr r r' :=
+  fun k γ D p a b c d => (hr.2.2 k γ D p a b c d).leS hW hM hE hI hsem
+
+theorem Fill.TEq.equiv (hr : Fill.TEq M sem ty sr r r') : Fill.Equiv M sem ty sr r r' :=
+  fun k γ D p a b c d => (hr.2.2 k γ D p a b c d).equivS hW hM hE hI hsem
+
+/-- Substitution into a semantic program preserves all four open-pool
+observations, including at a nonempty stop postcondition. -/
+theorem Holed.le_of_tRef (hr : Fill.TRef M sem ty sr r r')
+    (hΦ : Holed M sem ty Φ Q Sp D p) (hs : sr ⊆ D) : LeS M sem Sp D (Φ r) (Φ r') p :=
+  hΦ.le hW hM hE hI hsem hr.has.1 hr.has.2 (hr.le hW hM hE hI hsem) hs
+
+theorem Holed.equiv_of_tEq (hr : Fill.TEq M sem ty sr r r')
+    (hΦ : Holed M sem ty Φ Q Sp D p) (hs : sr ⊆ D) : EquivS M sem Sp D (Φ r) (Φ r') p :=
+  hΦ.equiv hW hM hE hI hsem hr.tRef.has.1 hr.tRef.has.2 (hr.equiv hW hM hE hI hsem) hs
+
+/-- Ordered G6. In every closed semantic hole program both schedulers
+avoid faults and every left outcome occurs on the right. -/
+theorem Fill.TRef.ctxLe [Nonempty Fml] (hr : Fill.TRef M sem ty sr r r') :
+    Fill.CtxLe M sem ty sr r r' :=
+  Fill.ctxLe hW hM hE hI hsem hr.has.1 hr.has.2 (hr.le hW hM hE hI hsem)
+
+/-- G6. Full scheduler outcomes agree in every closed semantic hole program. -/
+theorem Fill.TEq.ctxEq [Nonempty Fml] (hr : Fill.TEq M sem ty sr r r') :
+    Fill.CtxEq M sem ty sr r r' :=
+  Fill.ctxEq hW hM hE hI hsem hr.tRef.has.1 hr.tRef.has.2 (hr.equiv hW hM hE hI hsem)
+
+omit hW hM hE hI hsem in
+/-- Once the outer option rules out faults, the inner `none` witnesses divergence. -/
+theorem none_mem_out_iff {b : Tree S.R X} {O : Set (Option (Nom.Res 𝔸 (X × W)))}
+    (ho : M.out b w = some O) : none ∈ O ↔ M.Diverges b w := by
+  unfold Machine.out at ho
+  split at ho <;> cases ho
+  simp
+
+omit hW hM hE hI hsem in
+/-- An inclusion of nonfaulting outcomes transports actual may-divergence. -/
+theorem OutLe.diverges {b b' : Tree S.R X} (ho : OutLe (M.out b w) (M.out b' w)) :
+    M.Diverges b w → M.Diverges b' w := by
+  obtain ⟨O, O', h₁, h₂, hi⟩ := ho
+  exact fun hd => (none_mem_out_iff h₂).1 (hi ((none_mem_out_iff h₁).2 hd))
+
+omit hW hM hE hI hsem in
+/-- No bound on the number of thread actions or scheduler steps. -/
+theorem Fill.CtxLe.diverges (hr : Fill.CtxLe M sem ty sr r r')
+    (hΦ : Holed M sem ty Φ Q (fun _ => ∅) D (h, emp))
+    (hs : sr ⊆ D) (hh : supp h ⊆ D) (hg : supp g ⊆ D) (hj : Join h g w) :
+    M.withSched.Diverges (run (St.init (Tree.forget (Φ r)))) w →
+      M.withSched.Diverges (run (St.init (Tree.forget (Φ r')))) w :=
+  (hr.2.2 X Φ Q D h g w hΦ hs hh hg hj).diverges
+
+omit hM hI hsem in
+/-- Typing rules out faults on both sides, so contextual equality also
+preserves and reflects may-divergence. -/
+theorem Fill.CtxEq.diverges_iff [Nonempty Fml] (hr : Fill.CtxEq M sem ty sr r r')
+    (hΦ : Holed M sem ty Φ Q (fun _ => ∅) D (h, emp))
+    (hs : sr ⊆ D) (hh : supp h ⊆ D) (hg : supp g ⊆ D) (hj : Join h g w) :
+    M.withSched.Diverges (run (St.init (Tree.forget (Φ r)))) w ↔
+      M.withSched.Diverges (run (St.init (Tree.forget (Φ r')))) w := by
+  obtain ⟨O, _, h₁, _⟩ := (hr.ctxLe hW hE).2.2 X Φ Q D h g w hΦ hs hh hg hj
+  have h₂ := (hr.2.2 X Φ Q D h g w hΦ hs hh hg hj).symm.trans h₁
+  exact (none_mem_out_iff h₁).symm.trans (none_mem_out_iff h₂)
+
+end Pool
+
 end SSA
 
 namespace SSA.Ref
