@@ -56,6 +56,14 @@ theorem Trace.covers (t : Trace M E D c h q B N e k r hs qs ms) : Cov E.Fits hs 
 theorem Trace.walk (t : Trace M E D c h q B N e k r hs qs ms) : Walk E q N r qs ms :=
   Proofs.walk t
 
+/-- It suffices to check only successful, frame-preserving steps. In particular,
+the invariant need not rule out a fault at the next node. -/
+theorem Trace.path_of (t : Trace M E D c h q B N e k r hs qs ms)
+    (edge : ∀ {c h g w B d i v}, J c h → Join h g w → M.Step c w B d v → Join i g v →
+      Mobile M c h B d i ∧ J d i) (hc : J c h) :
+    Path M c h B e k hs :=
+  Proofs.path_of t edge hc
+
 /-- The invariant makes each step of the trace mobile. -/
 theorem Trace.path (t : Trace M E D c h q B N e k r hs qs ms) (hj : M.PersInv J) (hc : J c h) :
     Path M c h B e k hs :=
@@ -77,6 +85,17 @@ theorem trace_iff [MulAction (FinPerm 𝔸) E.Q] (hI : M.NoInvent) (hW : NomSepA
         Cov E.Fits hs qs :=
   ⟨fun t => ⟨t.path hj hc, t.walk, t.runs.disjoint, t.runs.names_disjoint, t.covers⟩,
     fun ⟨p, a, hb, hn, cv⟩ => replay hI hW g p a hb hn cv⟩
+
+/-- Finite runs characterized without a safety assumption. The forward direction
+requires mobility and closure only for successful edges preserving their frame. -/
+theorem runs_iff [MulAction (FinPerm 𝔸) E.Q] (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (g : AKnown E D c h q) (hf : E.Fits h q)
+    (edge : ∀ {c h g w B d i v}, J c h → Join h g w → M.Step c w B d v → Join i g v →
+      Mobile M c h B d i ∧ J d i) (hc : J c h) :
+    M.ARuns E D c h q B N e k r ↔
+      ∃ hs qs ms, Path M c h B e k hs ∧ Walk E q N r qs ms ∧ Disjoint B (D ∪ N) ∧
+        Disjoint N D ∧ Cov E.Fits hs qs :=
+  Proofs.runs_iff hI hW g hf edge hc
 
 /-- Necessary and sufficient to drop the middle part of a triple for **all**
 finite frame lists. Necessity uses the common compatible frame `emp`. -/

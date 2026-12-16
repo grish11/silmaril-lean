@@ -46,17 +46,26 @@ theorem walk (t : Trace M E D c h q B N e k r hs qs ms) : Walk E q N r qs ms := 
   | move _ m _ _ _ t ih =>
     exact .move m ((runs t).names_disjoint.mono_right Finset.subset_union_right).symm ih
 
-theorem path (t : Trace M E D c h q B N e k r hs qs ms) (hj : M.PersInv J) (hc : J c h) :
+theorem path_of (t : Trace M E D c h q B N e k r hs qs ms)
+    (edge : ∀ {c h g w B d i v}, J c h → Join h g w → M.Step c w B d v → Join i g v →
+      Mobile M c h B d i ∧ J d i) (hc : J c h) :
     Path M c h B e k hs := by
   induction t with
   | refl => exact .refl _ _
   | move _ _ _ _ _ _ ih => exact ih hc
   | step j s j' _ t ih =>
-    obtain ⟨_, je, he⟩ := hj.frame hc j s
-    obtain rfl := join_cancel je j'
-    exact .step (fun ji jk hf => hj.move hc j s j' ji jk hf)
+    obtain ⟨m, he⟩ := edge hc j s j'
+    exact .step m
       ((runs t).disjoint.mono_right (Finset.subset_union_right.trans Finset.subset_union_left)).symm
       (ih he)
+
+theorem path (t : Trace M E D c h q B N e k r hs qs ms) (hj : M.PersInv J) (hc : J c h) :
+    Path M c h B e k hs := by
+  refine path_of t ?_ hc
+  intro _ _ _ _ _ _ _ _ hc j s j'
+  obtain ⟨_, je, he⟩ := hj.frame hc j s
+  obtain rfl := join_cancel je j'
+  exact ⟨fun ji jk hf => hj.move hc j s j' ji jk hf, he⟩
 
 private theorem path_head (p : Path M c h B e k hs) : hs.head? = some h := by cases p <;> rfl
 
@@ -96,5 +105,19 @@ theorem replay [MulAction (FinPerm 𝔸) E.Q] (hI : M.NoInvent) (hW : NomSepAlg.
       refine .move hf m hj hd (hd.mono_right g.part) (ih (g.move m) p a ?_ ?_)
       · rwa [Finset.union_assoc]
       · exact Finset.disjoint_union_right.mpr ⟨hn', dis.symm⟩
+
+theorem runs_iff [MulAction (FinPerm 𝔸) E.Q] (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (g : AKnown E D c h q) (hf : E.Fits h q)
+    (edge : ∀ {c h g w B d i v}, J c h → Join h g w → M.Step c w B d v → Join i g v →
+      Mobile M c h B d i ∧ J d i) (hc : J c h) :
+    M.ARuns E D c h q B N e k r ↔
+      ∃ hs qs ms, Path M c h B e k hs ∧ Walk E q N r qs ms ∧ Disjoint B (D ∪ N) ∧
+        Disjoint N D ∧ Cov E.Fits hs qs := by
+  constructor
+  · intro rr
+    obtain ⟨_, _, _, t⟩ := trace rr hf
+    exact ⟨_, _, _, path_of t edge hc, walk t, rr.disjoint, rr.names_disjoint, covers t⟩
+  · rintro ⟨_, _, _, p, a, hb, hn, cv⟩
+    exact runs (replay hI hW g p a hb hn cv)
 
 end SSA.MergeRuns.Proofs
