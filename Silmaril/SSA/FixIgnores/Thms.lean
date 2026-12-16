@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.FixIgnores.Defs
 import Silmaril.Proofs.SSA.FixIgnores.Deterministic
 import Silmaril.Proofs.SSA.FixIgnores.General
+import Silmaril.Proofs.SSA.FixIgnores.Nonblocking
 
 /-! # Neel Krishnaswami’s fix-ignores rule, theory §5.5 (M9) -/
 
@@ -38,12 +39,36 @@ without changing the remainder of the state. -/
 theorem entry_remainder {Q : Assn I (A :: Γ)} (hW1 : NomSepAlg.W1 𝔸 W) (hd : Precise Q)
     {γ : I.env Γ} {x z : I.ty A} {w v : W} {B : Finset 𝔸}
     (hex : I.M.Exits ((entry Q).den γ x) w B z v) :
-    z = x ∧ ∃ u p q, Join u p w ∧ Join u q v ∧ p ∈ Q.sat (γ, x) ∧ q ∈ Q.sat (γ, x) :=
+    z = x ∧ ∃ u p q, Join u p w ∧ Join u q v ∧ p ∈ Q.sat (γ, x) ∧ q ∈ Q.sat (γ, x) ∧
+      supp (𝔸 := 𝔸) q ⊆ supp γ ∪ supp x ∪ B :=
   Proofs.entry_remainder hW1 hd hex
 
 /-- The effect supplied by the exhale and inhale rules lacks nb. -/
 theorem havoc_effect_not_nb (ε : Fx) : ¬ (Fx.detNb.both (Fx.none.both ε)).nb :=
   fun h => h.2.1
+
+section Divergence
+
+open Machine
+
+universe u
+variable {α : Type*} [DecidableEq α] [Infinite α] {Ω : Type u} [NomSepAlg α Ω]
+    {S₀ : ActSig.{u}} [∀ a, Nominal α (S₀.Arg a)] [∀ a, Nominal α (S₀.Ret a)]
+    {M : Machine α S₀ Ω} {X Y Z : Type u} [Nominal α X] [Nominal α Y] [Nominal α Z]
+    {c : X → Tree S₀.R (Y ⊕ X)} {d : Z → Tree S₀.R (Y ⊕ Z)} {m : X → Tree S₀.R Z}
+    {K : Set (Y × Ω)} {U : Set (X × Ω)} {V : Set (Z × Ω)} {D : Finset α} {g : Ω}
+
+/-- A sufficient condition for general §3.11 simulation at one frame.
+At each admissible successor of the state map, one target round must
+reproduce the observations of the source round with the map on its back edge. -/
+theorem simulate_each (H : M.SimHyp c d m K U V g D) (hK : Supports (↑D : Set α) K)
+    (each : ∀ x w, M.SimGood U g x w → ∀ B z v, M.Exits (m x) w B z v → Disjoint B D →
+      M.out (Tree.bind (c x) (hat m)) w = M.out (d z) v)
+    {x : X} (hx : supp x ⊆ D) {h w : Ω} (hh : (x, h) ∈ U) (hj : Join h g w) :
+    M.out (Tree.dagger c x) w = M.out (Tree.bind (m x) (Tree.dagger d)) w :=
+  H.out_eq hK (Proofs.step_each H each) hx hh hj
+
+end Divergence
 
 variable {m : Mode} {ε : Fx} {L : LTyR I Γ l}
     (hE : I.mach.Equivariant) (hI : I.mach.NoInvent)
@@ -78,6 +103,17 @@ theorem hv_idem (hd : Precise Q) (hu : TypLab L u (inv P Q)) :
 
 variable (hd : Precise Q)
 include hd
+
+/-- Semantic nb, including the support bound on the local state after refill. -/
+theorem entry_nb (γ : I.env Γ) (x : I.ty A) :
+    I.M.Nb (supp γ ∪ supp x) ((entry Q).den γ x) ((inv P Q).at γ x) :=
+  Proofs.entry_nb hE hI hW1 hW2 hd γ x
+
+/-- A sound stronger effect for the isolated havoc label in the model. -/
+theorem entry_valid_nb : ValidLab .tot ((inv P Q).set Fx.one) (entry Q)
+    ((inv P Q).set ⟨False, False, True⟩) :=
+  validLab_one_iff.mpr fun γ x => ⟨entry_total hE hI hW1 hW2 hd γ x,
+    False.elim, False.elim, fun _ => entry_nb hE hI hW1 hW2 hd γ x⟩
 
 /-- Theory §3.11(ii) for the actual change of state. The modified body
 has an exit or divergence, without a syntactic nb premise. -/

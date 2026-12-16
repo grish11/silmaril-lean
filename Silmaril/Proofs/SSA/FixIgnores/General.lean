@@ -17,10 +17,12 @@ section Divergence
 
 open Machine
 
-variable {S₀ : ActSig} [∀ a, Nominal 𝔸 (S₀.Arg a)] [∀ a, Nominal 𝔸 (S₀.Ret a)]
-    {M : Machine 𝔸 S₀ W} {X Y Z : Type} [Nominal 𝔸 X] [Nominal 𝔸 Y] [Nominal 𝔸 Z]
+universe u
+variable {α : Type*} [DecidableEq α] [Infinite α] {Ω : Type u} [NomSepAlg α Ω]
+    {S₀ : ActSig.{u}} [∀ a, Nominal α (S₀.Arg a)] [∀ a, Nominal α (S₀.Ret a)]
+    {M : Machine α S₀ Ω} {X Y Z : Type u} [Nominal α X] [Nominal α Y] [Nominal α Z]
     {c : X → Tree S₀.R (Y ⊕ X)} {d : Z → Tree S₀.R (Y ⊕ Z)} {m : X → Tree S₀.R Z}
-    {K : Set (Y × W)} {U : Set (X × W)} {V : Set (Z × W)} {D : Finset 𝔸} {g : W}
+    {K : Set (Y × Ω)} {U : Set (X × Ω)} {V : Set (Z × Ω)} {D : Finset α} {g : Ω}
 
 /-- A sufficient alternative to either determinism condition in §3.11.
 Transfer a continuing exit of a divergent source run to the *given*
