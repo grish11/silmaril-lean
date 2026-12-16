@@ -9,7 +9,7 @@ public import Silmaril.Prelude.ValueFamily.Defs
 namespace Silmaril.ValueFamily
 
 /-- A checked code table in family order. It supplies no byte reader. -/
-class StoredTags (F : Type) [Family.{0,0,0} F] [Ordered F] (Code : Type) where
+class StoredTags {Fam : Type _} (F : Fam) [Family.{_,0,0} F] [Ordered F] (Code : Type) where
   tags : Silmaril.CUnion.Tags Code (Ordered.count F)
 
 end Silmaril.ValueFamily

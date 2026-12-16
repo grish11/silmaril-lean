@@ -289,7 +289,7 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
     let k := mkConst (name ++ `VariantFamily)
     let table := mkConst (name ++ `tags)
     install (name ++ `instStoredTags) (← mkAppOptM ``ValueFamily.StoredTags.mk
-      #[some k, none, none, some code, some table])
+      #[none, some k, none, none, some code, some table])
 
 initialize registerBuiltinAttribute {
   name := `c_union
