@@ -6,7 +6,7 @@ public import Silmaril.SSA.BasePreservation.Endpoints.Thms
 # A record equation that cannot be applied at a fresh variable
 
 New comparison for Neel Krishnaswami's *ssa-v2*, base §4.11 and proof §1.9.
-The allocation contract is the weaker one of `BaseStructure.Weakening`.
+We compare the original allocation contract with that of `BaseStructure.Weakening`.
 See `NOTICES/KrishnaswamiSSA`.
 -/
 

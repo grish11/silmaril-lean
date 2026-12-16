@@ -7,7 +7,7 @@ import Silmaril.Proofs.SSA.BaseRuleRepair.Binder
 # A record equation that cannot be applied at a fresh variable
 
 New comparison for Neel Krishnaswami's *ssa-v2*, base §4.11 and proof §1.9.
-The allocation contract is the weaker one of `BaseStructure.Weakening`.
+We compare the original allocation contract with that of `BaseStructure.Weakening`.
 See `NOTICES/KrishnaswamiSSA`.
 -/
 
@@ -33,5 +33,25 @@ theorem pointwise_failure :
     D (.lab .part L t K) ∧ D (.lab .part L u K) ∧ D (.eqLab L t u K) ∧
       ¬ D (.eqReg L.wk (.app t.wk (.var .z)) (.app u.wk (.var .z)) .emp) :=
   Proofs.pointwise_failure N
+
+/-- Adding a unit witness preserves the label premise. The jump equation
+under the location and witness binders is still impossible. -/
+theorem witness_failure :
+    let L := LTyR.arr (I := Std.model N) (Γ := []) V .top .one
+    let t := suspend N (forward (code N))
+    let u := suspend N (RTm.specTm .emp (result N))
+    D (.eqLab (L.wk (A := .unit)) t.wk u.wk (LTyR.arr (I := Std.model N) B .emp .none)) ∧
+      ¬ D (.eqReg ((L.wk (A := B)).wk (A := .unit))
+        (.app t.wk.wk (.var (.s .z))) (.app u.wk.wk (.var (.s .z))) .emp) :=
+  Proofs.witness_failure N
+
+/-- Under the original standard contract the same jumps are provably equal. -/
+theorem pointwise_standard :
+    let L := LTyR.arr (I := Std.model N) (Γ := []) V .top .one
+    let t := suspend N (forward (code N))
+    let u := suspend N (RTm.specTm .emp (result N))
+    Der (Std.specs N) (HeapTypicality.effects N)
+      (.eqReg L.wk (.app t.wk (.var .z)) (.app u.wk (.var .z)) .emp) :=
+  Proofs.pointwise_standard N
 
 end SSA.BaseRuleRepair
