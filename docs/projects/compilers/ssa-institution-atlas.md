@@ -216,7 +216,8 @@ same type (`D_not_injective`).
   and free algebras.
 - In the Set Kleisli model, [`Effects.same_test`][effects] compares
   the direct and continuation translations of a linked equation when
-  the effects use a **common primitive interpretation**. `reject_direct` and `reject_via_labels` use
+  the effects use a **common primitive interpretation**.
+  `reject_direct` and `reject_via_labels` use
   the powerset monad to refute replacing an infinite loop by its seed.
 - For equations between arrows of a diagram, use
   `CalculusInstitution.Diagram`. Its models are functors and its model
@@ -322,7 +323,39 @@ example (I : Interp S TypeModel.rel) (x : I.ctx Γ) (l : Nat) (v : Value (Relati
   Relational.leqv_record_iff I (Dispatch.eliminate f A p) x l v
 ```
 
-This relation observes finite returns with unit state. To compare an
+For a certificate about two graphs, keep the exit list and the native
+jump relation in the [numbered-exit institution](ssa-compiled-institution.md#numbered-exits-from-lexical-trees-and-flat-graphs).
+Each operand uses its own dominance derivation. A vocabulary link
+changes the model by reduct, leaving the local graph and its evidence
+intact. The following proof works even with zero exits.
+
+```lean
+module
+import Silmaril.SSA.InstitutionAtlas.Nesting
+import Silmaril.Calculi.CompiledInstitution.Exits.Indexed
+
+open CategoryTheory SSA SSA.Indexed
+open Silmaril.SSA.CompiledInstitution
+
+example {S T : Sig} {Γ J : Ctx S} {d : Dialect}
+    (g h : Flat d S Γ J) (ok : Provable.graph g = Provable.graph h)
+    (f : S ⟶ T) (M : Silmaril.SSA.CompiledInstitution.Model T) :
+    let P := Exits.indexedGraph d
+    (P.target.room T).Sat M
+      ⟨S, f, ⟨(Γ, J), P.side (j := (Γ, J)) g, P.side (j := (Γ, J)) h⟩⟩ :=
+  ((Exits.indexedGraph d).adequate (j := (Γ, J)) (M.restrict f) g h).mpr
+    ((M.restrict f).interp.sound_lab ((Provable.graph_eq_iff g h).mp ok))
+```
+
+`Exits.indexedGraphs` and `indexedTrees` compare the respective
+compiler images to source classes modulo identical emitted code.
+The graph image equals the strict tree image (`graphStrict`). It is
+a **proper subset** of the general tree image at every interface
+(`graph_proper`). This is why `Provable.nestingIso` needs inherited
+equations to relate graphs to **all** trees. A proof that two graphs
+give the same returns need not identify their emitted code.
+
+These two clients observe finite returns with unit state. To compare an
 instruction occurring **before** divergence, see the
 [resumption model](ssa-resumption-model.md) and
 [native equation comparisons](ssa-native-equations.md).
@@ -447,7 +480,8 @@ With the repository’s pinned toolchain, save any one Lean block as
 ```sh
 lake build --wfail +Silmaril.SSA.InstitutionAtlas.Thms +Silmaril.SSA.LabelSyntax.Translation.Thms \
   +Silmaril.Calculi.SSABridge.LabelModel.Thms +Silmaril.Calculi.IndexedKrishnaswami.Thms \
-  +Silmaril.Calculi.MLIRSSA.CF.Validation +Silmaril.Calculi.CompiledInstitution.Thms
+  +Silmaril.Calculi.MLIRSSA.CF.Validation +Silmaril.Calculi.CompiledInstitution.Thms \
+  +Silmaril.Calculi.CompiledInstitution.Exits.Indexed
 lake env lean -DwarningAsError=true Client.lean
 lake env leanchecker --fresh Silmaril.SSA.InstitutionAtlas.Thms
 ```
