@@ -31,6 +31,7 @@ import Silmaril.Proofs.SSA.RAMovingFrame.Replay
 import Silmaril.Proofs.SSA.RAMovingFrame.Frames
 import Silmaril.Proofs.SSA.RAMovingFrame.Names
 import Silmaril.Proofs.SSA.RAMovingFrame.Gap
+import Silmaril.Proofs.SSA.RAMovingFrame.Append
 import Silmaril.Proofs.SSA.RAMovingFrame.History
 import Silmaril.Proofs.SSA.RAMovingFrame.Order
 
@@ -167,7 +168,7 @@ theorem expand_write {v b : V} (wf : WF w) (cur : AtLast w τ x)
     (step : Out τ x (writeF x v) w () w') :
     ∃ n u₁ u₂, Out τ x (writeF x b) w () u₁ ∧ Out τ x (writeF x v) u₁ () u₂ ∧
       Tracks (gap x n) w' u₂ ∧ ∀ H, w.val x = some (.hist H) → ∀ t, H.msg t ≠ none → t ≤ n :=
-  Proofs.SSA.RAMovingFrame.expand_write wf cur names step
+  Proofs.SSA.RAMovingFrame.expand_write wf cur.appends names step
 
 /-- No bound name fresh for the implementation can be hidden in an extra message. -/
 theorem tracks_support (e : Tracks C w u) : supp (𝔸 := A) u ⊆ supp w :=
@@ -270,13 +271,13 @@ theorem expand_step (hc : Tree.FinSupp A c) (cur : AtLast h.val τ x)
       (raW A V).Step (storeThen τ x b (storeThen τ x v c)) h ∅ (storeThen τ x v c) k₁ ∧
       (raW A V).Step (storeThen τ x v c) k₁ ∅ c k₂ ∧ Tracks (gap x n) k.val k₂.val ∧
       ∀ g, SeesOld x h.val g → Visible (gap x n) g :=
-  Proofs.SSA.RAMovingFrame.expand_step hc cur names st
+  Proofs.SSA.RAMovingFrame.expand_step hc cur.appends names st
 
 /-- Eliminate an overwritten write before any supported continuation, including a loop. -/
 theorem eliminate_write (hc : Tree.FinSupp A c) (cur : AtLast h.val τ x)
     (names : supp (𝔸 := A) b ⊆ insert x (supp v)) :
     Replay (storeThen τ x v c) h (storeThen τ x b (storeThen τ x v c)) h :=
-  Proofs.SSA.RAMovingFrame.eliminate_write hc cur names
+  Proofs.SSA.RAMovingFrame.eliminate_write hc cur.appends names
 
 omit [Infinite A] in
 /-- Distinct keys suffice for a well-formed current singleton with arbitrary nominal payload. -/
@@ -328,7 +329,7 @@ theorem expand_related {C : Clock A} (e : Tracks C h.val k.val) (hd : Tree.FinSu
     ∃ F m m', (raW A V).Step (storeThen τ x b (storeThen τ x v d)) k ∅ (storeThen τ x v d) m ∧
       (raW A V).Step (storeThen τ x v d) m ∅ d m' ∧ Tracks F l.val m'.val ∧
       ∀ g, SeesOld x h.val g → Visible C g → Visible F g :=
-  Proofs.SSA.RAMovingFrame.expand_related e hd cur names out
+  Proofs.SSA.RAMovingFrame.expand_related e hd cur.appends names out
 
 /-- Arbitrary supported code can follow a finite or infinite rewrite. -/
 theorem overwrites_bind {Y : Type} [Nominal A Y] {f : X → Tree (raSig A V).R Y}
@@ -345,14 +346,14 @@ theorem along_trans {E : Env A (WStore A V)} {f : Tree (raSig A V).R X}
 an arbitrary common subtree, preserves concrete RA observations up to logs. -/
 theorem overwrites_replay (p : Overwrites τ x c d) (cur : AtLast h.val τ x) :
     Replay c h d h :=
-  Proofs.SSA.RAMovingFrame.overwrites_replay p cur
+  Proofs.SSA.RAMovingFrame.overwrites_replay p cur.appends
 
 /-- Finite or infinite overwrite elimination in any moving environment that
 refers only to original timestamps. No equivariance of the environment. -/
 theorem overwrites_along (p : Overwrites τ x c d) (cur : AtLast h.val τ x)
     (safe : ¬ (raW A V).Faults c h) (old : ∀ q, SeesOld x h.val (E.frame q).val) :
     AlongReplay E c h d h :=
-  Proofs.SSA.RAMovingFrame.overwrites_along p cur safe old
+  Proofs.SSA.RAMovingFrame.overwrites_along p cur.appends safe old
 
 omit [Infinite A] in
 /-- Initial compatibility implies the frame only refers to old messages of x.
@@ -601,7 +602,7 @@ the unchanged continuation allocates or the writes repeat forever. -/
 theorem named_overwrites {τ x : A} (p : Overwrites τ x c d) (cur : AtLast h.val τ x)
     (safe : ¬ (raW A V).Faults c h) (old : ∀ g, F g → SeesOld x h.val g.val) :
     NamedReplay F s c d h :=
-  Proofs.SSA.RAMovingFrame.named_overwrites p cur safe old
+  Proofs.SSA.RAMovingFrame.named_overwrites p cur.appends safe old
 
 /-- Elimination preserves concrete private names, so it can be used in
 the same rounds as overwrite elimination. -/
@@ -642,7 +643,8 @@ theorem named_overwrite_rounds {I : X → WStore A V → Prop}
     (change : ∀ z h, I z h → f z = g z ∨ ∃ τ x, Overwrites τ x (f z) (g z) ∧
       AtLast h.val τ x ∧ ∀ k, F k → SeesOld x h.val k.val) (init : I z h) :
     NamedReplay F (s ∪ supp z) (Tree.dagger f z) (Tree.dagger g z) h :=
-  Proofs.SSA.RAMovingFrame.named_overwrite_rounds hf hg safe safe' back change init
+  Proofs.SSA.RAMovingFrame.named_overwrite_rounds hf hg safe safe' back
+    (fun z h i => (change z h i).imp_right fun ⟨τ, x, p, a, v⟩ => ⟨τ, x, p, a.appends, v⟩) init
 
 /-- Both loops read after each retained write and have actual infinite
 executions. All frames fitting the initial part are permitted to move. -/
@@ -754,5 +756,79 @@ theorem release_separates_orders :
     ∃ (h : WStore ℕ Unit) (s : Finset ℕ),
       (raW ℕ Unit).RefNom s c d h ∧ ¬ (raW ℕ Unit).RefAlong c d h :=
   Proofs.SSA.RAMovingFrame.release_separates_orders
+
+/-! ## Write elimination when all legal writes append -/
+
+/-- Expand one write into two legal writes. The omitted slot is protected by the
+short log's message at n + 1. Every older view, including those in messages, fits. -/
+theorem expand_write_appends {v b : V} (wf : WF w) (cur : Appends w τ x)
+    (names : supp (𝔸 := A) b ⊆ insert x (supp v))
+    (step : Out τ x (writeF x v) w () w') :
+    ∃ n u₁ u₂, Out τ x (writeF x b) w () u₁ ∧ Out τ x (writeF x v) u₁ () u₂ ∧
+      Tracks (gap x n) w' u₂ ∧ ∀ H, w.val x = some (.hist H) → ∀ t, H.msg t ≠ none → t ≤ n :=
+  Proofs.SSA.RAMovingFrame.expand_write wf cur names step
+
+/-- Eliminate an overwritten write before any supported continuation, including a loop. -/
+theorem eliminate_write_appends (hc : Tree.FinSupp A c) (cur : Appends h.val τ x)
+    (names : supp (𝔸 := A) b ⊆ insert x (supp v)) :
+    Replay (storeThen τ x v c) h (storeThen τ x b (storeThen τ x v c)) h :=
+  Proofs.SSA.RAMovingFrame.eliminate_write hc cur names
+
+/-- Any finite or infinite sequence of overwrite eliminations, followed by
+an arbitrary common subtree, preserves concrete RA observations up to logs. -/
+theorem overwrites_replay_appends (p : Overwrites τ x c d) (cur : Appends h.val τ x) :
+    Replay c h d h :=
+  Proofs.SSA.RAMovingFrame.overwrites_replay p cur
+
+/-- Finite or infinite overwrite elimination in any moving environment that
+refers only to original timestamps. No equivariance of the environment. -/
+theorem overwrites_along_appends (p : Overwrites τ x c d) (cur : Appends h.val τ x)
+    (safe : ¬ (raW A V).Faults c h) (old : ∀ q, SeesOld x h.val (E.frame q).val) :
+    AlongReplay E c h d h :=
+  Proofs.SSA.RAMovingFrame.overwrites_along p cur safe old
+
+/-- Different rounds may optimize different locations. Each can end in
+arbitrary code, including allocation. No comparison of runs is a premise. -/
+theorem named_append_rounds {I : X → WStore A V → Prop}
+    {f g : X → Tree (raSig A V).R (Y ⊕ X)}
+    (hf : FunSupports (↑s : Set A) f) (hg : FunSupports (↑s : Set A) g)
+    (safe : ∀ z h, I z h → ¬ (raW A V).Faults (f z) h)
+    (safe' : ∀ z h, I z h → ¬ (raW A V).Faults (g z) h)
+    (back : ∀ z h B a l, I z h → (raW A V).Exits (f z) h B (.inr a) l → I a l)
+    (change : ∀ z h, I z h → f z = g z ∨ ∃ τ x, Overwrites τ x (f z) (g z) ∧
+      Appends h.val τ x ∧ ∀ k, F k → SeesOld x h.val k.val) (init : I z h) :
+    NamedReplay F (s ∪ supp z) (Tree.dagger f z) (Tree.dagger g z) h :=
+  Proofs.SSA.RAMovingFrame.named_overwrite_rounds hf hg safe safe' back change init
+
+/-- An appending write makes the writer current and preserves old frame references. -/
+theorem appends_step (cur : Appends h.val τ x) (st : (raW A V).Step (storeThen τ x v c) h B d k) :
+    AtLast k.val τ x ∧ ∀ g, SeesOld x h.val g → SeesOld x k.val g :=
+  Proofs.SSA.RAMovingFrame.appends_step cur st
+
+/-- No payload assumption is needed for necessity. Even an embedding
+chosen after the run cannot hide an interior writable hole. -/
+theorem eliminate_write_requires_appends (key : h.val.val τ = some (.view U))
+    (hist : h.val.val x = some (.hist H))
+    (ref : LogRefAt true (storeThen τ x v (Tree.ret ())) (storeThen τ x b (storeThen τ x v (Tree.ret ()))) h) :
+    Appends h.val τ x :=
+  Proofs.SSA.RAMovingFrame.eliminate_write_requires_appends key hist ref
+
+/-- On enabled keys and under the payload support condition, the
+absence of interior writable holes exactly characterizes the rewrite. -/
+theorem eliminate_write_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
+    (names : supp (𝔸 := A) b ⊆ insert x (supp v)) :
+    LogRefAt true (storeThen τ x v (Tree.ret ())) (storeThen τ x b (storeThen τ x v (Tree.ret ()))) h ↔
+      Appends h.val τ x :=
+  Proofs.SSA.RAMovingFrame.eliminate_write_iff key hist names
+
+/-- A writer at zero with just two messages, at zero and n. It is stale
+in all cases. Even identical payloads permit deletion exactly when n = 1. -/
+theorem stale_overwrite_example (τ x : A) (ne : τ ≠ x) (v : V) (n : ℕ) (pos : 0 < n) :
+    ∃ (h : WStore A V) (H : Hist A V),
+      h.val.val τ = some (.view View.zero) ∧ h.val.val x = some (.hist H) ∧ H.Last n ∧
+      Downward h.val ∧ Stamped h.val ∧ ¬ AtLast h.val τ x ∧
+      (LogRefAt true (storeThen τ x v (Tree.ret ())) (storeThen τ x v (storeThen τ x v (Tree.ret ()))) h ↔
+        n = 1) :=
+  Proofs.SSA.RAMovingFrame.stale_overwrite_example τ x ne v n pos
 
 end Silmaril.SSA.RAMovingFrame

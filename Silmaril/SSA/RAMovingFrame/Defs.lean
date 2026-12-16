@@ -89,6 +89,18 @@ def gap (x : A) (n : ℕ) : Clock A where
 def AtLast (w : Store A V) (τ x : A) : Prop :=
   ∃ U H, w.val τ = some (.view U) ∧ w.val x = some (.hist H) ∧ H.Last (U.ts x)
 
+/-- The writer and history are present. Every possible next write lies
+strictly above the existing log. The writer may still be behind. -/
+def Appends (w : Store A V) (τ x : A) : Prop :=
+  ∃ U H, w.val τ = some (.view U) ∧ w.val x = some (.hist H) ∧
+    ∀ t, U.ts x < t → H.msg t = none → ∀ n, H.msg n ≠ none → n < t
+
+omit [DecidableEq A] [Infinite A] [Nominal A V] in
+/-- A current writer has no writable hole before the end of the log. -/
+theorem AtLast.appends {w : Store A V} {τ x : A} (a : AtLast w τ x) : Appends w τ x :=
+  let ⟨U, H, key, hist, last⟩ := a
+  ⟨U, H, key, hist, fun _ lt _ n msg => (last.2 n msg).trans_lt lt⟩
+
 variable {X : Type}
 
 /-- Write to x and continue. The reply is Unit. -/
