@@ -24,6 +24,18 @@ theorem Binding.permitted (r : Binding f text d) (v : View) :
 
 variable {Id W E : Type} {ctx : PtrContext Id}
 
+theorem space_zero (name : String) (b : Body) (args : b.sig.Args) :
+    let need := accesses name b args
+    ∀ a ∈ need.1.toList ++ need.2.toList,
+      a.spec.space = 0 ∧ ∀ m ∈ a.members, m.2.space = 0 := by
+  cases b <;> simp [accesses, getter, object, cell]
+  all_goals grind
+
+theorem fits_nonzero {spec bits x block} (h : ctx.fits spec bits x block) : bits ≠ 0#64 := by
+  intro eq
+  have pos := h.1.2.1
+  have addr := h.2.1; simp [eq, CallsABI.Nominal.Location.address] at addr; omega
+
 theorem accepted_packet {a : Access} {p : Option (DataPtr Id "void")}
     (ok : accepts d ctx (some a) p = true) :
     ∃ q, p = some q ∧ a.Valid d ctx q := by
@@ -34,6 +46,16 @@ theorem Access.original {a : Access} {p : DataPtr Id "void"} (ok : a.Valid d ctx
   obtain ⟨q, h⟩ := Option.isSome_iff_exists.mp ok.2.1
   have same := (CallsABI.Nominal.reconstruct_spec ..).mp h
   exact ⟨q, h, same, (congrArg DataPtr.bits same).trans ok.1.symm⟩
+
+theorem Access.root_fits {a : Access} {p : DataPtr Id "void"}
+    (ok : a.Valid d ctx p) (used : a.bits ≠ 0#64 ∨ a.spec.nullable = false) :
+    ∃ x block, p.origin = some x ∧ ctx.fits a.spec a.bits x block :=
+  Proofs.SSA.SQLite.LLVMLifting.Views.root_fits ok used
+
+theorem Access.nonNull {a : Access} {p : DataPtr Id "void"}
+    (ok : a.Valid d ctx p) (nonNull : a.spec.nullable = false) : a.bits ≠ 0#64 := by
+  obtain ⟨_, _, _, fits⟩ := Access.root_fits ok (.inr nonNull)
+  exact fits_nonzero fits
 
 /-- The subobject and root are live in the same allocation. Both meet
 their own alignment, effective-type and permission obligations. -/

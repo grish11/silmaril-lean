@@ -28,24 +28,29 @@ theorem args_project {f : Fixture} {text : String} {d : Dialect}
 
 variable {Id : Type} {d : Dialect} {ctx : PtrContext Id} {a : Access} {p : DataPtr Id "void"}
 
+theorem root_fits (ok : a.Valid d ctx p) (used : a.bits ≠ 0#64 ∨ a.spec.nullable = false) :
+    ∃ x block, p.origin = some x ∧ ctx.fits a.spec a.bits x block := by
+  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp ok.2.1
+  have same := (CallsABI.Nominal.reconstruct_spec ..).mp hq
+  have bits : q.val.bits = a.bits := (congrArg DataPtr.bits same).trans ok.1.symm
+  rcases ((CallsABI.Nominal.pointer_spec ..).mp q.property).2.2 with null | ⟨x, root, hx, hr⟩
+  · rcases used with nz | nonNull
+    · exact (nz (bits.symm.trans null.2.1)).elim
+    · simp [nonNull] at null
+  · exact ⟨x, root, same ▸ hx, bits ▸ hr⟩
+
 theorem member_fits (ok : a.Valid d ctx p) (nz : a.bits ≠ 0#64)
     {off spec} (h : (off, spec) ∈ a.members) (space : spec.space = a.spec.space) :
     ∃ x block, p.origin = some x ∧ ctx.fits a.spec a.bits x block ∧
       ctx.fits spec (a.bits + BitVec.ofNat 64 off) (x.member off) block := by
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp ok.2.1
-  have same := (CallsABI.Nominal.reconstruct_spec ..).mp hq
-  rcases ((CallsABI.Nominal.pointer_spec ..).mp q.property).2.2 with null | ⟨x, root, hx, hr⟩
-  · exact (nz (ok.1.trans (same ▸ null.2.1))).elim
-  · have origin : p.origin = some x := same ▸ hx
-    have fits := ((CallsABI.Nominal.pointer_spec ..).mp (ok.2.2 nz _ h)).2.2
-    simp [member, origin] at fits
-    obtain ⟨block, hb⟩ := fits
-    have live : ctx.live spec.space x.allocation = some block := hb.1.1
-    rw [space, hr.1.1] at live
-    cases Option.some.inj live
-    have bits : q.val.bits = p.bits := congrArg DataPtr.bits same
-    rw [bits] at hr
-    rw [ok.1]
-    exact ⟨x, root, origin, hr, hb⟩
+  obtain ⟨x, root, origin, hr⟩ := root_fits ok (.inl nz)
+  have fits := ((CallsABI.Nominal.pointer_spec ..).mp (ok.2.2 nz _ h)).2.2
+  simp [member, origin] at fits
+  obtain ⟨block, hb⟩ := fits
+  have live : ctx.live spec.space x.allocation = some block := hb.1.1
+  rw [space, hr.1.1] at live
+  cases Option.some.inj live
+  rw [← ok.1] at hb
+  exact ⟨x, root, origin, hr, hb⟩
 
 end Silmaril.Proofs.SSA.SQLite.LLVMLifting.Views
