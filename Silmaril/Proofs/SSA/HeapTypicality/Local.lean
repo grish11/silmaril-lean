@@ -203,4 +203,25 @@ theorem block_total {r : RTm (model N) Γ (.arr A) .reg} (hr : Block A d n r)
         simp only [RTm.den, he]
       · exact Fx.le_both (Fx.le_refl _) (Fx.le_refl _)
 
+open Silmaril.SSA.AssertionCompleteness
+
+theorem real_block {r : RTm (model N) Γ (.arr A) .reg} (hr : Block A d n r) :
+    ∃ t : Reg sig Γ (.arr A), heapStraight t ∧ realize (model N) t = r := by
+  induction hr with
+  | jump v => exact ⟨.app .stoup v, trivial, rfl⟩
+  | abort v => exact ⟨.abort v, trivial, rfl⟩
+  | op f v hf _ ih =>
+    obtain ⟨t, ht, rfl⟩ := ih
+    exact ⟨.op f v t, ⟨hf, ht⟩, rfl⟩
+  | let_ v _ ih =>
+    obtain ⟨t, ht, rfl⟩ := ih
+    exact ⟨.let_ v t, ht, rfl⟩
+  | letpair v _ ih =>
+    obtain ⟨t, ht, rfl⟩ := ih
+    exact ⟨.letpair v t, ht, rfl⟩
+  | case v _ _ h k =>
+    obtain ⟨r, hr, rfl⟩ := h
+    obtain ⟨s, hs, rfl⟩ := k
+    exact ⟨.case v r s, ⟨hr, hs⟩, rfl⟩
+
 end SSA.HeapTypicality.Proofs

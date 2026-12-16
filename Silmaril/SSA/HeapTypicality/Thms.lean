@@ -20,6 +20,14 @@ variable {N : Type} [DecidableEq N] [Infinite N] {I : Implementation N}
 theorem standard_sub (hs : I.Specified) : (mach N).Sub I.machine :=
   Proofs.standard_sub hs
 
+/-- The unspecified cases are exactly faults of the standard machine. -/
+theorem specified_iff : I.Specified ↔ (mach N).Sub I.machine :=
+  ⟨standard_sub, Proofs.specified_of_sub⟩
+
+/-- Defaulting a missing read to zero gives a second implementation. -/
+theorem distinct_implementation : ∃ J : Class N, J.val ≠ standard N :=
+  Proofs.distinct_implementation
+
 /-- Persistence on all safe inputs also forces faults on missing cells. -/
 theorem rigid (hs : I.Specified) (hp : ∀ a, I.machine.PersAct a) : I = standard N :=
   Proofs.rigid hs hp
@@ -37,6 +45,17 @@ theorem eqReg_transfer (hs : I.Specified) {Γ : Ctx sig} {l : sig.LTy}
 There is no locality, termination or loop-free premise. -/
 theorem typical : (language N).Typical (distinguished N) :=
   Proofs.typical
+
+/-- A single standard derivation suffices for validity in the fixed class.
+Conversely, for these real programs, validity implies such a derivation. -/
+theorem uniform_blocks {Γ : Ctx sig} {A : sig.Ty} {P : Assn (model N) Γ}
+    {U : Assn (model N) (A :: Γ)} {φ : Fx} {r s : Reg sig Γ (.arr A)} {d n d' n' : ℕ}
+    (hr : Block A d n (realize (model N) r)) (hs : Block A d' n' (realize (model N) s))
+    (hp : Named P) (hb : OneLive n (realize (model N) r) P) :
+    (∀ J, (language N).Valid J (.arr A U φ) r s P) ↔
+      Der (specs N) (effects N) (.eqReg (.arr A U φ) (realize (model N) r) (realize (model N) s) P) :=
+  ⟨fun h => (equation_iff hr hs hp hb).mp (h (distinguished N)),
+    fun h => typical (.arr A U φ) r s P ((equation_iff hr hs hp hb).mpr h)⟩
 
 /-- C1 with the derivation oracle at the standard model is equivalent to
 representability of partially correct terms and faithfulness of the

@@ -48,6 +48,39 @@ theorem standard_sub (hs : I.Specified) : (mach N).Sub I.machine := by
     exact .inr ((allocAt standard_specified w a l hlw hlv).trans (allocAt hs w a l hlw hlv).symm)
   | ch => exact .inr (I.choice w).symm
 
+theorem specified_of_sub (h : (mach N).Sub I.machine) : I.Specified := by
+  intro f a b w hw g z hj
+  obtain ⟨O, he, hn, ho⟩ := Std.specs_valid f a b w hw g z hj
+  rcases h ⟨f, a⟩ z with hf | ha
+  · exact (Option.some_ne_none _ (he.symm.trans hf)).elim
+  · exact ⟨O, ha.symm.trans he, hn, ho⟩
+
+/-- Give a successful zero result on a missing read, without changing other steps. -/
+private noncomputable def defaultRead (N : Type) [DecidableEq N] [Infinite N] : Implementation N :=
+  ⟨⟨fun a w => match a with
+    | ⟨.read, l⟩ => some {Res.mk ∅ ((w.val l).getD (.num 0), w)}
+    | ⟨.write, v⟩ => (mach N).step ⟨.write, v⟩ w
+    | ⟨.alloc, v⟩ => (mach N).step ⟨.alloc, v⟩ w
+    | ⟨.free, l⟩ => (mach N).step ⟨.free, l⟩ w
+    | ⟨.ch, u⟩ => (mach N).step ⟨.ch, u⟩ w⟩, fun _ => rfl⟩
+
+theorem distinct_implementation : ∃ J : Class N, J.val ≠ standard N := by
+  have hs : (mach N).Sub (defaultRead N).machine := by
+    rintro ⟨k, v⟩ w
+    cases k with
+    | free | alloc | write | ch => exact .inr rfl
+    | read =>
+      change N at v
+      rw [Std.step_read]
+      change _ ∨ _ = some {Res.mk ∅ ((w.val v).getD (.num 0), w)}
+      cases w.val v with
+      | none => exact .inl rfl
+      | some u => exact .inr rfl
+  refine ⟨⟨defaultRead N, specified_of_sub hs⟩, fun h => ?_⟩
+  obtain ⟨l, _⟩ := Infinite.exists_notMem_finset (∅ : Finset N)
+  have e := congrArg (fun I : Implementation N => I.machine.step ⟨.read, l⟩ emp) h
+  cases e
+
 variable (hs : I.Specified) (hp : ∀ a, I.machine.PersAct a)
 include hs hp
 

@@ -24,6 +24,12 @@ variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {A : sig.Ty}
   {P : Assn (model N) Γ} {U : Assn (model N) (A :: Γ)} {φ : Fx}
   {r s : RTm (model N) Γ (.arr A) .reg} {d n d' n' : ℕ}
 
+open Silmaril.SSA.AssertionCompleteness in
+/-- Blocks really are programs of the loop-free heap fragment of C2. -/
+theorem Block.real (h : Block A d n r) :
+    ∃ t : Reg sig Γ (.arr A), heapStraight t ∧ realize (model N) t = r :=
+  Proofs.real_block h
+
 theorem Exact.named (h : Exact P) : Named P :=
   ⟨.unit, P.wk, fun γ => h γ.1, Assn.ext fun _ => Set.ext fun _ =>
     ⟨fun ⟨_, hw⟩ => hw, fun hw => ⟨PUnit.unit, hw⟩⟩⟩
