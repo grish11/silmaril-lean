@@ -130,4 +130,19 @@ theorem i3 {D : Finset ℕ} (d : model.ty (sig.etrg k) × model.ty (sig.etrg l) 
   rw [Machine.two_bind (a := A) (b := B) (f := f) d, Machine.two_bind (a := B) (b := A) (f := g) d] at hh
   exact hh
 
+theorem commute {Γ : Ctx sig} {z : sig.LTy} {L : LTyR model Γ z} {P : Assn model Γ}
+    (v : Tm sig .pure Γ (sig.esrc k)) (u : Tm sig .pure Γ (sig.esrc l))
+    (r : RTm model (sig.etrg l :: sig.etrg k :: Γ) z .reg)
+    (ht : TypReg L (.op k v (.op l (u.ren Ren.wk) r)) P) :
+    EqReg L (.op k v (.op l (u.ren Ren.wk) r))
+      (.op l u (.op k (v.ren Ren.wk) (r.ren Ren.swap))) P := by
+  have ha : AgreeReg (.op k v (.op l (u.ren Ren.wk) r))
+      (.op l u (.op k (v.ren Ren.wk) (r.ren Ren.swap))) P := by
+    intro γ _ _ _ w _
+    simp only [RTm.den, Model.val_ren, model.renEnv_wk (A := sig.etrg k) γ,
+      model.renEnv_wk (A := sig.etrg l) γ, r.den_swap γ]
+    exact i3 (model.val v γ) (model.val u γ) _
+      (funSupports_cont₂ r γ id id (fun _ _ => rfl) (fun _ _ => rfl)) w
+  exact ⟨validReg_none_iff.mpr ht, validReg_none_iff.mpr (fun γ => (ht γ).of_agree (ha γ)), ha⟩
+
 end SSA.PrimitiveExchange.Proofs
