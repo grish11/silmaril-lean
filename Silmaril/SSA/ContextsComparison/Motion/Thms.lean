@@ -2,10 +2,13 @@ module
 
 public import Silmaril.SSA.ContextsComparison.Motion.Defs
 public import Silmaril.SSA.Krishnaswami.Conc.LawAgree.Thms
+public import Silmaril.SSA.Krishnaswami.Std.EqTEq.Thms
+public import Silmaril.SSA.Krishnaswami.Std.EqPoolRoCut.Thms
 import Silmaril.Proofs.SSA.ContextsComparison.Motion.Exhale
 import Silmaril.Proofs.SSA.ContextsComparison.Motion.Havoc
 import Silmaril.Proofs.SSA.ContextsComparison.Motion.Inhale
 import Silmaril.Proofs.SSA.ContextsComparison.Motion.Regions
+import Silmaril.Proofs.SSA.ContextsComparison.Motion.Standard
 
 /-! # Exchange and absorption of havoc along moving frames -/
 
@@ -99,5 +102,49 @@ theorem past_region (hW : NomSepAlg.W1 𝔸 W) (hW2 : NomSepAlg.W2 𝔸 W)
   Proofs.past_region hW hW2 hE hI la nb sp valid e hd pre r
 
 end Regions
+
+section Standard
+
+open Nom Ref SepAlg SSA.Std
+open scoped ProdAlg
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
+
+local notation "T" => thr 𝔸
+local notation "spec" => Specs.sp (specs 𝔸)
+
+variable {Γ : Ctx sig} {l : sig.LTy} {L : LTyR (thr 𝔸).parts Γ l}
+  {Q : Assn (model 𝔸) Γ} {P : CAssn (thr 𝔸) Γ} {f : SEOp} {v : Tm sig .pure Γ (sig.esrc f)}
+
+/-- Each standard primitive other than free preserves or grows the
+owned domain. In particular allocation and nondeterministic choice qualify. -/
+theorem standard_noFree (a : (asig 𝔸).Act) (nf : a.kind ≠ SEOp.free) : NoFree (mach 𝔸) a :=
+  Proofs.standard_noFree a nf
+
+/-- Both equalities of the pinned standard model validate commute-havoc
+for every primitive except free. There is no depth bound. -/
+theorem standard_commute (nf : f ≠ .free) (e : Tm sig .pure Γ (spec f).G)
+    (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
+    (pre : P.Entails ((liftA T (Q.star ((spec f).preAt v e))).star .top))
+    (r : CTm T (sig.etrg f :: Γ) l .reg)
+    (hs : CValidReg L (CTm.havoc Q (.op f v r)) P)
+    (ht : CValidReg L (.op f v (CTm.havoc Q.wk r)) P) :
+    TEqAt L (CTm.havoc Q (.op f v r)) (.op f v (CTm.havoc Q.wk r)) P ∧
+    PoolEqAt (CTm.havoc Q (.op f v r)) (.op f v (CTm.havoc Q.wk r)) P :=
+  Proofs.standard_commute nf e hd pre r hs ht
+
+/-- Both equalities validate havoc-past for all standard primitives,
+including free. -/
+theorem standard_past (e : Tm sig .pure Γ (spec f).G)
+    (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
+    (pre : P.Entails ((liftA T (Q.star ((spec f).preAt v e))).star .top))
+    (r : CTm T (sig.etrg f :: Γ) l .reg)
+    (hs : CValidReg L (CTm.havoc Q (.op f v (CTm.havoc Q.wk r))) P)
+    (ht : CValidReg L (.op f v (CTm.havoc Q.wk r)) P) :
+    TEqAt L (CTm.havoc Q (.op f v (CTm.havoc Q.wk r))) (.op f v (CTm.havoc Q.wk r)) P ∧
+    PoolEqAt (CTm.havoc Q (.op f v (CTm.havoc Q.wk r))) (.op f v (CTm.havoc Q.wk r)) P :=
+  Proofs.standard_past e hd pre r hs ht
+
+end Standard
 
 end SSA.ContextsComparison.Motion
