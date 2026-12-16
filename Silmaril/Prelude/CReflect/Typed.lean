@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.CReflect.Geometry
+public import Silmaril.Prelude.LayoutTree.Named.Defs
 
 /-! # Typed certificates over positional bindings -/
 
@@ -37,6 +38,15 @@ def unlabel : Tree ι → Tree ι
   | .named _ inner => unlabel inner
   | .array elem n => .array (unlabel elem) n
   | .record kind packed n ms => .record kind packed n fun j => unlabel (ms j)
+
+@[simp] theorem unlabel_label (node : Tree ι) (names : LayoutTree.Names) :
+    unlabel (node.label names) = unlabel node := by
+  induction node generalizing names <;> cases names <;> simp [Tree.label, unlabel, *]
+  split <;> simp [unlabel, *]
+
+@[simp] theorem unlabel_resolve (abi : A) [ABI.Aligned abi ι] (ty : CLayout.Ty ι) :
+    unlabel (LayoutTree.resolve abi ty) = LayoutTree.resolve abi ty := by
+  induction ty <;> simp [LayoutTree.resolve, unlabel, *]
 
 abbrev Provider.matches (r : Provider T ι p) (node : Tree ι) : Prop :=
   unlabel node = unlabel r.tree
@@ -90,5 +100,21 @@ class CTypeLikeIn (abi : A) (T : Type) (ι : outParam Type)
     [HasShape T] [HasLayoutIn abi T] [HasLayoutTreeIn abi T ι] [HasBindingIn abi T ι] where
   providers : (bindingIn abi T).Providers (.explicit abi)
   agrees : (bindingIn abi T).agrees T providers
+
+/-- Reuse an explicit profile only when the actual default tree agrees. -/
+abbrev HasBindingIn.select (abi : A) (T : Type) [HasShape T]
+    [HasLayoutIn abi T] [HasLayoutTreeIn abi T ι] [HasBindingIn abi T ι]
+    [HasLayout T] [HasLayoutTree T ι] (eq : treeIn abi T = treeOf T) : HasBinding T ι :=
+  ⟨eq ▸ bindingIn abi T⟩
+
+abbrev CTypeLikeIn.select (abi : A) (T : Type) [HasShape T]
+    [HasLayoutIn abi T] [HasLayoutTreeIn abi T ι] [HasBindingIn abi T ι] [c : CTypeLikeIn abi T ι]
+    [HasLayout T] [HasLayoutTree T ι] (eq : treeIn abi T = treeOf T) :
+    @CTypeLike T ι _ _ _ (HasBindingIn.select abi T eq) :=
+  let transport : ∀ (u : Tree ι) (e : treeIn abi T = u),
+      {r : (e ▸ bindingIn abi T).Providers (.explicit abi) // (e ▸ bindingIn abi T).agrees T r} :=
+    fun _ e => by cases e; exact ⟨c.providers, c.agrees⟩
+  @CTypeLike.mk T ι _ _ _ (HasBindingIn.select abi T eq) (.explicit abi)
+    (transport _ eq).val (transport _ eq).property
 
 end Silmaril.CReflect
