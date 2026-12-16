@@ -152,4 +152,59 @@ def system (H : Over M U) (sem : F → Set (Part A W F)) (E : Pool.Env A W F X) 
   move x b y := Valid H E x ∧ EnvStep sem E x b y ∧ Valid H E y
   bot x := x.1.2.1.AtBot
 
+/-- Open configurations in which lifting is sound. The pool fits and
+each thread is safe on its own part. Names are known on both sides. -/
+structure Calibrated (H : Over M U) (sem : F → Set (Part A W F))
+    (E : Pool.Env A W F X) [MulAction (FinPerm A) E.Q] (x : State S E U) : Prop where
+  valid : Valid H E x
+  good : GoodRev M sem x.1.1 x.1.2.1 (E.part x.1.2.2)
+  known : Known E x.1.1 x.1.2.1 x.1.2.2
+
+/-- The four observations in Krishnaswami's open pool order. -/
+inductive Report (S : ActSig.{0}) (E : Pool.Env A W F X) where
+  | ends (s : Cfg A S W F X) (q : E.Q)
+  | covers (q : E.Q)
+  | divAt (q : E.Q)
+  | infs
+
+/-- Runs use histories. An end records the entire public configuration
+(including the final table, tokens, outbox and rest) and environment. -/
+def shows (H : Over M U) (sem : F → Set (Part A W F)) (E : Pool.Env A W F X)
+    (x : State S E U) : Report S E → Prop
+  | .ends s q => s.pool.dom = ∅ ∧ ∃ D r, (system H sem E).Reach x ((D, s, q), r)
+  | .covers q => ∃ D s r, (system H sem E).Reach x ((D, s, q), r)
+  | .divAt q => ∃ D s r, (system H sem E).Reach x ((D, s, q), r) ∧
+      (system H sem E).Div ((D, s, q), r)
+  | .infs => (system H sem E).Inf x
+
+/-- The corresponding observations of the source SC system. -/
+def scShows (M : Machine A S W) (sem : F → Set (Part A W F)) (E : Pool.Env A W F X)
+    (x : Finset A × Cfg A S W F X × E.Q) : Report S E → Prop
+  | .ends s q => Ends M sem E x.1 x.2.1 x.2.2 s q
+  | .covers q => Covers M sem E x.1 x.2.1 x.2.2 q
+  | .divAt q => DivAt M sem E x.1 x.2.1 x.2.2 q
+  | .infs => Infs M sem E x.1 x.2.1 x.2.2
+
+/-- Direct RA refinement at a fixed part and view. Quantifies over
+every named public policy, every fitting table and every aligned
+initial store extending the given history, with the same data on both
+sides. The stop postcondition permits child as well as root uses. -/
+structure Refines (H : Over M U) (sem : F → Set (Part A W F))
+    (Sp : Finset A → Set (Part A W F)) (D : Finset A) (V : RA.View A)
+    (c d : Tree (thrSigF A F S).R X) (p : Part A U F) : Prop where
+  safe : RSafeD H.MR (H.semUp sem) (H.upQ fun _ => Set.univ) (H.upS Sp) D V c p
+  safe' : RSafeD H.MR (H.semUp sem) (H.upQ fun _ => Set.univ) (H.upS Sp) D V d p
+  compare : ∀ (E : Pool.Env A W F X) [MulAction (FinPerm A) E.Q] K q t T o r,
+    D ⊆ K → Start E K T t (H.eraseP p) o q → StopOk sem Sp o →
+    Fits sem (Cfg.one T t c (H.eraseP p) o) (E.part q) →
+    Valid H E ((K, Cfg.one T t c (H.eraseP p) o, q), r) → r (.thr t) = (p.1, V) →
+    ∀ a, shows H sem E ((K, Cfg.one T t c (H.eraseP p) o, q), r) a →
+      shows H sem E ((K, Cfg.one T t d (H.eraseP p) o, q), r) a
+
+/-- Mutual refinement of the open RA pools. -/
+def Related (H : Over M U) (sem : F → Set (Part A W F))
+    (Sp : Finset A → Set (Part A W F)) (D : Finset A) (V : RA.View A)
+    (c d : Tree (thrSigF A F S).R X) (p : Part A U F) : Prop :=
+  Refines H sem Sp D V c d p ∧ Refines H sem Sp D V d c p
+
 end SSA.RAV.OpenPool
