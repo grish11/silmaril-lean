@@ -116,6 +116,30 @@ example (T : Type) [HasPointerInfo T] [PointerFree T] : PointerFree (Late T) := 
 #check_failure (inferInstance : PointerFree (Late (TypedPtr Unit)))
 end
 
+inductive HandleArm
+instance : CLayout.HasType HandleArm := ⟨.record .union false 1 [.leaf .unsignedLongLong].get⟩
+instance : HasShape HandleArm :=
+  ⟨.union (.single "handle" (TypedPtr Unit)) fun _ => .single "bits" UInt64⟩
+instance : PointerMeta.Children HandleArm :=
+  ⟨fun _ _ => inferInstanceAs (HasPointerInfo UInt64), .payloads⟩
+
+example : CTypeLike (Box HandleArm) CScalar := inferInstance
+example : pointerInfo (Box HandleArm) = .unknown := rfl
+#check_failure (inferInstance : PointerFree (Box HandleArm))
+#check_failure (inferInstance : PointerMeta.Full (Box HandleArm) CScalar)
+
+section
+local instance : PointerMeta.ArmInfo HandleArm :=
+  ⟨fun _ => some (inferInstanceAs (HasPointerInfo (TypedPtr Unit)))⟩
+
+example : CTypeLikeIn Target.win64 (Box HandleArm) CScalar := inferInstance
+example : pointerInfo (Box HandleArm) = .indirect := rfl
+example : (PointerMeta.fields (Box (Vector HandleArm 2)) (0 : Fin 1)).indirect = [0] := by decide +kernel
+example : PointerFree (Box (Vector HandleArm 0)) := inferInstance
+#check_failure (inferInstance : PointerFree (Box (Box HandleArm)))
+#check_failure (inferInstance : PointerMeta.FullIn Target.win64 (Box HandleArm) CScalar)
+end
+
 example (T : Type) : (shapeOf (Checked T)).variants.count = 1 := rfl
 example (T : Type) : (shapeOf (Checked T)).variants.type (0 : Fin 1) = Checked T := rfl
 example (T : Type) : (StructLike.fields (Checked T)).Index = Fin 2 := rfl

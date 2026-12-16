@@ -69,9 +69,9 @@ theorem cons_free (f : ReflectedField T) (x : HasPointerInfo f.type) (xs : List 
     (h : x.info = .free) (hs : AllFree xs) : AllFree (info f x :: xs) :=
   Fin.cases h hs
 
-theorem freeOfChildren (T : Type) [CReflect.HasShape T] [c : PointerMeta.Children T]
+theorem freeOfChildren (T : Type) [CReflect.StructLike T] [c : PointerMeta.Children T]
     (h : c.policy = .payloads) (hc : ∀ v i, (c.child v i).info = .free) : PointerFree T :=
-  PointerFree.ofFree T ((PointerMeta.stored_payloads_free T h).2 hc)
+  PointerFree.ofFree T ((PointerMeta.grouped_payloads_free T h).2 hc)
 
 /-- Product evidence for the source declaration, independent of any ABI or names. -/
 class Product (U : Type) [CLayout.HasType U] : Prop where

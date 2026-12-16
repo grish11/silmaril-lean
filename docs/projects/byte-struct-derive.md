@@ -171,8 +171,11 @@ inside by-value fields, their union (`either`), and unknown positions.
 Child metadata is selected at the use site. With `[HasPointerInfo T]`
 and `[PointerFree T]`, a generic payload of type `T` can contribute to
 a record freedom proof, even if a concrete sibling gains its evidence
-only in a later module. An empty `either` list alone
-cannot certify freedom. `Vector T n` preserves the element schema and
+only in a later module. For a union stored by value, independently
+typed arms contribute their own classifications alongside their fields.
+An unknown or pointer-bearing arm prevents freedom even if every
+payload field appears free. An empty `either` list alone cannot certify
+freedom. `Vector T n` preserves the element schema and
 names. A zero-length array stores no elements. `Blob.FixedBytes n` uses
 an array of unsigned chars.
 
