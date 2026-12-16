@@ -151,7 +151,47 @@ including both triples for every precise part under equivariance, no
 invention, W1 and W2. Deriving it for arbitrary precise predicates
 in the pinned calculus remains open. The heap derivation uses two
 validated signature schemas absent from the empty `Std.specs.ax`.
-Unrestricted M9 derivability remains open.
+Unrestricted M9 derivability in the pinned calculus remains open.
+
+### A sound rule for refilling vacated space
+
+Base §4.8 asks for a law behind three heap optimizations and three
+reset equations. Theory §8.4 leaves its formulation open. Import
+[`Silmaril.SSA.RefillCalculus.Thms`][rc] for a **proposed extension**
+in `SSA.RefillCalculus`. No modification of the original syntax,
+rules or signatures is required to use the separate equation table.
+
+The common step is `put Q (take R r)`, with unused unit witnesses,
+`Q ⊆ R` and precise `R`. It has the outcomes of `r` whenever one
+`Q` part fits beside the actual whole heap. A pair of rules identifies
+when this compatibility holds in every frame.
+
+| Context kept on both sides of the equation | Condition |
+|---|---|
+| [`Schema.vacated`][rc-def] removes `P` first. | Own a precise `P` part. Every remainder compatible with `P` admits a `Q` part. |
+| [`Schema.generated`][rc-def] binds a finite vector of names first. | Fresh availability of `Q`. The tail may use **all** the names, including the allocated key. |
+
+[`room_iff_discard`, `available_iff_discard`][sharp] prove necessity
+as well as sufficiency by testing a unit exit on `P` and on emp
+respectively, with all frames. A particular tail might hide blocking.
+
+* [`agrees`, `valid`, `sound`, `lift`][rc-core]. Under equivariance,
+  no invention, W1 and W2, the shorter program's partial contract
+  suffices. `extend Sg` preserves old derivations and soundness for
+  every model validating the original contracts and equations.
+* [`heap_sound`][rc-heap] validates a [small signature][small] with
+  only allocation/new, write/refill and free/exhale plus the two
+  forms above. [`write_havoc`, `havoc_write`, `havoc_free`,
+  `write_write`, `write_free`, `alloc_write`][opt] are **derivations**
+  from a continuation contract at the indicated footprint and frame.
+  The latter five use substitution of effects. [Clients][rc-test]
+  return the allocated location with an external payload and check
+  the original two-write syntax.
+* [`removal_absorbs`, `fix_ignores`][rc-loop]. The vacated form alone
+  supplies the missing local equation for **every** precise predicate.
+  The handler, body, premise, endpoint typings and effects are as in
+  `fix_endpoints`. They use the original signature. The conclusion
+  uses `extend Sg`. No additional primitive or loop equation is assumed.
 
 [Typed client](../../../../../Silmaril/SSA/ResourceLaws/Tests.lean) ·
 [Witness tests](../../../../../Silmaril/SSA/GhostWitnesses/Tests.lean)
@@ -165,6 +205,8 @@ make check CHECK_TARGETS="+Silmaril.SSA.FreshRefill.Thms +Silmaril.SSA.FreshRefi
 lake env leanchecker --fresh Silmaril.SSA.FreshRefill.Thms
 make check CHECK_TARGETS="+Silmaril.SSA.AddressSimulation.Thms +Silmaril.SSA.AddressSimulation.Tests"
 lake env leanchecker --fresh Silmaril.SSA.AddressSimulation.Thms
+make check CHECK_TARGETS="+Silmaril.SSA.RefillCalculus.Thms +Silmaril.SSA.RefillCalculus.Tests"
+lake env leanchecker --fresh Silmaril.SSA.RefillCalculus.Thms
 ```
 
 [api]: ../../../../../Silmaril/SSA/ResourceLaws/Thms.lean
@@ -207,3 +249,12 @@ lake env leanchecker --fresh Silmaril.SSA.AddressSimulation.Thms
 [erase]: ../../../../../Silmaril/SSA/AddressSimulation/Cell/Thms.lean
 [spin]: ../../../../../Silmaril/SSA/AddressSimulation/Tests.lean
 [valid]: ../../../../../Silmaril/SSA/AddressSimulation/Validity/Thms.lean
+[rc]: ../../../../../Silmaril/SSA/RefillCalculus/Thms.lean
+[rc-def]: ../../../../../Silmaril/SSA/RefillCalculus/Defs.lean
+[sharp]: ../../../../../Silmaril/SSA/RefillCalculus/Necessity/Thms.lean
+[rc-core]: ../../../../../Silmaril/SSA/RefillCalculus/Core/Thms.lean
+[rc-heap]: ../../../../../Silmaril/SSA/RefillCalculus/Heap/Thms.lean
+[small]: ../../../../../Silmaril/SSA/RefillCalculus/Heap/Defs.lean
+[opt]: ../../../../../Silmaril/SSA/RefillCalculus/Optimize/Thms.lean
+[rc-test]: ../../../../../Silmaril/SSA/RefillCalculus/Tests.lean
+[rc-loop]: ../../../../../Silmaril/SSA/RefillCalculus/Loop/Thms.lean
