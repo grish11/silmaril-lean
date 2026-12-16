@@ -232,4 +232,62 @@ theorem ghost_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
   have hl := On.congSletReg (rules := R) ok (.reflLab ok l) equivalent
   exact step (by decide) (.transReg (of_noReplace (mono hl (fun _ h => h.2))) he)
 
+private theorem left_subst {Δ : Ctx Std.sig}
+    (σ : Subst Γ Δ) (t : RTm (Std.model 𝔸) Γ l (.lab (.arr A)))
+    (r : RTm (Std.model 𝔸) Γ (.arr A) .reg) :
+    (RTm.slet t r).subst σ = .slet (t.subst σ) (r.subst σ) := rfl
+
+private theorem statement_subst {Δ : Ctx Std.sig}
+    (σ : Subst Γ Δ) (P : Assn (Std.model 𝔸) Γ) (Q : Assn (Std.model 𝔸) (A :: N :: Γ))
+    (r : RTm (Std.model 𝔸) (A :: Γ) l .reg) :
+    (statement P Q r).subst σ = statement (P.substS σ) (Q.substS σ.lift.lift) (r.subst σ.lift) := by
+  simp only [statement, RTm.subst, csubst, subst_skip, subst_ren_wk_lift]
+
+/-- In the empty context the equation can end in the original replacement rule. -/
+theorem ghost_last_replace (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸))
+      .replace (ghostEquation 𝔸) := by
+  have h := ghost_closed 𝔸
+  have hl := Der.forgetReg (toDer (forward_type (mono h (fun _ hc => hc.2))))
+  rw [← Std.star_emp (Assn.emp (I := Std.model 𝔸) (Γ := []))] at hl
+  have he := Step.replace (Sg := Std.specs 𝔸) (𝓔 := HeapTypicality.effects 𝔸)
+    (X := Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)) (.app .stoup (.var .z)) (toDer h)
+    trivial (fun _ _ h _ h' => h.trans h'.symm) unique_return (fun x => ⟨x, rfl⟩)
+    hl (toDer (statement_type (returnedName 𝔸 [])))
+  rwa [Std.star_emp] at he
+
+/-- No derivation of the weakened equation can end in replacement, even with
+different hidden assertions or unrestricted derivations of its premises. -/
+theorem ghost_no_last_replace (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ¬ Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸))
+      .replace (wk (.base Std.SBase.loc) (ghostEquation 𝔸)) := by
+  intro h
+  generalize he : wk _ (ghostEquation 𝔸) = j at h
+  cases h with
+  | @replace Γ l L A P F Q c ε₀ ε ε' r hc _ _ _ _ _ _ =>
+    simp only [wk, ghostEquation, wk_eq_subst, left_subst, statement_subst] at he
+    injection he with hΓ hl hL ec es eP
+    subst Γ
+    subst l
+    cases hL
+    injection ec with _ _ hA _ _ hc'
+    injection hA with hA
+    subst A
+    have hcc := eq_of_heq hc'
+    subst c
+    unfold statement at es
+    injection es with _ _ _ hp eq
+    injection eq with _ _ he
+    injection he with _ _ _ hq hr'
+    have ep : Assn.emp = P := Assn.ext fun γ => congrArg (fun U => U.sat (γ, PUnit.unit)) hp
+    have eqQ : (returnedName 𝔸 []).substS (Subst.ofRen Ren.wk).lift.lift = Q := by
+      refine Assn.ext fun ⟨⟨γ, a⟩, b⟩ => ?_
+      have e := congrArg (fun U => U.sat (((γ, PUnit.unit), a), b)) hq
+      simp only [Assn.ren, Assn.map] at e
+      rwa [Model.renEnv_lift, Model.renEnv_lift, Model.renEnv_wk] at e
+    rw [← ep, ← eqQ] at hc
+    apply ghost_no_fresh 𝔸 .tot ε₀
+    rw [wk_eq_subst]
+    exact hc
+
 end SSA.BaseStructure.Standard.Proofs

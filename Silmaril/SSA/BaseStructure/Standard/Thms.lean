@@ -319,6 +319,19 @@ theorem ghost_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     WithProducers (ghostEquation 𝔸) :=
   Proofs.ghost_equation 𝔸
 
+/-- In the empty context the equation can end in the original replacement rule. -/
+theorem ghost_last_replace (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸))
+      .replace (ghostEquation 𝔸) :=
+  Proofs.ghost_last_replace 𝔸
+
+/-- No derivation of the weakened equation can end in replacement, even with
+different hidden assertions or unrestricted derivations of its premises. -/
+theorem ghost_no_last_replace (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ¬ Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸))
+      .replace (wk (.base Std.SBase.loc) (ghostEquation 𝔸)) :=
+  Proofs.ghost_no_last_replace 𝔸
+
 end
 
 end SSA.BaseStructure.Standard
