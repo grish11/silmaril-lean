@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.CSL.Defs
 import Silmaril.Proofs.SSA.FairPools.CSL.Soundness
+import Silmaril.Proofs.SSA.FairPools.CSL.Rules
 
 /-!
 # Wait rules for Neel Krishnaswami's resource-annotated pools
@@ -44,5 +45,26 @@ A weakly fair execution must observe the goal. -/
 theorem Owed.eventual (hf : e.fair .weak) (h : Owed M sem G (e.pool k)) :
     ∃ j, k ≤ j ∧ G (e.pool j) :=
   Proofs.eventual hf h
+
+/-- In a good pool safety supplies the held cell and the resource to publish. -/
+theorem Duty.release {κ : (thrSigF A F S).R ⟨.inr .release, ℓ⟩ → Tree (thrSigF A F S).R X} :
+    Duty M sem (Published sem ℓ) 1 t (Tree.node ⟨.inr .release, ℓ⟩ κ) p :=
+  Proofs.release
+
+/-- Hand the duty to the fresh child on its precise share of the parent part. -/
+theorem Duty.fork {P Q : F} {κ : (thrSigF A F S).R ⟨.inr .fork, (P,Q)⟩ → Tree (thrSigF A F S).R X}
+    (child : ∀ a pc pp, a ≠ t → pc ∈ sem P → Join pc pp p →
+      Duty M sem G n a (κ (.inr PUnit.unit)) pc) :
+    Duty M sem G (n+1) t (Tree.node ⟨.inr .fork, (P,Q)⟩ κ) p :=
+  Proofs.fork child
+
+/-- A framed machine action can discharge a duty or pass it to its continuation. -/
+theorem Duty.base {b : S.Kind} {v : S.Arg b}
+    {κ : (thrSigF A F S).R ⟨.inl b, v⟩ → Tree (thrSigF A F S).R X}
+    (can : ∀ E z D, Join p E z → ∃ B r w, M.ActStep ⟨b,v⟩ z.1 B r w ∧ Disjoint B D)
+    (after : ∀ E z B r w h, Join p E z → M.ActStep ⟨b,v⟩ z.1 B r w → Join h E.1 w →
+      (∀ σ, σ.pool.val t = some (κ r,(h,p.2)) → G σ) ∨ Duty M sem G n t (κ r) (h,p.2)) :
+    Duty M sem G (n+1) t (Tree.node ⟨.inl b, v⟩ κ) p :=
+  Proofs.base can after
 
 end SSA.FairPools.CSL
