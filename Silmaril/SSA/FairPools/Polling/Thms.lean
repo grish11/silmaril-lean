@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Polling.Defs
 import Silmaril.Proofs.SSA.FairPools.Polling.Samples
+import Silmaril.Proofs.SSA.FairPools.Polling.Loop
 
 /-! # Fair polling of ordinary data in Neel Krishnaswami's release/acquire memory -/
 
@@ -26,6 +27,16 @@ the newest message. -/
 theorem current {κ} (ht : c.pool.tree i = some (Tree.node (load x) κ))
     (hw : c.mem.WF) (hx : x ∈ c.mem.heap.dom) : ∃ d, Sample root c i x (c.mem.clock.ts x) d :=
   Proofs.current ht hw hx
+
+/-- A live polling thread eventually observes the stable publication and returns.
+There is no latency bound and no hypothesis on CAS probes. -/
+theorem returns {n : ℕ} (ht : (p.state n).pool.tree i = some (loop x))
+    (hw : (p.state 0).mem.WF) (hf : p.fair .weak) (hs : Samples p i x obs)
+    (hm : Propagates p x obs) (ho : Signalled p x) :
+    ∃ k r U, n ≤ k ∧ p.pick k = i ∧ obs k = some r ∧
+      ((p.state k).mem.log x).msg r = some (.num 1,U) ∧
+      (p.state (k+1)).pool.tree i = some (Tree.ret PUnit.unit) :=
+  Proofs.returns ht hw hf hs hm ho
 
 end
 end SSA.FairPools.Polling
