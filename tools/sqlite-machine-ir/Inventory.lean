@@ -2,10 +2,10 @@ module
 
 import Silmaril.Machine.MachineIR.Dispatch.Defs
 import Silmaril.Machine.MachineIR.Leaves.Defs
-import Silmaril.Machine.MachineIR.External.Defs
+import Silmaril.Machine.MachineIR.SQLite
 meta import Silmaril.Machine.MachineIR.Dispatch.Defs
 meta import Silmaril.Machine.MachineIR.Leaves.Defs
-meta import Silmaril.Machine.MachineIR.External.Defs
+meta import Silmaril.Machine.MachineIR.SQLite
 
 /-! Executable census driver. Each input line gives the length assigned
 by the disassembler followed by up to 15 bytes of executable memory. -/
@@ -46,7 +46,7 @@ def laneOf (bs : List Silmaril.X86.Byte) (op : Op) : IO String := do
 public def main : IO Unit := do
   let input ← IO.getStdin
   let output ← IO.getStdout
-  for (pc, sym) in External.plt do
+  for (pc, sym) in SQLite.plt do
     output.putStrLn s!"plt {pc.toNat} {sym.linkName}"
   for (name, t) in [("sqlite3_str_length", SQLite.lengthTest),
       ("sqlite3_libversion_number", Leaves.versionTable), ("memjrnlFileSize", Leaves.sizeTable),
