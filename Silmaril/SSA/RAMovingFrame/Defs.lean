@@ -193,4 +193,26 @@ def AllocReady (c : Tree (raSig A V).R X) (h : WStore A V) : Prop :=
     ∀ U, h.val.val τ = some (.view U) →
       ∀ a d M, h.val.val a = some d → d.HasView M → ∀ y, U.ts y ≤ M.ts y
 
+/-- Replay at a given environment configuration and name bound. Both sets
+of private names and the final environment state must match exactly.
+The embedding may depend on the run but must be visible everywhere in E. -/
+structure FrameReplay (E : Env A (WStore A V)) (D : Finset A) (q : E.Q)
+    (c : Tree (raSig A V).R X) (h : WStore A V)
+    (d : Tree (raSig A V).R X) (k : WStore A V) : Prop where
+  exits : ∀ {B N z l q'}, (raW A V).AExits E D c h q B N z l q' →
+    ∃ C m, (raW A V).AExits E D d k q B N z m q' ∧ Tracks C l.val m.val ∧
+      ∀ q, Visible C (E.frame q).val
+  covers : ∀ {q'}, (raW A V).ACovers E D c h q q' → (raW A V).ACovers E D d k q q'
+  divAt : ∀ {q'}, (raW A V).ADivAt E D c h q q' → (raW A V).ADivAt E D d k q q'
+  infs : (raW A V).AInfs E D c h q → (raW A V).AInfs E D d k q
+
+/-- Compare programs starting on the same part. F selects the permitted
+frames. The bound grows when either the program or its environment binds
+names. The observations are those of the original interleaving machine. -/
+def NamedReplay (F : WStore A V → Prop) (s : Finset A) (c d : Tree (raSig A V).R X)
+    (h : WStore A V) : Prop :=
+  ∀ (E : Env A (WStore A V)) [MulAction (FinPerm A) E.Q], (∀ q, F (E.frame q)) →
+    ∀ D q, s ⊆ D → supp h ⊆ D → E.Named D → Supports (↑D : Set A) q → E.Fits h q →
+      FrameReplay E D q c h d h
+
 end Silmaril.SSA.RAMovingFrame

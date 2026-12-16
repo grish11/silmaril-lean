@@ -3,6 +3,10 @@ module
 public import Silmaril.SSA.RAMovingFrame.Defs
 import Silmaril.Proofs.SSA.RAMovingFrame.Frozen
 import Silmaril.Proofs.SSA.RAMovingFrame.Read
+import Silmaril.Proofs.SSA.RAMovingFrame.Moving
+import Silmaril.Proofs.SSA.RAMovingFrame.Iteration
+import Silmaril.Proofs.SSA.RAMovingFrame.Readback
+import Silmaril.Proofs.SSA.RAMovingFrame.Pool
 import Silmaril.Proofs.SSA.RAMovingFrame.Allocate
 import Silmaril.Proofs.SSA.RAMovingFrame.Down
 import Silmaril.Proofs.SSA.RAMovingFrame.Nominal
@@ -559,5 +563,144 @@ theorem downward_reaches (down : Downward h.val) (stamp : Stamped h.val)
     (actions : Acts (fun a : (raSig A V).Act => a.kind ≠ .alloc) c)
     (r : (raW A V).Reaches c h d k) : Downward k.val ∧ Stamped k.val :=
   Proofs.SSA.RAMovingFrame.downward_reaches down stamp actions r
+
+/-! ## Composition of visible replay in named environments -/
+
+variable {F : WStore A V → Prop}
+
+/-- Replay at this configuration using one embedding throughout. -/
+theorem frame_tracks {q : E.Q} (vis : ∀ q, Visible C (E.frame q).val)
+    (rel : Tracks C h.val k.val) (safe : ¬ (raW A V).Faults c h) :
+    FrameReplay E D q c h c k :=
+  Proofs.SSA.RAMovingFrame.frame_tracks vis rel safe
+
+/-- Visible replay is transitive at a given name bound and state. -/
+theorem frame_trans {q : E.Q} {t : Tree (raSig A V).R X} (a : FrameReplay E D q c h d k)
+    (b : FrameReplay E D q d k t l) : FrameReplay E D q c h t l :=
+  Proofs.SSA.RAMovingFrame.frame_trans a b
+
+/-- Even faulting trees replay themselves. -/
+theorem named_refl (c : Tree (raSig A V).R X) (h : WStore A V) : NamedReplay F s c c h :=
+  Proofs.SSA.RAMovingFrame.named_refl c h
+
+/-- Two changes under the same frame restriction compose. -/
+theorem named_trans {u : Tree (raSig A V).R X} (a : NamedReplay F s c d h)
+    (b : NamedReplay F s d u h) : NamedReplay F s c u h :=
+  Proofs.SSA.RAMovingFrame.named_trans a b
+
+/-- Each concrete replay specializes to a replay in a named environment. -/
+theorem named_of_along (a : ∀ E : Env A (WStore A V), (∀ q, F (E.frame q)) → AlongReplay E c h d h) :
+    NamedReplay F s c d h :=
+  Proofs.SSA.RAMovingFrame.named_of_along a
+
+/-- Syntactic overwrite elimination supplies the body comparison even when
+the unchanged continuation allocates or the writes repeat forever. -/
+theorem named_overwrites {τ x : A} (p : Overwrites τ x c d) (cur : AtLast h.val τ x)
+    (safe : ¬ (raW A V).Faults c h) (old : ∀ g, F g → SeesOld x h.val g.val) :
+    NamedReplay F s c d h :=
+  Proofs.SSA.RAMovingFrame.named_overwrites p cur safe old
+
+/-- Elimination preserves concrete private names, so it can be used in
+the same rounds as overwrite elimination. -/
+theorem named_read (quiet : QuietRead h.val τ x) (hc : Tree.FinSupp A c) :
+    NamedReplay F s c (ignoreRead τ x c) h :=
+  Proofs.SSA.RAMovingFrame.named_read quiet hc
+
+/-- Sequence a second rewrite, whose applicability is tested only on
+ordinary exits of the implementation prefix. -/
+theorem named_bind {f g : X → Tree (raSig A V).R Y}
+    (hc : Supports (↑s : Set A) c) (hg : FunSupports (↑s : Set A) g)
+    (safe : ¬ (raW A V).Faults c h) (ref : NamedReplay F s c d h)
+    (next : ∀ B z l, (raW A V).Exits c h B z l →
+      NamedReplay F (s ∪ supp z) (f z) (g z) l ∧ ¬ (raW A V).Faults (g z) l) :
+    NamedReplay F s (Tree.bind c f) (Tree.bind d g) h :=
+  Proofs.SSA.RAMovingFrame.named_bind hc hg safe ref next
+
+/-- Lift visible, name-preserving replay to arbitrary RA loops. The
+implementation alone must restore the invariant on ordinary back edges. -/
+theorem named_dagger {I : X → WStore A V → Prop} {x : X}
+    {b b' : X → Tree (raSig A V).R (Y ⊕ X)}
+    (hb : FunSupports (↑s : Set A) b) (hb' : FunSupports (↑s : Set A) b')
+    (safe : ∀ x h, I x h → ¬ (raW A V).Faults (b x) h)
+    (safe' : ∀ x h, I x h → ¬ (raW A V).Faults (b' x) h)
+    (back : ∀ x h B z l, I x h → (raW A V).Exits (b x) h B (.inr z) l → I z l)
+    (body : ∀ x h, I x h → NamedReplay F (s ∪ supp x) (b x) (b' x) h) (init : I x h) :
+    NamedReplay F (s ∪ supp x) (Tree.dagger b x) (Tree.dagger b' x) h :=
+  Proofs.SSA.RAMovingFrame.named_dagger hb hb' safe safe' back body init
+
+/-- Different rounds may optimize different locations. Each can end in
+arbitrary code, including allocation. No comparison of runs is a premise. -/
+theorem named_overwrite_rounds {I : X → WStore A V → Prop}
+    {f g : X → Tree (raSig A V).R (Y ⊕ X)}
+    (hf : FunSupports (↑s : Set A) f) (hg : FunSupports (↑s : Set A) g)
+    (safe : ∀ z h, I z h → ¬ (raW A V).Faults (f z) h)
+    (safe' : ∀ z h, I z h → ¬ (raW A V).Faults (g z) h)
+    (back : ∀ z h B a l, I z h → (raW A V).Exits (f z) h B (.inr a) l → I a l)
+    (change : ∀ z h, I z h → f z = g z ∨ ∃ τ x, Overwrites τ x (f z) (g z) ∧
+      AtLast h.val τ x ∧ ∀ k, F k → SeesOld x h.val k.val) (init : I z h) :
+    NamedReplay F (s ∪ supp z) (Tree.dagger f z) (Tree.dagger g z) h :=
+  Proofs.SSA.RAMovingFrame.named_overwrite_rounds hf hg safe safe' back change init
+
+/-- Both loops read after each retained write and have actual infinite
+executions. All frames fitting the initial part are permitted to move. -/
+theorem readback_spin (cur : AtLast h.val τ x) (names : supp (𝔸 := A) b ⊆ insert x (supp v)) :
+    let f := fun _ : Unit => storeThen τ x v (ignoreRead τ x (Tree.ret (Sum.inr () : Unit ⊕ Unit)))
+    let g := fun z => storeThen τ x b (f z)
+    (raW A V).Diverges (Tree.dagger f ()) h ∧ (raW A V).Diverges (Tree.dagger g ()) h ∧
+      ∃ s, NamedReplay (fun a => ∃ w, Join h a w) s (Tree.dagger f ()) (Tree.dagger g ()) h :=
+  Proofs.SSA.RAMovingFrame.readback_spin cur names
+
+/-- A named comparison implies ordinary nominal log refinement in each
+permitted fixed frame. Only the implementation needs safety and support. -/
+theorem named_fixed {g w : WStore A V}
+    (hc : Tree.FinSupp A c) (safe : ¬ (raW A V).Faults c h) (ref : NamedReplay F s c d h)
+    (ok : F g) (j : Join h g w) : LogRefAt true c d w :=
+  Proofs.SSA.RAMovingFrame.named_fixed hc safe ref ok j
+
+/-- If empty frames are admitted, comparison of the owned parts suffices
+for a separation triple over all compatible fixed frames. -/
+theorem named_triple (ok : F emp) (hc : Tree.FinSupp A c)
+    (safe : ∀ h ∈ P, ¬ (raW A V).Faults c h) (ref : ∀ h ∈ P, NamedReplay F s c d h)
+    (hq : Supports (↑t : Set A) Q) (tr : (raW A V).Triple d P Q) :
+    (raW A V).Triple c P (upLogs true Q) :=
+  logRefAt_triple (fun h p => named_fixed hc (safe h p) (ref h p) ok (join_emp h)) hq tr
+
+/-- Total triples transfer with the same hypotheses and postcondition closure. -/
+theorem named_total (ok : F emp) (hc : Tree.FinSupp A c)
+    (safe : ∀ h ∈ P, ¬ (raW A V).Faults c h) (ref : ∀ h ∈ P, NamedReplay F s c d h)
+    (hq : Supports (↑t : Set A) Q) (tr : (raW A V).TripleTotal d P Q) :
+    (raW A V).TripleTotal c P (upLogs true Q) :=
+  logRefAt_total (fun h p => named_fixed hc (safe h p) (ref h p) ok (join_emp h)) hq tr
+
+/-! ## Parallel executions on separately owned parts -/
+
+/-- Interleave the same local thread with either program. Only the initial
+whole store needs log refinement. Each thread is safe on its own part. -/
+theorem logRefAt_inter {t : Tree (raSig A V).R Y} {w : WStore A V}
+    (ref : LogRefAt shift c d w) (left : ¬ (raW A V).Faults c h)
+    (right : ¬ (raW A V).Faults d h) (other : ¬ (raW A V).Faults t k)
+    (j : Join h k w) (kn : Known D c t w) (kn' : Known D d t w) :
+    LogRefAt shift (raWSched.inter c t) (raWSched.inter d t) w :=
+  Proofs.SSA.RAMovingFrame.logRefAt_inter ref left right other j kn kn'
+
+/-- Match both results in the original two-thread pool up to the chosen
+log order, and preserve may-divergence. There is no fault-top alternative. -/
+theorem logRefAt_pool {t : Tree (raSig A V).R Y} {w : WStore A V}
+    (ref : LogRefAt shift c d w) (left : ¬ (raW A V).Faults c h)
+    (right : ¬ (raW A V).Faults d h) (other : ¬ (raW A V).Faults t k)
+    (j : Join h k w) (kn : Known D c t w) (kn' : Known D d t w) :
+    (∀ o, (raW A V).PExitsTo D c t w o → ∃ p, (raW A V).PExitsTo D d t w p ∧ LogOrder shift o p) ∧
+      ((raW A V).PDiv D c t w → (raW A V).PDiv D d t w) :=
+  Proofs.SSA.RAMovingFrame.logRefAt_pool ref left right other j kn kn'
+
+/-- A moving comparison suffices if the initial partner is an allowed frame.
+The partner may later take any steps of its own safe RA program. -/
+theorem named_pool {t : Tree (raSig A V).R Y} {w : WStore A V}
+    (ref : NamedReplay F s c d h) (left : ¬ (raW A V).Faults c h)
+    (right : ¬ (raW A V).Faults d h) (other : ¬ (raW A V).Faults t k)
+    (ok : F k) (j : Join h k w) (kn : Known D c t w) (kn' : Known D d t w) :
+    (∀ o, (raW A V).PExitsTo D c t w o → ∃ p, (raW A V).PExitsTo D d t w p ∧ LogOrder true o p) ∧
+      ((raW A V).PDiv D c t w → (raW A V).PDiv D d t w) :=
+  logRefAt_pool (named_fixed ⟨D, kn.s₁⟩ left ref ok j) left right other j kn kn'
 
 end Silmaril.SSA.RAMovingFrame
