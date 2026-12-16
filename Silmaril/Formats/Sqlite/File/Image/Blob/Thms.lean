@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Sqlite.File.Image.Blob.Defs
 public import Silmaril.Formats.Sqlite.File.Thms
 public import Silmaril.Formats.Sqlite.File.Header.Blob.Thms
+import Silmaril.Proofs.Formats.Sqlite.File.Image.Blob.Reads
 
 /-! Source identity and exact reads of detached SQLite bytes. -/
 
@@ -33,6 +34,10 @@ theorem readAt?_iff {S : Type _} [Blob.Image S] [Blob.Bytes S] (s : S) (i : Nat)
   rfl
 
 end WireBytes
+
+theorem File.View.readBoth_sliceBytes (v : File.View) (s : Span) (h : s.Fits v.length) :
+    Blob.ReadBoth (Blob.segment s) v (v.sliceBytes s h) :=
+  Proofs.Formats.Sqlite.File.Image.Blob.slice v s h
 
 namespace File.Image
 

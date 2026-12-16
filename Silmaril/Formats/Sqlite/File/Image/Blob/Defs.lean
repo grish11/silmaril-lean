@@ -44,6 +44,15 @@ end WireBytes
 
 namespace File
 
+/-- Copy just this span, even when the view shares a much larger file. -/
+def View.sliceBytes (v : View) (s : Silmaril.Span) (h : s.Fits v.length) :
+    Blob.FixedBytes s.length :=
+  let slice : View := ⟨v.source, v.start + s.start, s.length, by
+    have := v.bounded
+    unfold Silmaril.Span.Fits Silmaril.Span.stop at h
+    omega⟩
+  ⟨slice.materialize.data, slice.materialize_length⟩
+
 instance : Blob.Image Image := Blob.imageOfBytes (Bytes.data ∘ Image.source)
 instance : Blob.Bytes Image := Blob.Bytes.ofFn (Bytes.data ∘ Image.source)
 instance : Blob.DynSized Image := Blob.DynSized.ofBytes
