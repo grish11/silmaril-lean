@@ -33,3 +33,43 @@ of every step, including the empty set of private names and unchanged state.
   contextual equivalence or a new rule of the pinned calculus.
 
 Build with `lake build --wfail +Silmaril.SSA.ExecGhost.Choice.Thms`.
+
+## Erasure on the scheduler
+
+[Runs](../../Silmaril/SSA/ExecGhost/Runs/Thms.lean) gives a precise reading of
+S12 (`notes/concurrent/theorems.md`) on the pinned `SSA.St` and
+`Machine.PoolStep`, as defined in `lean/SSA/Thread/State.lean` and
+`lean/SSA/Thread/Pool.lean`. There is no change to the scheduler.
+
+* [Trees](../../Silmaril/SSA/ExecGhost/Trees/Defs.lean) defines a structural
+  relation on possibly infinite trees. `Erases p t u` permits a finite prefix
+  of observations on the left. All their possible results give the same
+  erased tree. At a visible node both sides have the identical action and
+  argument. Every pair of corresponding continuations must again be related.
+  This includes the parent and the child of fork. Bottom and results match.
+  Only runnable actions and the thread and lock nodes can be visible.
+* [Pools](../../Silmaril/SSA/ExecGhost/Pools/Thms.lean) lifts this relation
+  to a finite pool. `Link` requires identical thread ids, modes and lock
+  tables. `Valid` asks only that each reachable observation has one outcome
+  with unchanged state and no new name. `erase_step` matches a visible
+  step with names fresh on both sides or identifies a `Silent` observation.
+  `erase_silent` strictly decreases the sum of prefix depths. `normalize`
+  and `lift_aligned` give the converse, including the case where a join
+  must first let a child finish observing.
+* For an equivariant machine, `erase_reaches` and `lift_reaches` match
+  reachable endpoints up to a permutation. `erased_runnable` excludes
+  specification and ghost nodes throughout the erased run. `same_runs`
+  identifies all scheduler exit outcomes (value and final state modulo
+  private names), possible faults, blocking and divergence. It allows
+  visible actions that fault or have no outcome, illegal lock operations,
+  deadlocks, a thread at bottom and infinitely many visible steps.
+  The proof uses Krishnaswami's fresh-name argument in
+  `lean/SSA/Thread/PoolClosed2.lean`.
+
+There is no fairness assumption or equality of schedule lengths. The
+local prefix bound can change after each visible step. Unbounded silent
+recursion needs separate treatment. An infinite sequence of observations
+cannot simply be replaced by a return. The result compares may-observations
+of closed pools, without external environment moves or timing observations.
+
+Build with `lake build --wfail +Silmaril.SSA.ExecGhost.Runs.Thms`.
