@@ -63,6 +63,7 @@ private theorem input_framed (x : Var Γ (.base .loc)) (f : Std.SEOp)
   exact ⟨p, q, input_post x f v e γ hp, hq, j⟩
 
 set_option maxHeartbeats 3600000 in
+/-- Every base rule preserves derivability after changing the stored pointer. -/
 theorem redirect_der {j : Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸)}
     (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) j) (x : Var (ctx j) (.base .loc)) :
     Der (specs 𝔸) (HeapTypicality.effects 𝔸) (redirected j x) := by

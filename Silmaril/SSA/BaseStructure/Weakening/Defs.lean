@@ -40,6 +40,7 @@ def withAlloc (sp : Spec (Std.model 𝔸) Std.SEOp.alloc) : Specs (Std.model �
     | .free => Std.freeSpec
     | .ch => Std.chSpec }
 
+/-- The weaker contract is the only change from the standard specification. -/
 def specs (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] : Specs (Std.model 𝔸) := withAlloc alloc
 
 def ptr (x : Var Γ (.base .loc)) : Tm Std.sig .pure Γ (.base .val) :=

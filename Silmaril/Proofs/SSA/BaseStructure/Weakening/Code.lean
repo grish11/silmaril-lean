@@ -173,6 +173,7 @@ private theorem exact_code :
   change w = Heap.single l ((Std.model 𝔸).val (Γ := [N, N]) (ptr (.s .z)) ((γ, a), b)) at hw
   simpa only [val_ptr, Model.var] using hw
 
+/-- With the standard allocation contract the redirected code returns the context pointer. -/
 theorem exact_left (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     ∃ ε : Fx, ValidReg (I := Std.model 𝔸) .tot (.arr (.base Std.SBase.val) (result 𝔸) Fx.one)
       (aimed 𝔸) .emp ε := by

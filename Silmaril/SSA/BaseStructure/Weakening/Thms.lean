@@ -4,6 +4,7 @@ public import Silmaril.SSA.BaseStructure.Weakening.Defs
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Terms
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Rules
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Code
+import Silmaril.Proofs.SSA.BaseStructure.Weakening.Failure
 
 /-!
 # Weakening and the freshness condition in replace
@@ -64,6 +65,7 @@ theorem redirect_ssubst {k : Std.sig.LTy} (r : RTm (Std.model 𝔸) Γ l P)
     redirect x (r.ssubst t) = (redirect x r).ssubst (redirect x t) :=
   Proofs.redirect_ssubst r t x
 
+/-- Every base rule preserves derivability after changing the stored pointer. -/
 theorem redirect_der {j : Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸)}
     (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) j) (x : Var (ctx j) (.base .loc)) :
     Der (specs 𝔸) (HeapTypicality.effects 𝔸) (redirected j x) :=
@@ -81,9 +83,30 @@ theorem closed_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     Der (specs 𝔸) (HeapTypicality.effects 𝔸) (equation 𝔸) :=
   Proofs.closed_equation 𝔸
 
+/-- With the standard allocation contract the redirected code returns the context pointer. -/
 theorem exact_left (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     ∃ ε : Fx, ValidReg (I := Std.model 𝔸) .tot (.arr (.base Std.SBase.val) (result 𝔸) Fx.one)
       (aimed 𝔸) .emp ε :=
   Proofs.exact_left 𝔸
+
+/-- No weakening of a closed region agrees with the redirected implementation. -/
+theorem separates (r : RTm (Std.model 𝔸) [] (.arr (.base .val)) .reg) :
+    ¬ AgreeReg (aimed 𝔸) (r.wk (A := .base Std.SBase.loc)) .emp :=
+  Proofs.separates r
+
+/-- Weakening this equation by a single location fails even with all 123 rules. -/
+theorem open_equation_underivable (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ¬ Der (specs 𝔸) (HeapTypicality.effects 𝔸) (wk (.base Std.SBase.loc) (equation 𝔸)) :=
+  Proofs.open_equation_underivable 𝔸
+
+/-- The weakened equation is true in the standard machine. -/
+theorem open_equation_valid (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    (wk (.base Std.SBase.loc) (equation 𝔸)).Valid :=
+  Proofs.open_equation_valid 𝔸
+
+/-- Every proof of this closed equation uses replacement. -/
+theorem replace_needed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ¬ On (specs 𝔸) (HeapTypicality.effects 𝔸) NoReplace (equation 𝔸) :=
+  Proofs.replace_needed 𝔸
 
 end SSA.BaseStructure.Weakening
