@@ -49,9 +49,8 @@ Repeat at the exact input determined by the previous action result.
 The primitive comparisons use the original
 [one-name theorem](../Core/Thms.lean) or
 [independent allocation exchange](../Exchange/README.md) on short
-prefixes. No vector replacement rule is added. Comparison of two
-different prepared programs still requires aligning their hidden
-names. This theorem normalizes each program independently.
+prefixes. No vector replacement rule is added. The [completeness proof](../Complete/README.md)
+aligns the hidden names of two independently prepared programs.
 
 ## Reproduce
 
