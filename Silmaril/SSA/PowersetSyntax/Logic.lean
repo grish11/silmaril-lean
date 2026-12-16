@@ -41,6 +41,17 @@ abbrev Sequents (D : Language S) := ∀ {Δ}, Form D Δ → Form D Δ → Prop
 
 def bare (D : Language S) : Sequents D := fun _ _ => False
 
+/-- A relation of pure value equations, e.g. §4.2 derivability including
+a signature's additional axioms. The unextended case is `SSA.VEqv`. -/
+abbrev ValueTheory (S : Sig) :=
+  ∀ {Γ B}, Tm S .pure Γ B → Tm S .pure Γ B → Prop
+
+/-- The E4 instances for a supplied theory of pure values. -/
+inductive ValueSequents (D : Language S) (T : ValueTheory S) : Sequents D
+  | of_eq {Δ Γ B} {v w : Tm S .pure Γ B}
+      (args : ∀ {X}, Var Γ X → Expr D Δ (.inl X)) :
+      T v w → ValueSequents D T .top (.eq (.pure v args) (.pure w args))
+
 /-- The least relation closed under E1–E5 and the supplied sequents.
 The converses of the distribution rules follow by monotonicity,
 weakening and the lattice or adjunction rules. -/

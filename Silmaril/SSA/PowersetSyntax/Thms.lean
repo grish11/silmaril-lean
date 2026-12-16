@@ -71,6 +71,12 @@ theorem op_inversion {f : S.EOp} {v : Tm S .pure Γ (S.esrc f)}
 
 theorem bare_respects_test : RespectsTest (bare D) := fun h => h.elim
 
+/-- Even all pure value equations together cannot defeat this test. -/
+theorem valueSequents_respect_test (T : ValueTheory S) : RespectsTest (ValueSequents D T) := by
+  intro Δ U V h _
+  cases h
+  trivial
+
 theorem Entails.test {U V : Form D Δ} (h : Entails A U V) (a : RespectsTest A) :
     U.test → V.test := Proofs.entail_test a h
 
