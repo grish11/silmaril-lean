@@ -1,6 +1,7 @@
 module
 
-public import Silmaril.SSA.MergeRuns.Thms
+public import Silmaril.SSA.MergeRuns.Observations.Defs
+import Silmaril.Proofs.SSA.MergeRuns.Countdown
 import Silmaril.Proofs.SSA.MergeRuns.Observations
 
 /-!
@@ -16,11 +17,11 @@ universe u
 namespace SSA.MergeRuns
 open Nom SepAlg Machine
 
+section
 variable {𝔸 : Type*} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X : Type u}
   [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W] [Nominal 𝔸 X]
   {M : Machine 𝔸 S W} {E : Env 𝔸 W} {c d e : Tree S.R X} {h i k : W} {q r : E.Q}
-  {D B N : Finset 𝔸} {hs : List W} {qs : List E.Q} {ms : List (Finset 𝔸 × Bool)}
-  {J : Tree S.R X → W → Prop}
+  {D B N : Finset 𝔸}
 
 /-- A finite trace must end at the specified return, with the exact two name sets. -/
 theorem exits_iff (hf : E.Fits h q) {y : X} :
@@ -62,5 +63,23 @@ theorem infs_iff (hf : E.Fits h q) :
       ∀ T d i p, I T d i p → ∃ B N e k r hs qs ms N₀,
         Trace M E T d i p B N e k r hs qs ms ∧ (N₀, true) ∈ ms ∧ I (T ∪ B ∪ N) e k r :=
   Proofs.infs_iff hf
+
+end
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{0}} {W X : Type}
+  [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W] [Nominal 𝔸 X]
+
+/-- For any prescribed frames, including changing ones, the environment can
+realize every finite prefix with entirely marked moves. The thread waits. -/
+theorem countdown_finite (M : Machine 𝔸 S W) (f : ℕ → W) (D : Finset 𝔸) (c : Tree S.R X) (n : ℕ) :
+    ∃ r qs, Trace M (countdown f) D c emp (0, none) ∅ ∅ c emp r [emp] qs
+      (List.replicate n (∅, true)) ∧ qs.map (countdown (𝔸 := 𝔸) f).frame = (List.range (n + 1)).map f :=
+  Proofs.countdown_finite M f D c n
+
+/-- Despite arbitrarily long marked prefixes, no thread can witness infinitely
+many moves in this environment. Its hidden budget depends on the prefix. -/
+theorem countdown_not_infs (M : Machine 𝔸 S W) (f : ℕ → W) (D : Finset 𝔸) (c : Tree S.R X)
+    (h : W) (q : (countdown (𝔸 := 𝔸) f).Q) : ¬ M.AInfs (countdown f) D c h q :=
+  Proofs.countdown_not_infs M f D c h q
 
 end SSA.MergeRuns
