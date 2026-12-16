@@ -1,8 +1,8 @@
 module
 
 public import Silmaril.SSA.LocalDivergence.Stationary.Defs
-import Silmaril.Proofs.SSA.LocalDivergence.Prepare
 import Silmaril.Proofs.SSA.LocalDivergence.Switch
+import Silmaril.Proofs.SSA.LocalDivergence.Boundary
 
 /-! Divergence at feedback boundaries of Neel Krishnaswami’s pools. -/
 
@@ -32,5 +32,24 @@ theorem sync_actor (hj : ∀ D₁ D₂, D₁ ⊆ D₂ → J D₁ ⊆ J D₂)
     (ht : Step M sem σ g s B N v) (hd : Disjoint B D) :
     ∃ ρ' v', Step M sem σ' g s B N v' ∧ Sync M sem l r t J (D ∪ N) ρ' v v' g :=
   Proofs.sync_actor hj h hs ht hd
+
+variable (H : UnifHyp M sem J J' sd c c' τ)
+    (hle : ∀ D a p, sd ⊆ D →
+      Supports (↑D : Set A) (Tree.ret a : Tree (thrSigF A F S).R Y) → (a, p) ∈ J D →
+      Le M sem D (Tree.bind (c a) (Tree.rmap τ)) (c' (τ a)) p)
+
+include H hle in
+/-- Any failed forward comparison has a single reachable separation at
+the requested environment state. The source diverges without another move.
+All earlier children, resources and the shared table stay fixed when testing
+the target loop at that very entry. -/
+theorem reachable_separation {T : Tbl A W F} {o : Option F} (hsd : sd ⊆ D)
+    (ha : Supports (↑D : Set A) (Tree.ret a : Tree (thrSigF A F S).R Y)) (hj : (a, p) ∈ J D)
+    (hs : Start E D T t p o q) (hf : Fits sem (Cfg.one T t (Tree.dagger c a) p o) (E.part q))
+    (hd : DivAt M sem E D (Cfg.one T t (Tree.dagger c a) p o) q q')
+    (hn : ¬ DivAt M sem E D (Cfg.one T t (Tree.dagger c' (τ a)) p o) q q') :
+    ∃ K σ b r, (sys M sem E).Reach (D, Cfg.one T t (Tree.dagger c a) p o, q) (K, σ, q') ∧
+      Separation M sem J sd c c' τ E t K σ q' b r :=
+  Proofs.reachable_separation H hle hsd ha hj hs hf hd hn
 
 end SSA.LocalDivergence
