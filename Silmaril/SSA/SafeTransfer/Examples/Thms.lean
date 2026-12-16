@@ -1,0 +1,90 @@
+module
+
+public import Silmaril.SSA.SafeTransfer.Examples.Defs
+import Silmaril.Proofs.SSA.SafeTransfer.Examples.Locks
+
+/-!
+# K3 examples and counterexamples on Neel Krishnaswami's safety judgments
+
+The counterexamples concern total transfer without progress and the loss of
+a formula witness on shrinking the known set. See the [guide](../README.md).
+-/
+
+public section
+
+namespace SSA.Machine.SafeTransfer.Examples
+
+open Nom SepAlg
+open scoped Pointwise ProdAlg
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
+
+/-- The example uses an equivariant machine over the cancellative map algebra (`FMap.w1`). -/
+theorem machine_equivariant : (machine 𝔸).Equivariant :=
+  Proofs.machine_equivariant
+
+omit [Infinite 𝔸] in
+/-- The allocating tree does not contain an atom. -/
+theorem lockTree_supported (D : Finset 𝔸) : Supports (↑D : Set 𝔸) (lockTree 𝔸) :=
+  Proofs.lockTree_supported D
+
+/-- Even the empty set supports the postcondition. -/
+theorem otherName_supported (D : Finset 𝔸) : Supports (↑D : Set 𝔸) (otherName 𝔸) :=
+  Proofs.otherName_supported D
+
+/-- A singleton of known names suffices, even for the least relation. -/
+theorem lock_with_extra_name (a : 𝔸) (tot : Prop) :
+    (machine 𝔸).SafeTot tot (emptySem 𝔸) (fun _ => 0) (fun _ _ => otherName 𝔸)
+      (fun _ _ => ∅) {a} (lockTree 𝔸) emp ⊤ ∅ :=
+  Proofs.lock_with_extra_name a tot
+
+/-- With empty knowledge even the greatest relation fails, in either mode. -/
+theorem lock_without_extra_name (tot : Prop) :
+    ¬ (machine 𝔸).SafeT tot (emptySem 𝔸) (fun _ => 0) (fun _ _ => otherName 𝔸)
+      (fun _ _ => ∅) ∅ (lockTree 𝔸) emp ⊤ ∅ :=
+  Proofs.lock_without_extra_name tot
+
+/-- The name-forgetting counterexample has equivariant formula meanings. -/
+theorem emptySem_equivariant (π : FinPerm 𝔸) (φ : 𝔸 ⊕ Unit)
+    (p : Part 𝔸 (World 𝔸) (𝔸 ⊕ Unit)) (hp : p ∈ emptySem 𝔸 φ) :
+    π • p ∈ emptySem 𝔸 (π • φ) :=
+  Proofs.emptySem_equivariant π φ p hp
+
+/-- The counterexample cannot be repaired simply by adding a closed formula. -/
+theorem closed_formula : supp (𝔸 := 𝔸) (Sum.inr () : 𝔸 ⊕ Unit) = ∅ :=
+  Proofs.closed_formula
+
+/-- Deposit an owned, named handle in a lock and drop arbitrary extra knowledge s. -/
+theorem lock_forget (a : 𝔸) (s : Finset 𝔸) :
+    (machine 𝔸).SafeTot True (handleSem 𝔸) (fun _ => 0)
+      (namesPostT fun _ => lockPost 𝔸 a) (namesStopT fun _ => ∅)
+      {a} (lockTree 𝔸) (hdl (World 𝔸) a a) ⊤ ∅ :=
+  Proofs.lock_forget a s
+
+/-- Rename the handle and the formula stored in the returned cell. -/
+theorem lock_rename (π : FinPerm 𝔸) (a : 𝔸) (E : Finset 𝔸) (ha : a ∈ E) :
+    (machine 𝔸).SafeTot True (handleSem 𝔸) (fun _ => 0) (fun _ _ => lockPost 𝔸 (π a))
+      (fun _ _ => ∅) (E.map π.toEmbedding) (lockTree 𝔸) (hdl (World 𝔸) (π a) (π a)) ⊤ ∅ :=
+  Proofs.lock_rename π a E ha
+
+/-- All formulas in the counterexample denote the same precise assertion. -/
+theorem emptySem_precise (φ : 𝔸 ⊕ Unit) : Precise (emptySem 𝔸) φ :=
+  fun _ _ _ h h' _ _ => Eq.trans h (Eq.symm h')
+
+/-- Unrestricted K3i fails for partial safety on a tree and posts supported by ∅. -/
+theorem forget_partial_false (a : 𝔸) :
+    (machine 𝔸).SafeT False (emptySem 𝔸) (fun _ => 0) (fun _ _ => otherName 𝔸)
+      (fun _ _ => ∅) {a} (lockTree 𝔸) emp ⊤ ∅ ∧
+    ¬ (machine 𝔸).SafeT False (emptySem 𝔸) (fun _ => 0) (fun _ _ => otherName 𝔸)
+      (fun _ _ => ∅) ∅ (lockTree 𝔸) emp ⊤ ∅ :=
+  ⟨(lock_with_extra_name a False).safeT, lock_without_extra_name False⟩
+
+/-- The same obstruction in total mode, even without strengthening either exit. -/
+theorem forget_total_false (a : 𝔸) :
+    (machine 𝔸).SafeTot True (emptySem 𝔸) (fun _ => 0) (fun _ _ => otherName 𝔸)
+      (fun _ _ => ∅) {a} (lockTree 𝔸) emp ⊤ ∅ ∧
+    ¬ (machine 𝔸).SafeTot True (emptySem 𝔸) (fun _ => 0) (fun _ _ => otherName 𝔸)
+      (fun _ _ => ∅) ∅ (lockTree 𝔸) emp ⊤ ∅ :=
+  ⟨lock_with_extra_name a True, fun hs => lock_without_extra_name True hs.safeT⟩
+
+end SSA.Machine.SafeTransfer.Examples
