@@ -44,6 +44,14 @@ theorem tested_eq (hp : P.Entails (ready I Γ)) :
     EqReg (.arr .unit .top .none) (realize I (tested active)) (realize I (tested silent)) P :=
   Proofs.tested_eq hp
 
+/-- Exact boundary under the trivial precondition. If the test enters
+the loop, any state in which the action faults or blocks refutes the equation. -/
+theorem tested_iff :
+    EqReg (I := I) (Γ := []) (.arr .unit .top .none)
+      (realize I (tested active)) (realize I (tested silent)) .top ↔
+    I.pop () .unit = .inl .unit ∨ ∀ w, Enabled I w :=
+  Proofs.tested_iff
+
 /-- Empty context, a unit exit, arbitrary pure test, unrestricted precondition. -/
 theorem enabled_valid (i : World) :
     language.Valid i (Γ := []) (l := Exit) () (tested active) (tested silent) () :=

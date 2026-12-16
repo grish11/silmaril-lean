@@ -35,7 +35,7 @@ variable {c : I.T PUnit} (loop : c = Tree.node (call I) (fun _ => c))
     {R : W → Prop} (inv : Stable I R)
 
 include loop in
-private theorem edge {B w w' t} (s : I.M.Step c w B t w') :
+theorem edge {B w w' t} (s : I.M.Step c w B t w') :
     t = c ∧ ∃ O, I.mach.step ⟨.tick, .unit⟩ w = some O ∧ Res.mk B (PUnit.unit, w') ∈ O := by
   obtain ⟨a, κ, O, b, he, ht, hb, _, _, _, rfl⟩ := s
   have h := loop.symm.trans he

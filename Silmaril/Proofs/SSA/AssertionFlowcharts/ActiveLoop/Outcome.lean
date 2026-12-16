@@ -38,15 +38,55 @@ theorem plain (hp : P.Entails (ready I Γ)) (L : LTyR I Γ Exit) :
     rw [show (realize I silent).den γ = ⊥ from spin_den γ]
     exact outset γ inv hw
 
-theorem tested_eq (hp : P.Entails (ready I Γ)) :
+private theorem by_right
+    (hp : (P.wk.and (.inrTop (.pop () .unit))).Entails (ready I (.unit :: Γ))) :
     EqReg (.arr .unit .top .none) (realize I (tested active)) (realize I (tested silent)) P := by
   let t : Tm sig .pure Γ (.sum .unit .unit) := .pop () .unit
   have a := plain (I := I) (P := P.wk.and (.inrTop t))
-    (fun δ _ h => hp δ.1 h.1) (.arr .unit .top .none)
+    hp (.arr .unit .top .none)
   have b : EqReg (I := I) (.arr .unit .top .none) (.app .stoup .unit) (.app .stoup .unit)
       (P.wk.and (.inlTop t)) :=
     jumps_iff.mpr ⟨fun _ _ _ => trivial, fun _ _ => rfl⟩
   exact ⟨(b.1.case a.1).none, (b.2.1.case a.2.1).none, AgreeReg.case (fun _ => rfl) b.2.2 a.2.2⟩
 
+theorem tested_eq (hp : P.Entails (ready I Γ)) :
+    EqReg (.arr .unit .top .none) (realize I (tested active)) (realize I (tested silent)) P :=
+  by_right (fun δ _ h => hp δ.1 h.1)
+
+/-- A fault or an empty outcome set on entry cannot simulate bottom. -/
+private theorem necessary {γ : I.env Γ} {w : W}
+    (eq : I.M.out ((realize I active).den γ) w = I.M.out (⊥ : I.T PUnit) w) :
+    Enabled I w := by
+  obtain ⟨h, k⟩ := Machine.out_eq_iff'.mp eq
+  have dv := (k (mt h.mp I.M.not_faults_bot)).2.mpr I.M.diverges_bot
+  rcases dv.unfold with he | ⟨B, c, u, step, _⟩
+  · exact (Tree.bot_ne_node _ _ (he.symm.trans (unfolds γ))).elim
+  · obtain ⟨_, O, ho, hm⟩ := edge (unfolds γ) step
+    exact ⟨O, ho, _, hm⟩
+
+theorem tested_iff :
+    EqReg (I := I) (Γ := []) (.arr .unit .top .none)
+      (realize I (tested active)) (realize I (tested silent)) .top ↔
+    I.pop () .unit = .inl .unit ∨ ∀ w, Enabled I w := by
+  constructor
+  · intro h
+    cases he : I.pop () .unit with
+    | inl x => exact .inl rfl
+    | inr x =>
+      right
+      intro w
+      have hh := (eqReg_iff.mp h).2.2 .unit w trivial emp w (join_emp w)
+      simp only [tested, realize, RTm.den, Model.val, he] at hh
+      rw [show (realize I (silent (Γ := [.unit]))).den (.unit, x) = ⊥ from spin_den (Γ := [.unit]) (.unit, x)] at hh
+      exact necessary hh
+  · rintro (he | h)
+    · let t : Tm sig .pure [] (.sum .unit .unit) := .pop () .unit
+      have hp : (Assn.top.wk.and (.inrTop t)).Entails (ready I [.unit]) := by
+        rintro γ _ ⟨_, hy⟩
+        have ee : I.val t γ.1 = Sum.inr γ.2 := hy
+        simp only [t, Model.val, he] at ee
+        cases ee
+      exact by_right hp
+    · exact tested_eq (ready_all h)
 
 end Silmaril.SSA.AssertionFlowcharts.ActiveLoop.Proofs

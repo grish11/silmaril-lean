@@ -24,6 +24,12 @@ example : ∀ i, language.Valid i (Γ := []) (l := Exit) () (tested active) (tes
 example : ∀ i, partialLanguage.Valid i (Γ := []) (l := Exit) () (tested active) (tested silent) () :=
   partial_valid
 
+example (i : Interpretation sig) (w : i.State) (h : ¬ Enabled i.model w)
+    (ht : i.model.pop () .unit = .inr .unit) :
+    ¬ EqReg (I := i.model) (Γ := []) (.arr .unit .top .none)
+      (realize i.model (tested active)) (realize i.model (tested silent)) .top :=
+  fun eq => (tested_iff.mp eq).elim (fun he => Sum.inr_ne_inl (ht.symm.trans he)) (fun ha => h (ha w))
+
 example : (ready model []).sat .unit = Set.univ :=
   Set.eq_univ_of_forall (fun _ => ready_of_enabled changing.enabled _ trivial)
 
