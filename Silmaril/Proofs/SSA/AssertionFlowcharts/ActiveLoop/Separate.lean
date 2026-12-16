@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Proofs.SSA.AssertionFlowcharts.ActiveLoop.Invariant
 public import Silmaril.Proofs.SSA.AssertionFlowcharts.ActiveLoop.Outcome
+import Mathlib.Data.Finset.Lattice.Fold
 
 public section
 
@@ -48,9 +49,16 @@ theorem separates (e : EffAlg I) {L : LTyR I Γ Exit} {P : Assn I Γ}
       ControlEq d := by
   rintro ⟨_, h⟩
   obtain ⟨γ, w, hw⟩ := hp
-  have eq := invariant h γ w hw 0
+  obtain ⟨b, pass⟩ := invariant h
+  let i := b + (supp (𝔸 := ℕ) γ).sup id + 1
+  have large : b ≤ i := by dsimp [i]; omega
+  have small : Small i γ := by
+    intro a ha
+    have le : a ≤ (supp (𝔸 := ℕ) γ).sup id := Finset.le_sup (f := id) ha
+    exact Finset.mem_range.mpr (by dsimp [i]; omega)
+  have eq := pass b le_rfl γ w hw i large small
   rw [test_right, test_right] at eq
-  exact different (Γ := .unit :: Γ) (γ, .unit) 0 eq
+  exact different (Γ := .unit :: Γ) (γ, .unit) i eq
 
 theorem active_units : unitActions (tested (Γ := []) active) :=
   ⟨trivial, trivial, trivial, ⟨rfl, rfl⟩, trivial⟩

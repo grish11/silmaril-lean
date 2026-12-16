@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Proofs.SSA.AssertionFlowcharts.ActiveLoop.Select
+public import Silmaril.Proofs.SSA.AssertionFlowcharts.ActiveLoop.Typed
 public import Silmaril.Proofs.SSA.AssertionFlowcharts.ActiveLoop.Simulation
 
 public section
@@ -15,100 +15,96 @@ local notation "I" => ActiveLoop.model
 local notation "p" => select ActiveLoop.model.M
 variable {Γ : Ctx sig} {l k j j' : sig.LTy}
 
-@[expose] def RegionSame (r s : RTm I Γ l .reg) (P : Assn I Γ) : Prop :=
-  ∀ γ w, w ∈ P.sat γ → ∀ i, Same p (r.den γ) (s.den γ) i
-
-@[expose] def LabelSame (r s : RTm I Γ l (.lab k)) (M : LTyR I Γ k) : Prop :=
-  ∀ γ a w, w ∈ M.at γ a → ∀ i, Same p (r.den γ a) (s.den γ a) i
-
-theorem reg_supp (r : RTm I Γ l .reg) (γ : model.env Γ) (n : ℕ) :
-    Supports (↑(Finset.range n) : Set ℕ) (r.den γ) := by
-  intro π _
-  exact r.supports_den γ π (by rw [supp_env]; simp)
-
-theorem lab_supp (t : RTm I Γ l (.lab k)) (γ : model.env Γ) (x : model.lab k) (n : ℕ) :
-    Supports (↑(Finset.range n) : Set ℕ) (t.den γ x) := by
-  intro π _
-  have h := t.funSupports_den γ π (by rw [supp_env]; simp) x
-  exact h.trans (congrArg _ (fixed π k.erase x))
-
-/-- Any owned bit can be framed to the selected physical bit. The
-postcondition has empty support, so all selected exits satisfy it on
-some owned bit. This is why the clock need not carry ownership. -/
-theorem post {γ : model.env Γ} {L : LTyR I Γ l} {P : Set Cell} {w : Cell} {x : model.lab l}
-    {c : model.T (model.lab l)} {i n}
-    (hs : Supports (↑(Finset.range i) : Set ℕ) c) (hc : model.M.Triple c P (L.post γ))
-    (hw : w ∈ P) (q : Path p c i (some x) n) : (L.at γ x).Nonempty := by
-  obtain ⟨g, hg⟩ := frame w (cell i)
-  obtain ⟨B, h⟩ := exits hs q
-  obtain ⟨u, _, hu⟩ := hc.exits (LTyR.supports_post _ γ) hw hg h (by rw [supp_env γ, supp_cell]; simp)
-  exact ⟨u, hu⟩
-
-variable {K : LTyR I Γ k} {M : LTyR I Γ j}
+variable {K : LTyR I Γ k} {M : LTyR I Γ j} {b : ℕ}
     {s s' : RTm I Γ l (.lab k)} {t t' : RTm I Γ (.prod k j) (.lab j)}
 
+private def Input (M : LTyR I Γ j) (γ : model.env Γ) (b : ℕ) (x : model.lab j) (i : ℕ) :=
+  (M.at γ x).Nonempty ∧ b ≤ i ∧ Small i γ ∧ Small i x
+
+private theorem back {γ : model.env Γ} (ht : TypLab (.prod K M) t M)
+    (x i a n) (hp : Input M γ b x i) (q : Path p (t.den γ x) i (some (.inr a)) n) :
+    Input M γ b a n := by
+  obtain ⟨⟨w, hw⟩, hi, hg, hx⟩ := hp
+  obtain ⟨hv, hv'⟩ := post (L := .prod K M) (x := .inr a) hg (lab_supp t hg hx) (ht γ x) hw q
+  exact ⟨hv, hi.trans (mono q), small_mono (mono q) hg, small_inr.mp hv'⟩
+
 theorem cong_fix (ht : TypLab (.prod K M) t M)
-    (hs : LabelSame s s' K) (h : LabelSame t t' M) :
-    LabelSame (.fix s t) (.fix s' t') M := by
-  intro γ x w hw i
-  let P a := (M.at γ a).Nonempty
-  have hi a u b v (ha : P a) (q : Path p (t.den γ a) u (some (.inr b)) v) : P b :=
-    post (L := .prod K M) (x := .inr b) (lab_supp t γ a u) (ht γ a) ha.choose_spec q
-  have ho a u b v (ha : P a) (q : Path p (t.den γ a) u (some (.inl b)) v) : (K.at γ b).Nonempty :=
-    post (L := .prod K M) (x := .inl b) (lab_supp t γ a u) (ht γ a) ha.choose_spec q
-  apply bind (loop_congr hi (fun a u ha => h γ a _ ha.choose_spec u) ⟨w, hw⟩)
+    (hs : LabelSame b s s' K) (h : LabelSame b t t' M) :
+    LabelSame b (.fix s t) (.fix s' t') M := by
+  intro γ x w hw i hi hg hx
+  have ho a u y v (ha : Input M γ b a u) (q : Path p (t.den γ a) u (some (.inl y)) v) :
+      Input K γ b y v := by
+    obtain ⟨⟨w, hw⟩, hu, hg, hx⟩ := ha
+    obtain ⟨hh, hy⟩ := post (L := .prod K M) (x := .inl y) hg (lab_supp t hg hx) (ht γ a) hw q
+    exact ⟨hh, hu.trans (mono q), small_mono (mono q) hg, small_inl.mp hy⟩
+  have start : Input M γ b x i := ⟨⟨w, hw⟩, hi, hg, hx⟩
+  apply bind (loop_congr (back ht) (fun a u ⟨⟨w, hw⟩, hi, hg, hx⟩ => h γ a w hw u hi hg hx) start)
   intro y n q
-  exact hs γ y _ (loop_post hi ho ⟨w, hw⟩ q).choose_spec n
+  obtain ⟨⟨w, hw⟩, hi, hg, hx⟩ := loop_post (back ht) ho start q
+  exact hs γ y w hw n hi hg hx
 
 theorem unique {O : sig.Ty} {M : LTyR I (O :: Γ) j} {u : RTm I Γ l (.lab j)}
     (ρ : model.ty O → model.ty O → Prop)
     (hρ : ∀ (π : FinPerm ℕ) m n, ρ m n → ρ (π • m) (π • n))
     (wf : WellFounded ρ) (ht : TypLab (.prod K.wk (M.lower ρ hρ)) t.wk M)
-    (hu : LabelSame u (t.ssubst (.pair s u)) M.ex) :
-    LabelSame u (.fix s t) M.ex := by
-  intro γ x w hw i
+    (hu : LabelSame b u (t.ssubst (.pair s u)) M.ex)
+    (big : capacity Γ + width j.erase + 2 * width O ≤ b) :
+    LabelSame b u (.fix s t) M.ex := by
+  intro γ x w hw i hi hg hx
   rw [LTyR.at_ex] at hw
   obtain ⟨n, hn⟩ := hw
-  induction n using wf.induction generalizing x w i with
+  obtain ⟨π, _, hn', hm⟩ := variant_witness ∅ (by simp) (by simp) hg hx (big.trans hi) hn
+  suffices ∀ n x w i, b ≤ i → Small i γ → Small i x → Small i n → w ∈ M.at (γ, n) x →
+      Same p (u.den γ x) ((RTm.fix s t).den γ x) i from this _ _ _ _ hi hg hx hn' hm
+  intro n
+  induction n using wf.induction with
   | h n ih =>
-    have hm : w ∈ M.ex.at γ x := by rw [LTyR.at_ex]; exact ⟨n, hn⟩
-    refine trans (hu γ x w hm i) ?_
+    intro x w i hi hg hx hn hw
+    have hm : w ∈ M.ex.at γ x := by rw [LTyR.at_ex]; exact ⟨n, hw⟩
+    refine trans (hu γ x w hm i hi hg hx) ?_
     rw [RTm.den_fix_beta, RTm.den_ssubst, RTm.den_ssubst]
     apply bind refl
-    rintro (z | a) b q
+    rintro (z | a) i' q
     · exact refl
     · have he := ht (γ, n) x
       rw [RTm.den_wk] at he
-      obtain ⟨v, hv⟩ := post (L := .prod K.wk (M.lower ρ hρ)) (x := .inr a)
-        (lab_supp t γ x i) he hn q
+      obtain ⟨⟨v, hv⟩, ha⟩ := post (L := .prod K.wk (M.lower ρ hρ)) (x := .inr a)
+        (small_pair hg hn) (lab_supp t hg hx) he hw q
       change v ∈ (M.lower ρ hρ).at (γ, n) a at hv
       rw [LTyR.at_lower] at hv
       obtain ⟨m, hmn, hma⟩ := hv
-      exact ih m hmn a v b hma
+      have hg' := small_mono (mono q) hg
+      have hi' := hi.trans (mono q)
+      have ha' := small_inr.mp ha
+      obtain ⟨π, fix, small, mem⟩ := variant_witness (supp n) (small_mono (mono q) hn)
+        (size O n) hg' ha' (big.trans hi') hma
+      have dec := hρ π _ _ hmn
+      rw [smul_eq_of_fixes_supp fix] at dec
+      exact ih _ dec a v i' hi' hg' ha' small mem
 
 theorem sim {M' : LTyR I Γ j'} {t' : RTm I Γ (.prod k j') (.lab j')}
     {h : RTm I Γ j' (.lab j)} {φh : Fx}
     (ht : TypLab (.prod K M) t M) (hh : ValidLab .tot (M'.set .one) h (M.set φh))
-    (he : LabelSame (t.ssubst (.pair (.fst .stoup) (h.ssubst (.snd .stoup)))) (h.ssubst t') M) :
-    LabelSame (.fix s t) (h.ssubst (.fix s t')) M := by
-  intro γ x w hw i
-  let P a := (M.at γ a).Nonempty
-  have hi a u b v (ha : P a) (q : Path p (t.den γ a) u (some (.inr b)) v) : P b :=
-    post (L := .prod K M) (x := .inr b) (lab_supp t γ a u) (ht γ a) ha.choose_spec q
-  have ht' a u (ha : P a) : ∃ z b, Path p (h.den γ a) u (some z) b := by
-    obtain ⟨v, hv⟩ := ha
-    obtain ⟨g, hg⟩ := frame v (cell u)
+    (he : LabelSame b (t.ssubst (.pair (.fst .stoup) (h.ssubst (.snd .stoup)))) (h.ssubst t') M) :
+    LabelSame b (.fix s t) (h.ssubst (.fix s t')) M := by
+  intro γ x w hw i hi hg hx
+  have fin n : ∃ s : Finset (model.lab j), ∀ a u, Input M γ b a u → u ≤ n → a ∈ s := by
+    obtain ⟨s, hs⟩ := local_finite j.erase n
+    exact ⟨s, fun a _ ha le => hs a (small_mono le ha.2.2.2)⟩
+  have ht' a u (ha : Input M γ b a u) : ∃ z v, Path p (h.den γ a) u (some z) v := by
+    obtain ⟨⟨v, hv⟩, _, hg, hx⟩ := ha
+    obtain ⟨g, hj⟩ := frame v (cell u)
     have tr := (hh γ a).1
     rw [LTyR.at_set] at tr
-    obtain ⟨nd, nb⟩ := tr.2 v hv g _ hg
-    exact total (lab_supp h γ a u) (tr.1 v hv g _ hg).1 nd nb
-  have eq a u (ha : P a) :
+    obtain ⟨nd, nb⟩ := tr.2 v hv g _ hj
+    exact total (lab_supp h hg hx) (tr.1 v hv g _ hj).1 nd nb
+  have eq a u (ha : Input M γ b a u) :
       Same p ((t.den γ a).bind (Machine.hat (h.den γ))) ((h.den γ a).bind (t'.den γ)) u := by
-    have hr := he γ a _ ha.choose_spec u
+    obtain ⟨⟨v, hv⟩, hi, hg, hx⟩ := ha
+    have hr := he γ a v hv u hi hg hx
     rw [RTm.den_sim_left, RTm.den_ssubst] at hr
     exact hr
-  have : Finite (model.lab j) := finite_ty j.erase
-  have H := loop_sim hi ht' eq (x := x) (i := i) ⟨w, hw⟩
+  have H := loop_sim fin (back ht) ht' eq (x := x) (i := i) ⟨⟨w, hw⟩, hi, hg, hx⟩
   simp only [RTm.den_ssubst, RTm.den]
   rw [← Tree.bind_assoc]
   exact bind H (fun _ _ _ => refl)
