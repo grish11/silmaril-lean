@@ -17,6 +17,9 @@ open Nom RADKL
 
 variable {n : ℕ} {V X : Type}
 
+/-- Leave a vacant natural-number slot immediately after each occupied endpoint. -/
+def spaced (μ : Mem n V) : Tick n := fun i t => 2 * rank μ i t
+
 /-- A first-order decision tree chooses a finite list of releases and a result. -/
 structure Plan (n : ℕ) (V X : Type) where
   writes : List (Fin n × V)
@@ -66,6 +69,12 @@ def Adds (h : RA.WStore ℕ V) (e : Event n V) (l : RA.WStore ℕ V) : Prop :=
 inductive Batch : RA.WStore ℕ V → List (Event n V) → RA.WStore ℕ V → Prop
   | nil {h} : Batch h [] h
   | cons {h e k es l} (head : Adds h e k) (tail : Batch k es l) : Batch h (e :: es) l
+
+/-- Exact observable result of a read prefix followed by its chosen batch. -/
+def Output (p : Program n V X) (c : Tick n) (μ : Mem n V) (a : View n)
+    (h : RA.WStore ℕ V) (r : X) (l : RA.WStore ℕ V) : Prop :=
+  ∃ b es k, Eval μ p a b ⟨es.map Event.op, r⟩ ∧ Represents c μ b k ∧
+    Unchanged n h k ∧ Batch k es l
 
 /-- The first release overwrites just one coordinate. An earlier view
 there can issue the same release. With no writes all coordinates count. -/
