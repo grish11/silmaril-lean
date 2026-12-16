@@ -1,0 +1,73 @@
+module
+
+public import Silmaril.SSA.Krishnaswami.Thread.PoolClosed2.Thms
+
+/-!
+# Fair scheduling for Neel Krishnaswami's growing thread pools
+
+Stage 9 of *ssa-v2*, `notes/lab-assertions-fork.md` §§4, 7.
+The deadlines below are a new variant of Olderog and Apt's priority
+scheduler. See `docs/projects/ssa-fair-pools.md` for the distinction.
+-/
+
+@[expose] public section
+
+namespace SSA.FairPools
+
+variable {ι : Type*}
+
+/-- A predicate holds arbitrarily far along a run. -/
+def Often (p : ℕ → Prop) : Prop := ∀ n, ∃ k, n ≤ k ∧ p k
+
+/-- A continuously enabled thread eventually gets a turn. -/
+def Weak (E : ℕ → ι → Prop) (pick : ℕ → ι) : Prop :=
+  ∀ i n, (∀ k, n ≤ k → E k i) → ∃ k, n ≤ k ∧ pick k = i
+
+/-- A thread enabled infinitely often gets infinitely many turns. -/
+def Strong (E : ℕ → ι → Prop) (pick : ℕ → ι) : Prop :=
+  ∀ i, Often (fun k => E k i) → Often (fun k => pick k = i)
+
+/-- How long to remember a waiting thread's priority. -/
+inductive Mode where
+  | weak
+  | strong
+  deriving DecidableEq
+
+def Mode.fair (mode : Mode) (E : ℕ → ι → Prop) (pick : ℕ → ι) : Prop :=
+  match mode with
+  | .weak => Weak E pick
+  | .strong => Strong E pick
+
+variable [DecidableEq ι]
+
+/-- In strong mode, keep an id even across gaps in eligibility.
+Only finitely many ids need storage after any finite prefix. -/
+def tracked (mode : Mode) (E : ℕ → Finset ι) (n : ℕ) : Finset ι :=
+  match mode with
+  | .weak => E n
+  | .strong => (Finset.range (n + 1)).biUnion E
+
+/-- Pick any enabled id with minimal deadline. -/
+def Least (s : Finset ι) (d : ι → ℕ) (a : ι) : Prop :=
+  a ∈ s ∧ ∀ i ∈ s, d a ≤ d i
+
+/-- Keep outstanding deadlines and sample a natural delay for each reset.
+Values for unseen ids can be sampled on first use. -/
+def update (live : Finset ι) (n : ℕ) (d : ι → ℕ) (a : ι) (delay : ι → ℕ) (i : ι) : ℕ :=
+  if i ∈ live ∧ i ≠ a then d i else n + 1 + delay i
+
+/-- An operational schedule with arbitrary initial delays and resets.
+The witness records absolute deadlines. No liveness test is part of the rule. -/
+def Scheduled (mode : Mode) (E : ℕ → Finset ι) (pick : ℕ → ι) : Prop :=
+  ∃ d : ℕ → ι → ℕ, ∀ n, Least (E n) (d n) (pick n) ∧
+    ∃ delay, d (n + 1) = update (tracked mode E n) n (d n) (pick n) delay
+
+/-- The enabled-only integer ageing rule in §4.2. New and selected
+threads start with nonnegative priorities. Dormant priorities do not age. -/
+def Ageing (P E : ℕ → Finset ι) (pick : ℕ → ι) (z : ℕ → ι → ℤ) : Prop :=
+  (∀ i ∈ P 0, 0 ≤ z 0 i) ∧
+  ∀ n, E n ⊆ P n ∧ pick n ∈ E n ∧ (∀ i ∈ E n, z n (pick n) ≤ z n i) ∧
+    ∀ i ∈ P (n + 1), if i ∉ P n ∨ i = pick n then 0 ≤ z (n + 1) i
+      else z (n + 1) i = if i ∈ E n then z n i - 1 else z n i
+
+end SSA.FairPools
