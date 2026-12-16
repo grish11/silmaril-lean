@@ -3,9 +3,8 @@
 **Neel Krishnaswami** wrote the calculus, machine and pinned proofs at
 `80df7eaef18731316a51ccf036a32b6eb662b033`. See the
 [notice](../../../../../NOTICES/KrishnaswamiSSA/README.md) and
-[declaration index](../declarations.tsv). The counterexample and the two
-T3 corollaries, and the modules under `ContextsComparison` below,
-are new Silmaril results.
+[declaration index](../declarations.tsv). The proofs and counterexamples in
+`SSA.ContextsComparison` are new Silmaril contributions.
 
 ## Adequacy
 
@@ -71,13 +70,18 @@ concern the **outer** flag only. The other laws work at either flag.
 W2 and pool equality for every valid signature axiom. It does **not**
 supply a missing signature law. In particular the two general action
 schemata involving havoc in §4.8 are absent from both `CLaw` and
-`Std.ax`. New [motion proofs][motion] validate them **semantically**.
+`Std.ax`. [Motion][motion] validates both semantically.
+[ActionRules][action] adds precisely these schemata to a **separate**
+standard signature. Derivability from the pin alone is undecided.
 
 | Independent action and determinate havoc | Evidence |
 | --- | --- |
 | Exchange | `commute` exchanges the action with havoc along moving frames. The known names support the input, family and action. The action is defined on the remainder, local and never blocked when defined. Require W1, equivariance, no invention and `NoFree` (a part cannot gain compatible frames). No availability assumption on the inhale. |
 | Absorb an earlier havoc | `past` uses W2 in place of `NoFree`. Move the final exhale left across the action, cancel the first havoc against it, then move the exhale back. |
 | Region equations | `commute_region`, `past_region` use a valid spec and the separate footprint and action precondition. `standard_commute` (except free) and `standard_past` (all five primitives) give both `TEqAt` and `PoolEqAt` on valid endpoints, including threaded suffixes. |
+| Guard comparison | `ActionRules.noFree_iff` identifies `NoFree` with [parallel §7](parallel.md)’s `NoRelease` under W1 and persistence of the primitive. A successful step beside a frame projects to a successful step on the fault-free part alone. |
+| Derivation at either flag | `ActionRules.exchange` and `absorb` build both endpoint typings from one partial suffix typing at Q ∗ Post ∗ F. Input is Q ∗ Pre ∗ F. `ignores_op` propagates a suffix’s absorption equation back across any primitive, including free. The [primitive rules][schemata] also accept arbitrary entailing inputs with separate endpoint typings. |
+| Composition and T3 | `of_pinned` embeds every pinned derivation. `frame_closed`, `subst_closed` preserve the guards. `mixed` checks inner effect transfer at any depth. `region` gives both validities and open equality. `ctxEq` uses the pinned grammar. For typed contexts use `out_of_covers (ActionRules.sound h) (ActionRules.covers hc)` or `Std.covers_std hc` for a pinned context. |
 
 ### Historical L2 and the earlier parallel calculus
 
@@ -251,7 +255,7 @@ local instance : SepAlg (SSA.Part ℕ (Heap ℕ) Unit) :=
 [par]: ../../../../../Silmaril/SSA/ContextsComparison/Parallel/Thms.lean
 [stores]: ../../../../../Silmaril/SSA/ContextsComparison/Stores/Thms.lean
 
-The last client derives a dead read and removes a store before a
+This client derives a dead read and removes a store before a
 transformed exit. The latter example uses the receiver itself and
 returns through the original stoup.
 
@@ -284,3 +288,40 @@ example (w : Tm sig .pure Γ (.base .val)) :
 ```
 
 [motion]: ../../../../../Silmaril/SSA/ContextsComparison/Motion/Thms.lean
+
+Build `+Silmaril.SSA.ContextsComparison.ActionRules.Thms` for the
+§4.8 extension. The suffix passes the actual result to the exit.
+For allocation, start with one owned cell at `l`. For free, add a
+distinct cell at `v`. Only absorption is asserted for free.
+
+```lean
+module
+import Silmaril.SSA.ContextsComparison.ActionRules.Thms
+
+open SSA SSA.Ref SSA.Std SSA.ContextsComparison
+open scoped SSA.ProdAlg
+
+example {Γ : Ctx sig} (f : SEOp) (v : Tm sig .pure Γ (sig.esrc f))
+    (e : Tm sig .pure Γ ((specs ℕ).sp f).G) (l : Tm sig .pure Γ (.base .loc)) (b : Bool) :
+    let Q := ptAny (𝔸 := ℕ) l
+    let P := (liftA (thr ℕ) Q).star ((liftA (thr ℕ) (((specs ℕ).sp f).preAt v e)).star .emp)
+    let L := LTyR.arr (sig.etrg f) (.top : CAssn (thr ℕ) (sig.etrg f :: Γ)) Fx.one
+    let r : CTm (thr ℕ) (sig.etrg f :: Γ) (.arr (sig.etrg f)) .reg := .app .stoup (.var .z)
+    let t := CTm.op f v (CTm.havoc Q.wk r)
+    CDer (specs ℕ) (eff ℕ) (ActionRules.Laws ℕ) (.eqReg b L (CTm.havoc Q t) t P) ∧
+      (f ≠ .free → PoolEqAt (CTm.havoc Q (.op f v r)) t P) := by
+  intro Q P L r t
+  have hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate := by
+    intro γ
+    rw [show Q = ptAny l from rfl, fam_ptAny_wk]
+    exact ptAnyF_determinate _
+  have h : CDer (specs ℕ) (eff ℕ) (ax ℕ) (.reg .part L.wk r
+      ((liftA (thr ℕ) Q.wk).star ((liftA (thr ℕ) (((specs ℕ).sp f).postAt v e)).star .emp)) Fx.one) :=
+    SSA.Std.CDer.exit .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial)
+  have hr := ActionRules.of_pinned h
+  refine ⟨ActionRules.absorb (F := .emp) v e hd hr, fun nf => ?_⟩
+  exact (ActionRules.region (ActionRules.exchange (F := .emp) (b := b) v e hd nf hr)).2.2
+```
+
+[action]: ../../../../../Silmaril/SSA/ContextsComparison/ActionRules/Thms.lean
+[schemata]: ../../../../../Silmaril/SSA/ContextsComparison/ActionRules/Defs.lean
