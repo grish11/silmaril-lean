@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.FairPools.Defs
 import Silmaril.Proofs.SSA.FairPools.Scheduling
 import Silmaril.Proofs.SSA.FairPools.Realization
+import Silmaril.Proofs.SSA.FairPools.Growth
 
 /-!
 # Fair growing pools in Neel Krishnaswami's concurrent SSA
@@ -35,5 +36,12 @@ without a bound on the population or the number of turns. -/
 theorem scheduled_iff : Scheduled m F a ↔ (∀ n, a n ∈ F n) ∧ m.fair (fun n i => i ∈ F n) a :=
   ⟨fun h => ⟨fun n => (h.choose_spec n).1.1, h.fair⟩,
     fun ⟨ha, hf⟩ => Proofs.fair_scheduled ha hf⟩
+
+/-- One newcomer per turn suffices for starvation under enabled-only
+ageing. This is a counterexample on availability traces. -/
+theorem ageing_starvation :
+    ∃ a z, Ageing (fun n => Finset.range (n + 2)) growing a z ∧
+      Often (fun n => 0 ∈ growing n) ∧ (∀ n, a n ≠ 0) :=
+  Proofs.starvation
 
 end SSA.FairPools
