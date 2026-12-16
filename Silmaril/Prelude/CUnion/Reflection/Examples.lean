@@ -73,16 +73,77 @@ example : ((treeOf Data).leafAt? [0,1]).map (·.offset) = some 1 := by decide +k
 example : (PointerMeta.fields Data (1 : Fin 3)).direct = [(0 : Fin 1)] := rfl
 example : (PointerMeta.fields Data (2 : Fin 3)).indirect = [(0 : Fin 1)] := rfl
 example : pointerInfo Data = .indirect := rfl
-example : PointerFree Number := rfl
+example : (PointerMeta.eitherPaths Data).map (PointerMeta.Path.ordinal Data) = [(1,0), (2,0)] :=
+  rfl
+example : (PointerMeta.directPaths Cell).map (PointerMeta.Path.ordinal Cell) = [(1,1)] := rfl
+example : PointerFree Number := inferInstance
 example : ¬ PointerFree Cell := by decide +kernel
 example : (PointerMeta.fields Cell (1 : Fin 2)).either = [(1 : Fin 2)] := rfl
 example : (PointerMeta.fields Event (0 : Fin 2)).summary = .free := rfl
-example : PointerMeta.Full Cell CScalar := ⟨by decide +kernel⟩
+example : PointerMeta.Full Cell CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
+    PointerMeta.FullIn abi Cell CScalar := inferInstance
 
 -- C pointer geometry in a 32-bit profile cannot certify a 64-bit address.
 example : CTypeLikeIn Target.i386SysV Data CScalar := inferInstance
 example : True := by
   fail_if_success have : PointerIn Target.i386SysV (TypedPtr UInt8) := inferInstance
+  trivial
+
+@[c_union]
+inductive EmptyArms where | first | second
+
+example : PointerFree EmptyArms := inferInstance
+example : PointerMeta.Full EmptyArms CScalar := inferInstance
+example : (layoutOf EmptyArms).toPair = (0, 1) := by decide +kernel
+
+structure Callback where
+  symbol : String
+
+instance : CLayout.HasType Callback := ⟨.leaf .pointer⟩
+
+@[c_union tagged UInt8 (custom = 5, absent = 0)]
+inductive Hook where
+  | absent
+  | custom (f : Callback)
+
+example : pointerInfo Hook = .unknown := rfl
+example : (PointerMeta.fields Hook (1 : Fin 2)).unknown = [(0 : Fin 1)] := rfl
+example : True := by
+  fail_if_success have : PointerFree Hook := inferInstance
+  fail_if_success have : PointerMeta.Full Hook CScalar := inferInstance
+  trivial
+
+instance : PointerDecl Callback := ⟨none, none⟩
+
+example : pointerInfo Hook = .indirect := rfl
+example : (PointerMeta.variants Hook).either = [(1 : Fin 2)] := rfl
+example : PointerMeta.Full Hook CScalar := inferInstance
+
+example : True := by
+  let _ : HasPointerInfo Hook := ⟨.free⟩
+  fail_if_success have : PointerMeta.Full Hook CScalar := inferInstance
+  trivial
+
+structure Custom where
+  x : UInt8
+
+instance : CLayout.HasType Custom := ⟨.leaf .unsignedChar⟩
+instance {A : Type} (abi : A) [ABI.Aligned abi CScalar] : HasLayoutTreeIn abi Custom CScalar :=
+  ⟨.leaf .signedChar (layoutIn abi Custom), rfl⟩
+
+@[c_union]
+inductive Mixed where
+  | custom (x : Custom)
+  | ptr (x : TypedPtr UInt8)
+
+example : (shapeOf Mixed).variants.count = 2 := rfl
+example : HasBinding Mixed CScalar := inferInstance
+example : pointerInfo Mixed = .indirect := rfl
+example : (PointerMeta.variants Mixed).unknown = [(0 : Fin 2)] := rfl
+example : True := by
+  fail_if_success have : CTypeLike Mixed CScalar := inferInstance
+  fail_if_success have : CTypeLikeIn Target.x86_64SysV Mixed CScalar := inferInstance
   trivial
 
 end Silmaril.CUnion.Reflection.Examples

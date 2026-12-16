@@ -77,15 +77,23 @@ private inductive Quoted where | «a.b»
 #guard_msgs in
 attribute [c_union tagged UInt8 (a.b = 2)] Quoted
 
+public inductive Clash where | item (n : UInt8)
+public def Clash.reflectedFields := 19
+
+/-- error: name 'Silmaril.CUnion.Diagnostics.Clash.reflectedFields' already exists -/
+#guard_msgs in
+attribute [c_union tagged UInt8 [7]] Clash
+
 -- Check actual declaration names (including private prefixes), even if a
 -- declaration would fail to elaborate or an asynchronous task left an axiom.
 open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
-  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted] do
+  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``Clash] do
     for suffix in [`variant, `reflectedArms, `payload, `tags, `tagValue, `record, `instHasType,
         `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn, `reflectedFields, `instHasShape,
         `instChildren, `instHasBinding, `instHasBindingIn, `instCTypeLike, `instCTypeLikeIn] do
+      if t == ``Clash && suffix == `reflectedFields then continue
       if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
 
 attribute [c_union tagged UInt8 (a.b = 3, b = 1, «a.b» = 2)] Shadow
