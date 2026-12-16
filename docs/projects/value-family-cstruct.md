@@ -1,0 +1,104 @@
+# C records over field families
+
+Use `Silmaril.ValueFamily.CStruct abi F` to collect exactly one value
+of `El F t` for each tag `t`. Its `get` field is a dependent function.
+The ABI and packing policy index the carrier. They do not change its
+values. The optional final argument `packed` defaults to `false`.
+
+| Import under `Silmaril.Prelude.ValueFamily` | Additional operations |
+| --- | --- |
+| [CStruct.Defs](../../Silmaril/Prelude/ValueFamily/CStruct/Defs.lean) | Project, assemble and convert values |
+| [CStruct.Layout](../../Silmaril/Prelude/ValueFamily/CStruct/Layout.lean) | Compute ordered placement and offsets |
+| [CStruct.Reflect](../../Silmaril/Prelude/ValueFamily/CStruct/Reflect.lean) | Select typed C trees, slots and providers |
+| [CStruct.Thms](../../Silmaril/Prelude/ValueFamily/CStruct/Thms.lean) | Compare placement with an existing record |
+| [CStruct.Pair](../../Silmaril/Prelude/ValueFamily/CStruct/Pair.lean) | Join and split values across concatenated families |
+
+## Choose the strength of the value interface
+
+With only `[Intersection T F]`, `CStruct.of abi F x` collects the
+projections of `x : T`. The tuple can omit information from the
+source. With a lawful `[Product T F]`, `CStruct.iso abi F T`
+additionally reconstructs the source, with both inverse laws.
+`LayoutIso T (CStruct abi F)` is inferable in this case.
+A partial product cannot justify this total inverse.
+
+The wrapper itself always supports `Intersection`, `ProjectField`
+and `Product`. It needs no ABI geometry, labels, order or byte codec
+for these operations. A family pullback can therefore use `Pull.lift`
+on the wrapper, even when the two layouts differ.
+
+## Select geometry
+
+`[Ordered F]` and `[FieldLayouts abi F]` give `CStruct.placement abi F`
+and `CStruct.offset abi F t`. A pointwise instance for
+`(t : Tag F) → HasLayoutIn abi (El F t)` suffices. For heterogeneous
+fields, tabulate the dictionaries by tag. Add `[FieldTrees abi F ι]`
+for trees certified against those **same** dictionaries.
+
+The default uses the ABI recorded on the wrapper. The explicit instance
+is for that same ABI. For a different profile, convert to a wrapper
+indexed by the new ABI and supply its field layouts. A nested wrapper
+must also support its enclosing profile. Packing affects only immediate
+members. A packed record can contain a natural record with internal or
+tail padding.
+
+`[Labels F]` and `[Ordered F]` yield `orderedSlots F` with the original
+tag type as its index. `label? F t` distinguishes absent labels from
+present empty strings. For C display only, an absent label becomes
+`#` followed by its ordinal. These display names can collide. Use
+tags, certified indices or a unique label for addressing.
+
+## Reuse a selected record
+
+For a reflected record, let `s` be its field slots and
+`ps : CReflect.FieldProviders (.explicit abi) ι s` the actual
+`CTypeLikeIn.providers` table. A `SlotMap F s` certifies type, ordinal
+and optional label agreement. Select the two dictionaries together.
+
+```lean
+module
+import Silmaril.Prelude.ValueFamily.CStruct.Thms
+
+open Silmaril ValueFamily CReflect
+
+example {A ι : Type} (abi : A) (F : Type) [Family.{0,0,0} F]
+    [Ordered F] [Labels F] (s : Slots) [SlotMap F s]
+    (ps : FieldProviders (.explicit abi) ι s) (t : Tag F) :
+    letI := FieldLayouts.ofProviders abi F ps
+    letI := FieldTrees.ofProviders abi F ps
+    fieldProvider abi F t = SlotMap.atProvider F ps t :=
+  fieldProvider_ofProviders abi F ps t
+```
+
+For a record group `g`, the second component of the record’s typed
+agreement proves `∀ i, (ps i).matches (g.member i)`. With the group’s
+own packing flag, `placement_ofProviders` recovers the entire ordered
+placement. `layout_ofProviders`, `offset_ofProviders` and
+`member_ofProviders` specialize the result. For independently selected
+layouts, `placement_eq` requires actual member geometry agreement.
+
+## Flatten values and recompute placement
+
+`Pair F G` orders all left fields before the right fields.
+`CStruct.pairIso abi F G` joins two values and splits the result with
+two inverse laws. Each record can select its own packing policy.
+A value isomorphism supplies no byte encoding, layout equality or
+permission to reinterpret memory.
+
+The [padding example](../../Silmaril/Prelude/ValueFamily/CStruct/Examples.lean)
+uses a header with a 32-bit number and an 8-bit flag, followed by a
+one-byte mode. On x86-64 System V the natural header occupies 8 bytes,
+including 3 bytes of tail padding.
+
+| Representation | Mode offset | Total size |
+| --- | ---: | ---: |
+| Natural nested records | 8 | 12 |
+| Natural flat record | 5 | 8 |
+| Packed flat record | 5 | 6 |
+
+## Check the proofs
+
+```sh
+lake build --wfail +Silmaril.Prelude.ValueFamily.CStruct.Axioms
+lake env leanchecker --fresh Silmaril.Prelude.ValueFamily.CStruct.Axioms
+```
