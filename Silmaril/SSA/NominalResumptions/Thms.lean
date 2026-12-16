@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.NominalResumptions.AccessibleExtension
 public import Silmaril.SSA.NominalResumptions.Obstruction
 public import Silmaril.SSA.NominalResumptions.Runs
+public import Silmaril.SSA.NominalResumptions.Strength
 
 /-!
 # Bounded nominal resumption layers
@@ -18,4 +19,6 @@ For lawful bases, `Display.resumptions` gives final coalgebras,
 proves the universal property of the extension.
 `accessible_hasTerminal` and `accessibleResumptions` give an independent
 existence proof for arbitrary accessible nominal endofunctors and bases.
+`Early.resumption_no_pairing` rules out cartesian strength for individually
+invariant frame families, independently of the sequencing operations.
 -/

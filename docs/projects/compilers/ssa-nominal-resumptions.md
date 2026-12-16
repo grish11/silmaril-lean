@@ -126,6 +126,35 @@ uses auxiliary states retained in the observations. Neither the image theorem
 for separating tests nor `segment_final` for one named environment identifies
 the quotient with the coalgebra proved terminal here.
 
+### The claim about strength
+
+For the individually invariant reading of §2,
+[`Early.base_no_pairing`, `Early.resumption_no_pairing`](../../../Silmaril/SSA/NominalResumptions/Strength.lean)
+refute the assertion of cartesian strength in §§2–3 **for any choice of
+monad operations**. These results require at least one input part. They
+hold for every bound, even an empty bound, and up to equivariant
+isomorphism of carriers.
+
+* Take two different atoms `a` and `b`. If their returns are equal, the
+  strength equation on pure inputs identifies the returns of `(a, a)`
+  and `(a, b)`. Equality of atoms is an equivariant test. It selects
+  between any two invariant computation values. Naturality of the
+  monad unit and left unit recover the selected value after the test.
+  Hence two distinct such values force the unit to distinguish atoms
+  (`injective_atom_unit`).
+* The all-fault family and the family with no faults or observations
+  are invariant and distinct. Yet every equivariant map from atoms to
+  individually invariant families is constant. By Lambek's lemma the
+  terminal resumption at the atoms is isomorphic to one such layer, so
+  the same contradiction applies there.
+
+[`PairsAtoms`](../../../Silmaril/SSA/NominalResumptions/Pairing.lean)
+asks for just the unit equation of strength at the cartesian product of
+atoms. Even a function without equivariance cannot satisfy it here. The
+argument uses the diagonal pair, so it does not apply to a product
+restricted to fresh pairs. It also does not rule out a strong monad
+with finitely supported families and corrected operations.
+
 ## The corrected coproduct
 
 Let `N = nodes Fml` and let `T` be a complete Elgot monad on the nominal
@@ -211,4 +240,13 @@ example (K : Type) (fixed : Bool) :
 example (T : Total A) [T.obj.monad.toFunctor.IsAccessible.{0}] :
     HasBinaryCoproduct T (free Fml) :=
   accessible_hasBinaryCoproduct Fml T
+
+example (K : Type) (h : H) (M : CategoryTheory.Monad (NomSet A))
+    (e : M.toFunctor ≅ (Early.frames fit K true).functor) : ¬ PairsAtoms A M :=
+  Early.base_no_pairing M fit K h e
+
+example (h : H) (K : Type) (M : CategoryTheory.Monad (NomSet A))
+    (C : Endofunctor.Coalgebra ((Early.frames fit K true).layer Fml (atoms A)))
+    (c : IsTerminal C) (e : M.obj (atoms A) ≅ C.V) : ¬ PairsAtoms A M :=
+  Early.resumption_no_pairing M fit K h Fml C c e
 ```
