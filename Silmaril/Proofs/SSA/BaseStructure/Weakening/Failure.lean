@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.BaseStructure.Weakening.Defs
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Terms
+import Silmaril.Proofs.SSA.BaseStructure.Weakening.Semantics
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Rules
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Code
 
@@ -73,20 +74,13 @@ theorem separates (r : RTm (Std.model 𝔸) [] (.arr (.base .val)) .reg) :
 theorem open_equation_underivable (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     ¬ Der (specs 𝔸) (HeapTypicality.effects 𝔸) (wk (.base Std.SBase.loc) (equation 𝔸)) := by
   intro d
-  have d' := redirect_der d .z
-  have h := Der.sound (Sg := specs 𝔸) Std.equivariant Std.noInvent Heap.w1 Std.w2 (specs_valid 𝔸)
-    (fun _ _ _ _ h => h.elim) d'
+  have h := sound (redirect_der d .z)
   exact separates (RTm.specTm .emp (result 𝔸)) h.2.2
 
 /-- The weakened equation is true in the standard machine. -/
 theorem open_equation_valid (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     (wk (.base Std.SBase.loc) (equation 𝔸)).Valid := by
-  have h := Der.sound (Sg := specs 𝔸) Std.equivariant Std.noInvent Heap.w1 Std.w2
-    (specs_valid 𝔸) (fun _ _ _ _ h => h.elim) (closed_equation 𝔸)
-  simp only [equation, Judg.Valid] at h
-  have h' := h.substS (Subst.ofRen (Ren.wk (A := N)))
-  simpa only [wk, equation, Judg.Valid, LTyR.substS_ofRen, ← LTyR.wk_eq_ren,
-    Assn.substS_ofRen, ← Assn.wk_eq_ren, ← wk_eq_subst] using h'
+  exact valid_wk (heapSubst 𝔸) (sound (closed_equation 𝔸)) N
 
 /-- Every proof of this closed equation uses replacement. -/
 theorem replace_needed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :

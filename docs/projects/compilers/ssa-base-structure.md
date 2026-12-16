@@ -81,7 +81,7 @@ be the new variable, invalidating the exit's freshness promise.
 ### Counterexample to general weakening (§1.3)
 
 Import [`Silmaril.SSA.BaseStructure.Weakening.Thms`](../../../Silmaril/SSA/BaseStructure/Weakening/Thms.lean).
-This new counterexample refutes S2 for region equations in the pinned
+This new counterexample refutes S2 for all four forms of the pinned
 judgment with general valid specifications. It uses Krishnaswami’s
 standard machine, `HeapTypicality.effects` and the empty region axiom
 set. Only the allocation postcondition changes. The allocated cell
@@ -114,10 +114,46 @@ outcome. A closed region on the empty heap has no free names in
 any outcome. Soundness would require agreement.
 
 `Weakening.replace_needed` applies positive weakening to rule out
-any proof of the closed equation omitting `replace`. The example
-leaves open S2 for the unchanged `Std.specs` and for typings
-alone. It also leaves open whether the restriction on the inserted
-typing in S4 can be relaxed.
+any proof of the closed equation omitting `replace`.
+
+#### Typings can lose determinism
+
+Let the scheduler choose between the code above and a direct return
+of a newly generated pointer. Both branches meet the closed
+one-name postcondition. The choice is total and nonblocking, so
+`replace` equates it to the same specification. Transitivity and
+`eqEffectReg` give the choice the deterministic effect of the
+first implementation.
+
+After redirection, the first branch returns the added name and the
+second still returns a private name. Both branches have an exit.
+The scheduler can step to either branch without binding any names.
+Determinism of the choice would force agreement of the branches
+in every frame, contradicting `separates`. Abstraction over a unit
+argument gives the two label examples.
+
+| Judgment | Derivable in the empty context | Excluded after adding a location |
+| --- | --- | --- |
+| Region equation | `closed_equation` | `open_equation_underivable` |
+| Label equation | `closed_label_equation` | `open_label_equation_underivable` |
+| Region typing | `region_total` | `no_region_det` |
+| Label typing | `label_total` | `no_label_det` |
+
+These names are in `SSA.BaseStructure.Weakening`. The two typing
+conclusions exclude every effect promising determinism in either
+mode. `label_replace_needed` shows that even the closed total label
+has no proof at its stated effect omitting `replace`.
+
+For any `EffectSubst`, `valid_subst` and `valid_wk` transport
+**semantic validity** of all four judgments without requiring
+equality of supports. Apply them to `sound` of a closed derivation
+to recover validity of the original weakened judgment. The
+nondeterministic behavior above concerns the modified program.
+
+S2 for the unchanged `Std.specs` remains open here. The typing
+examples do not rule out weakening with a loss of effect information.
+Whether S4 can dispense with its restriction on the inserted typing
+is also open.
 
 Build with `lake build --wfail +Silmaril.SSA.BaseStructure.Weakening.Thms`
 and replay with `lake env leanchecker --fresh Silmaril.SSA.BaseStructure.Weakening.Thms`.

@@ -229,8 +229,7 @@ private theorem branch_type :
 theorem direct_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     ∃ ε : Fx, ValidReg (I := Std.model 𝔸) .tot (.arr (.base Std.SBase.val) .top Fx.one)
       (forward (direct 𝔸)) .emp ε := by
-  exact ⟨_, Der.sound (Sg := specs 𝔸) Std.equivariant Std.noInvent Heap.w1 Std.w2
-    (specs_valid 𝔸) (fun _ _ _ _ h => h.elim) (forward_type direct_type)⟩
+  exact ⟨_, sound (forward_type direct_type)⟩
 
 /-- Replacement identifies both closed implementations with the same specification. -/
 theorem region_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
@@ -245,7 +244,7 @@ theorem region_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
 theorem label_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelTyping 𝔸 .tot Fx.detNb) := by
   refine .lam (𝓔 := HeapTypicality.effects 𝔸) (ε := Fx.detNb) ?_
-  exact (weaken_nameFree (heapSubst 𝔸) (region_total 𝔸) U unit_support)
+  exact weaken_nameFree (heapSubst 𝔸) (region_total 𝔸) U unit_support
 
 theorem closed_label_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelEquation 𝔸) := by
