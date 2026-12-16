@@ -1,8 +1,9 @@
 module
 
 import Silmaril.SSA.RefillCalculus.Thms
+import Silmaril.SSA.RefillCalculus.Separation.Thms
 
-/-! Clients on the standard heap of Neel Krishnaswami's λ_lab.
+/-! Standard heap and two-color token clients of Neel Krishnaswami's λ_lab.
 The small signature contains no heap optimization equations. -/
 
 namespace SSA.RefillCalculus.Client
@@ -53,3 +54,22 @@ example (P Q : Assn (model ℕ) [loc]) (q : Silmaril.SSA.FixIgnores.Precise Q) :
   removal_absorbs equivariant noInvent Heap.w1 SSA.Std.w2 (heapSubst ℕ) q
 
 end SSA.RefillCalculus.Client
+
+namespace SSA.RefillCalculus.Separation.Client
+
+open Ref ResetSeparation ResetSimulation Silmaril.SSA.FixIgnores
+
+-- The local separation needs no signature equations in the base.
+example :
+    let K := rest (Assn.emp : Assn I [U])
+    EqLab K (hv Q (remove Q .stoup)) (remove Q .stoup) M ∧
+      ¬ Der bare E (.eqLab K (hv Q (remove Q .stoup)) (remove Q .stoup) M) ∧
+      Der (extend bare) E (.eqLab K (hv Q (remove Q .stoup)) (remove Q .stoup) M) :=
+  ⟨removal_valid, not_removal_bare, removal_extended⟩
+
+-- For the loop, the base signature here includes the validated round rule.
+example : ¬ Der sg E (.eqLab (M (Γ := [])) loop (hv Q loop) M) ∧
+    Der (extend sg) E (.eqLab (M (Γ := [])) loop (hv Q loop) M) :=
+  ⟨not_derivable, loop_extended⟩
+
+end SSA.RefillCalculus.Separation.Client

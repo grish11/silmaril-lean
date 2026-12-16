@@ -69,6 +69,7 @@ determinate removal, an independent action precondition and both
 threaded validities. They give typed and pool equality with an arbitrary
 suffix. The abstract laws require locality and nonempty responses on
 defined steps. Exchange also uses `NoFree`, absorption uses W2.
+The [pinned derivations](havoc-derivations.md) give the syntactic cases.
 
 ### Which hypotheses matter?
 
@@ -172,12 +173,31 @@ local ghost steps before substituting the original loop. The body and
 handler never need to cross a value binder. The [client][spin] takes a
 location argument and checks a live, divergent loop.
 
-**Residual.** [`absorption_valid`][valid] proves the local equation
-including both triples for every precise part under equivariance, no
-invention, W1 and W2. Deriving it for arbitrary precise predicates
-in the pinned calculus remains open. The heap derivation uses two
-validated signature schemas absent from the empty `Std.specs.ax`.
-Unrestricted M9 derivability in the pinned calculus remains open.
+### Where the original rules stop
+
+**Defined M9 fails as a uniform derivation rule.** In the
+[two-color token model](reset-separation.md),
+`SSA.ResetSeparation.counterexample` supplies precision, the printed
+premise, both loop typings, semantic validity and underivability of
+the conclusion. All five programs type-check with an empty equation
+table. The premise uses **one** independently validated loop-free
+signature equation. The auxiliary clock tests all base derivations.
+It changes the ghost transitions and cannot refute nominal validity.
+
+The [local separation](../../../../../Silmaril/SSA/RefillCalculus/Separation/Thms.lean)
+locates the missing step in the proof above. Under equivariance,
+no invention, W1 and W2, [`absorption_valid`][valid] proves that
+resetting a precise part before removing it has the same outcomes as
+removal alone. A derivation for the token would give M9 by
+`fix_endpoints`. Hence `not_removal` excludes that derivation in the
+one-equation signature, and `not_removal_bare` excludes it even with
+an empty table. `removal_extended` and `loop_extended` derive the
+two conclusions in the respective refill extensions below.
+
+**Limit.** This does not establish the M9 premise with the bare
+token signature. It leaves M9 admissibility in the fixed standard
+heap `Std.specs` open. The addressed-cell proof uses two validated
+schemas absent from the empty `Std.specs.ax`.
 
 ### A sound rule for refilling vacated space
 
