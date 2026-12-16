@@ -34,8 +34,34 @@ the calculus. Import [ResourceLaws.Thms][api] for the new
 | Base §§3.8, 4.8. Fresh inhale and refill in the calculus. | [Derivation][der] gives `derive_new_inhale` from one continuation typing on **all** arguments. [Write][write] derives a total fresh-cell program and a total refill before a typed continuation. `cell_room` suffices even though the address may be occupied on unrelated inputs. The later [thread rules](../concurrent.md#judgements) omit these total constructors. A fresh-only continuation typing does not in general type an inhale. |
 | Theory §5.3. Endpoint triples alone do not justify havoc. | [Balance.counterexample][neg] uses an integer separation algebra. Two refills of the imprecise part {0, 1} can increase the balance by two. One cannot. Both triples hold with every frame. This also refutes absorption with identical parts. With precision, `havoc_typed`, `havoc_cong` and `havoc_idem` construct base derivations. |
 | Theory §§5.4, 8.4. When can a refill block or be discarded? | [Refill][refill] proves `inhale_iff` (a compatible witness exists) and `room_iff` (at every remainder). The removed part witnesses room for havoc. `cancel_at` needs room only at the actual remainder. `discard_refill` erases the middle inhale and following exhale if the refill entails the second removed predicate, both removed predicates are precise and the first removal makes room. This is a semantic law with arbitrary supported tail. |
-| Base §§4.7–8, theory §5.4. Standard heap and general I5. | [Specs][specs] validates the contracts. [HeapAlong][along] covers the six heap rewrites, read/observe, allocation/new, free/exhale, write/havoc and havoc/free. `write_refill` and `havoc_write` cover every payload in fixed frames. [Rules][rules] proves `past_op` for any precise part and separate valid action with I9. It retains the **second** havoc. `exchange_op` needs `ReflectsFit` to omit it. `standard_exchange` discharges this for read, write, allocation and choice. Both general laws use equivariance, no invention and W1. `past_op` also uses W2. The port treats I5 as signature equations. |
+| Base §§4.7–8, theory §5.4. Heap equations. | [Specs][specs] validates the contracts. [HeapAlong][along] covers the six heap rewrites, read/observe, allocation/new, free/exhale, write/havoc and havoc/free. `write_refill` and `havoc_write` cover every payload in fixed frames. [RuleCorrespondence](rules.md) recovers read, same-value write and allocation/free using ghost equations. See [refilling vacated space](#a-sound-rule-for-refilling-vacated-space) for the remaining three. |
 | Theory §0.2 item 4. Freeing unrelated space can change a precise refill. | [`LocalOutcomes.havoc_free`][free] compares one exit with two. [SpawnLaws.Havoc](../../../../../Silmaril/SSA/SpawnLaws/Havoc/Thms.lean) checks precision and the typed example. This differs from absorbing a havoc by freeing the **same** cell. [Heap interference](../../ssa-heap-interference.md) refutes exhale/inhale, write/refill and havoc/write at the concurrent pool observation, since another thread can take the released cell. |
+
+### I5 for one call
+
+Theory §§0.5 and 5.4 distinguish exact framing (I9), freeing
+space and binding names. The two sequential equations are
+signature conditions. [Rules][rules] proves them under the
+following sufficient hypotheses.
+
+* The precise part and the action precondition must be owned
+  separately. The specification is valid. `step_local_iff` identifies
+  I9 at a successful primitive input with `LocalAt`. `past_local`
+  and `exchange_local` need this only at the given call and contract
+  arguments. `past_op` and `exchange_op` use signature-wide I9.
+* With equivariance, no invention and W1, `exchange_local` moves
+  a single havoc across a call that reflects compatibility
+  (`ReflectsFit`). `standard_exchange` applies to read, write,
+  allocation and choice. With W2, `past_local` drops the first
+  havoc and **retains the second**, even when the action frees.
+  `typed_agreement` gives `EqReg` from either endpoint triple.
+* [`standard_unbound` and `allocates`][names] verify the separate
+  name clauses of I5 and I7. Exactly the nonfresh standard actions
+  have only outcomes representable with empty binders.
+  `freshness_independent` drops the allocation flag, keeping the
+  same machine, valid contracts and I9. Allocation still binds
+  its result. Thus those hypotheses alone do not certify an
+  arbitrary signature's flags.
 
 The threaded [motion laws][motion] allow frames to change. Their
 `standard_commute` (excluding free) and `standard_past` require
@@ -217,6 +243,7 @@ lake env leanchecker --fresh Silmaril.SSA.RefillCalculus.Thms
 [loop]: ../../../../../Silmaril/SSA/ResourceLaws/Loop/Thms.lean
 [cell]: ../../../../../Silmaril/SSA/ResourceLaws/Cell/Thms.lean
 [refill]: ../../../../../Silmaril/SSA/ResourceLaws/Refill/Thms.lean
+[names]: ../../../../../Silmaril/SSA/ResourceLaws/Names/Thms.lean
 [rules]: ../../../../../Silmaril/SSA/ResourceLaws/Rules/Thms.lean
 [step]: ../../../../../Silmaril/SSA/Krishnaswami/Ghost/Step/Defs.lean
 [triples]: ../../../../../Silmaril/SSA/Krishnaswami/Ghost/Triples/Thms.lean
