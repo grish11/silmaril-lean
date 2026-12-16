@@ -11,6 +11,8 @@ import Silmaril.Proofs.SSA.RefinedConcurrent.Fork
 
 import Silmaril.Proofs.SSA.RefinedConcurrent.Transport
 
+import Silmaril.Proofs.SSA.RefinedConcurrent.Separate
+
 /-!
 # Substitution and local value replacement in the concurrent calculus
 
@@ -330,6 +332,43 @@ theorem rewrite_left (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l .reg) (hv
     (h : Updated Sg 𝓔 Ax true false (.reg .part L (body.subst₁ v) U ε)) :
     Updated Sg 𝓔 Ax true false (.eqReg b L (body.subst₁ v) (body.subst₁ w) U) :=
   Proofs.rewrite_left hC body hv h
+
+end
+/-! ## S7. Necessity of the fork premise -/
+
+section
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Ref.Model 𝔸 S W} {T : ThrModel I} {Γ Δ : Ctx S} {l k : S.LTy} {P : S.CTy}
+
+variable {Sg : Specs I} {𝓔 : CEffAlg T} {Ax : CAx T} {share eqfx : Bool}
+
+/-- In total mode even the revised rules test inhale availability at
+    environments excluded by the precondition. -/
+theorem total_rewrite_fails (Sg : Specs I) (𝓔 : CEffAlg T) (Ax : CAx T) :
+    let B : S.Ty := .sum .unit .unit
+    ∃ (v w : Tm S .pure [B] B) (r : CTm T [B, B] (.arr .unit) .reg)
+      (U : CAssn T [B]) (ε : 𝓔.E [B]),
+      (∃ γ, (U.sat γ).Nonempty) ∧ EqualAt U v w ∧
+      Updated Sg 𝓔 Ax true false (.reg .tot (.arr .unit .top Fx.one) (r.subst₁ v) U ε) ∧
+      ∀ eqfx L δ, ¬ Updated Sg 𝓔 Ax true eqfx (.reg .tot L (r.subst₁ w) U δ) :=
+  Proofs.total_rewrite_fails Sg 𝓔 Ax
+
+variable {Γ₀ : Ctx Std.sig}
+
+/-- Local checks alone lose the frame's pure facts in a fork.
+    Sharing those facts types both instances at exactly the same effect. -/
+theorem fork_separates (Sg : Specs (Std.model 𝔸)) (𝓔 : CEffAlg (Std.thr 𝔸)) (Ax : CAx (Std.thr 𝔸))
+    (hC : 𝓔.ThreadCongr) :
+    let B : Std.sig.Ty := .sum .unit .unit
+    let L := LTyR.arr (I := (Std.thr 𝔸).parts) .unit .top Fx.one
+    ∃ (v w : Tm Std.sig .pure [B] B) (r : CTm (Std.thr 𝔸) [B, B] (.arr .unit) .reg)
+      (U : CAssn (Std.thr 𝔸) [B]) (ε : 𝓔.E [B]),
+      (∃ γ, (U.sat γ).Nonempty) ∧ EqualAt U v w ∧
+      (∀ share, Updated Sg 𝓔 Ax share false (.reg .part L (r.subst₁ v) U ε)) ∧
+      (∀ eqfx μ K δ, ¬ Updated Sg 𝓔 Ax false eqfx (.reg μ K (r.subst₁ w) U δ)) ∧
+      Updated Sg 𝓔 Ax true false (.reg .part L (r.subst₁ w) U ε) :=
+  Proofs.fork_separates Sg 𝓔 Ax hC
 
 end
 end SSA.RefinedConcurrent
