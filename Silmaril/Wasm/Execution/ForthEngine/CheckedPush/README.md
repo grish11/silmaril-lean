@@ -73,6 +73,11 @@ and prove contracts for the emitted instructions. Check exact decoder
 equality for the assembled [module](../Module/README.md). Validation
 establishes typing. The contracts establish behavior. This also allows
 an external compiler to propose bytes without trusting its translation.
+[`WatCert`](../../../JcoTool/WatCert/Thms.lean) connects accepted WAT
+and bytes to the same module. A [`CheckedPass`](../../../Binaryen/PassAPI/Checked.lean)
+requires a proof that its checker preserves a chosen relation. To accept
+a different instruction sequence, the relation must cover the observable
+results and store changes of interest.
 
 | Method | Coverage and obligations |
 | --- | --- |
@@ -80,6 +85,7 @@ an external compiler to propose bytes without trusting its translation.
 | [`Logic.VC`](../../../Logic/VC/Defs.lean) | Handles structured control, direct calls with contracts and in-bounds integer memory accesses. [`VCTotal`](../../../Logic/VCTotal/Thms.lean) supports cuts and loop-free total proofs. A failed store, grow or indirect call gives no `exec1` successor for the generator. |
 | [`Auto.VCGen2`](../../../Auto/VCGen2/Thms.lean) | Names intermediate values and memories, generates bounds conditions for memory 0 and supports loop variants. On this body it generates five bounds obligations and two arm postconditions. Its function contract excludes traps and throws. Growth and indirect calls are outside the fragment. |
 | [`Logic.Words`](../../../Logic/Words/Thms.lean) and [`Wp`](../../../Logic/Instr/Thms.lean) | Compose total or partial rules directly on the body. `Wp.intStore_oob` covers the trapping path. `Wp.memoryGrow` requires continuations for every permitted success and refusal. `Wp.callIndirect` reduces to table lookup, reference cast and call. |
+| [`Cfg.Region`](../../../Cfg/Region/Thms.lean) | Big-step rules for structured Core, with `run_append_iff`, finite adequacy and a separate divergence theorem. Memory instructions use their own Core reductions. For indirect calls, the proofs require a sound and complete call relation with guards at reachable sites. |
 | [Core inversion](../../Core/Inversion/Structured/Thms.lean) | `if_seq_inv` splits a stopped run under a lower stack and arbitrary suffix when the chosen arm can only stop with values. Counted versions leave fewer steps for induction. Use [call inversion](../../Core/Entry/Invocation/Thms.lean) to retain the callee's post-store, including abrupt exits. |
 
 For [allocation](../Room/Thms.lean) and [registered calls](../Register/Thms.lean),
