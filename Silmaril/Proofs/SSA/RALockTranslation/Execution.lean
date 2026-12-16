@@ -128,7 +128,8 @@ private theorem read_cases {h k : Heap A} (hf : F.Determinate) (hk : k ∈ F.sat
   erw [← Tree.node_eq_bind] at h₄
   have hout : orFault (exhaleSet f u) = some {Res.mk ∅ ((), p')} := by
     rw [exhaleSet_eq (resource_determinate l hf) hj'' hg WStore.w1, orFault_singleton]
-  have hgive := Step.node_empty (M := raLockM A (Val A) One) (a := ⟨.inl (.inr (.exhale ())), f⟩) (b := ()) (w := u) h₄ hout (Set.mem_singleton _)
+  have hgive := Step.node_empty (M := raLockM A (Val A) One) (a := ⟨.inl (.inr (.exhale ())), f⟩) (b := ())
+    (w := u) h₄ hout (Set.mem_singleton _)
   refine ⟨n, p', hd.mono_right Finset.subset_union_right, hp', ?_⟩
   erw [Tree.node_eq_bind] at hread hfork hgive
   have ex := Exits.step htake (Exits.step hjoin (Exits.step hread
