@@ -81,5 +81,15 @@ def toPower (f : Term K X (.fn A (.hom P Q))) : Term K X (.hom P (.pow A Q)) :=
 def fromPower (f : Term K X (.hom P (.pow A Q))) : Term K X (.fn A (.hom P Q)) :=
   .lam (.seq (.comp .fst f) (.comp .snd .ev))
 
+/-- Run a procedure, move to the second port, then exit on the next pass. -/
+def twoStep (p q : Ports S.Base) (t : Term K X (.hom p.returns q.returns)) :
+    Term K X (.hom (.branch p q : Ports _).returns q.returns) :=
+  .iter (.branch p q) q (.casesC (.seq t (.seq .inrC .inrC)) .inlC)
+
+/-- Two labels. The first uses the feedback label, which delegates to the external one. -/
+def twoLabels (p q : Ports S.Base) (t : Term K X (.hom q.labels p.labels)) :
+    Term K X (.hom q.labels (.branch p q : Ports _).labels) :=
+  .fix q (.branch p q) (.pairC (.seq (.seq .sndC .sndC) t) .fstC)
+
 end Term
 end Silmaril.SSA.HigherEEC
