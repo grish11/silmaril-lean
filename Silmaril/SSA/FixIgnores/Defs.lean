@@ -26,6 +26,9 @@ variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [
 def Precise (Q : Assn I Γ) : Prop :=
   ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate
 
+/-- Loop invariant with label effects forgotten, as in an equality judgement. -/
+def inv (P Q : Assn I (A :: Γ)) : LTyR I Γ (.arr A) := .arr A (P.star Q) Fx.none
+
 /-- Enter the label at the same argument after exhaling and refilling Q. -/
 def hv (Q : Assn I (A :: Γ)) (t : RTm I Γ l (.lab (.arr A))) : RTm I Γ l (.lab (.arr A)) :=
   .lam (RTm.havoc Q (.app t.wk (.var .z)))
