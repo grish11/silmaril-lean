@@ -54,6 +54,16 @@ theorem local_of_noInhale {r : RTm I Γ l .reg} (hn : NoInhale r) (ht : r.Thr) (
     Machine.Acts (fun a => Machine.GLocal (TyDen I.base) I.mach a ∨ a = I.sch.ch) (r.den γ) :=
   Proofs.local_of_noInhale hn ht γ
 
+/-- Without inhale, progress of base actions excludes every reachable blocked step. -/
+theorem unblocked_reg (p : Progress I) {r : RTm I Γ l .reg}
+    (n : NoInhale r) (γ : I.env Γ) (w : W) : ¬ I.M.Blocked (r.den γ) w :=
+  Proofs.unblocked_reg p n γ w
+
+/-- The same conclusion holds for every input of a label. -/
+theorem unblocked_lab (p : Progress I) {k : S.LTy} {t : RTm I Γ l (.lab k)}
+    (n : NoInhale t) (γ : I.env Γ) (x : I.lab k) (w : W) : ¬ I.M.Blocked (t.den γ x) w :=
+  Proofs.unblocked_lab p n γ x w
+
 section Parallel
 
 variable {A B : S.Ty}
