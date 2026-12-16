@@ -61,11 +61,11 @@ theorem observe_injective : Function.Injective (observe (X := X) H) := Subtype.v
 
 theorem observe_ret (x : X) : observe H ((model H).ret x) = toPool M sem (FsTree.ret x) := rfl
 
-/-- Any eligible representative of the first computation works. -/
+/-- Any safe representative and any safe lift of an admissible continuation work. -/
 theorem observe_bind {v : (model H).T X} (hm : Safe M sem m) (eq : toPool M sem m = observe H v)
-    (hf : Represents f a) :
+    (hf : Adm f) (ha : Lift (fun x => (f x).val) a) :
     observe H ((model H).bind v f) = toPool M sem (FsTree.bind m a) :=
-  bind_eq H hm eq hf
+  (bind_val H v hf).trans (QuotientIteration.bind_eq H v.eligible hm eq ha)
 
 /-- Compute with any safe lift of the admissible family, including
 a lift for which no return bound has been proved. -/
@@ -73,5 +73,11 @@ theorem observe_dagger {k : X → Comp M sem (Y ⊕ X)} (hk : Adm k) {c}
     (hc : Lift (fun i => (k i).val) c) (x : X) :
     observe H ((model H).dagger k x) = toPool M sem (FsTree.dagger c x) :=
   (dagger_val H hk x).trans ((Lift.dagger H (f := arrow k hk) hc).2 x).2.symm
+
+/-- The restricted model admits every safe arrow with discrete results. -/
+theorem covers_discrete (discrete : ∀ (π : FinPerm 𝔸) (y : Y), π • y = y) (k : Arrow M sem X Y) :
+    ∃ f : X → (model H).T Y, (model H).Adm f ∧ ∀ x, observe H (f x) = k.run x := by
+  have bd := lift_discrete H discrete k.rep_spec
+  exact ⟨realize k.rep_spec bd, ⟨_, represents_realize k.rep_spec bd⟩, fun _ => rfl⟩
 
 end Silmaril.SSA.QuotientIteration.Bounded

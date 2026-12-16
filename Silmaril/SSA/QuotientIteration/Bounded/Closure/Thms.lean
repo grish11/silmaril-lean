@@ -78,4 +78,9 @@ theorem dagger_of_bound (H : Hypotheses M sem) {f : Arrow M sem X (Y ⊕ X)} {g 
     (z : Z) : (Arrow.dagger H f).run (t z) = (Arrow.dagger H g).run z :=
   Proofs.dagger_of_bound H hc bd ht sq z
 
+/-- Every safe lift with discrete results admits a bound. -/
+theorem lift_discrete (H : Hypotheses M sem) (discrete : ∀ (π : FinPerm 𝔸) (y : Y), π • y = y)
+    {f : X → PoolClass M sem Y} (ha : Lift f a) : ∃ s, Bound M sem s a :=
+  Proofs.lift_discrete H discrete ha
+
 end Silmaril.SSA.QuotientIteration.Bounded

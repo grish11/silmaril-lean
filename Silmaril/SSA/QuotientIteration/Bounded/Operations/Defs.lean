@@ -46,4 +46,18 @@ noncomputable def bottom : Comp M sem X :=
   proj (s := ∅) (m := ⟨⊥, ∅, fun π _ => Tree.smul_bot π⟩)
     (fun D p _ => Machine.safeD_bot _ _ D p)
 
+/-- Use an existing safe arrow on its original classes once it has
+a single supported lift with a bound. -/
+def realize {k : Arrow M sem X Y} (ha : Lift k.run a) (bd : ∃ s, Bound M sem s a) (x : X) :
+    Comp M sem Y :=
+  ⟨k.run x, by obtain ⟨s, hs⟩ := bd; exact ⟨s ∪ supp x, a x, hs.returns x, (ha.2 x).2⟩⟩
+
+theorem represents_realize {k : Arrow M sem X Y} (ha : Lift k.run a) (bd : ∃ s, Bound M sem s a) :
+    Represents (realize ha bd) a :=
+  ⟨bd, fun x => (ha.2 x).2⟩
+
+theorem arrow_realize {k : Arrow M sem X Y} (ha : Lift k.run a) (bd : ∃ s, Bound M sem s a) :
+    arrow (realize ha bd) ⟨_, represents_realize ha bd⟩ = k :=
+  Arrow.ext (fun _ => rfl)
+
 end Silmaril.SSA.QuotientIteration.Bounded

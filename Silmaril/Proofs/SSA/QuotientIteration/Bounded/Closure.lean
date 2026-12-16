@@ -102,4 +102,11 @@ theorem dagger_of_bound (H : Hypotheses M sem) {f : Arrow M sem X (Y ⊕ X)} {g 
     · trivial
     · exact fun π fix => Sum.inr.inj (h π fix)
 
+theorem lift_discrete (H : Hypotheses M sem) (discrete : ∀ (π : FinPerm 𝔸) (y : Y), π • y = y)
+    {f : X → PoolClass M sem Y} (ha : Lift f a) : ∃ s, Bound M sem s a := by
+  obtain ⟨s, hs⟩ := ha.1
+  refine ⟨s, hs, fun d x hd hx D p hD => ?_⟩
+  have safe := safe_at H (ha.2 x).1 ((hs.apply_of hd hx).mono (Finset.coe_subset.mpr hD)) p
+  exact safe.conseq (fun _ y _ π _ => discrete π y.1) (fun _ => subset_rfl)
+
 end Silmaril.SSA.QuotientIteration.Bounded.Proofs
