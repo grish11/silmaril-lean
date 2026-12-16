@@ -121,6 +121,11 @@ inductive Next (H : Over M U) (sem : F → Set (Part A W F)) (s : Cfg A S W F X)
 abbrev State (S : ActSig.{0}) (E : Pool.Env A W F X) (U : Type) :=
   (Finset A × Cfg A S W F X × E.Q) × Store A U
 
+/-- The unerased part at a thread, table entry, outbox or other slot.
+Only the memory coordinate changes representation. -/
+def partAt (E : Pool.Env A W F X) (x : State S E U) (i : Slot A) : Part A U F :=
+  ((x.2 i).1, (x.1.2.1.part (E.part x.1.2.2) i).2)
+
 /-- Validity of all memory and view coordinates. -/
 def Valid (H : Over M U) (E : Pool.Env A W F X) (x : State S E U) : Prop :=
   Aligned H x.1.1 (footprint x.1.2.1 (E.part x.1.2.2)) x.2
