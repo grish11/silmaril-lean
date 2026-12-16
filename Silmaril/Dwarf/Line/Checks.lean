@@ -1,13 +1,14 @@
 module
 
 import Silmaril.Dwarf.Line.Thms
+import Silmaril.Dwarf.Line.FileChecks
 
 /-! # Kernel checks of the DWARF line machine and source contract -/
 
 namespace Silmaril.Dwarf.Line.Checks
 
 def h : Header :=
-  ⟨.v4, 1, 4, 3, true, -5, 14, 13, #[[46]], #[{ name := [97] }]⟩
+  ⟨.v4, 1, 4, 3, true, -5, 14, 13, #[[46]], #[{ name := [97] }], none, #[]⟩
 
 def ops : List Op :=
   [.setAddress 16, .prologueEnd, .setDiscriminator 3, .copy, .advanceLine 8, .copy,
@@ -114,7 +115,7 @@ def legacy : List UInt8 :=
    0, 3, 2, 1, 2, 2, 3, 0, 1, 1]
 
 def checkedLegacy : Bool :=
-  let ctx : Context := ⟨.big, 2, [46], fun _ => none, none⟩
+  let ctx : Context := ⟨.big, 2, [46], fun _ => none, none, false⟩
   match decode ctx (.ofBytes ⟨legacy.toArray⟩) with
   | .error _ => false
   | .ok (t, rest) =>
