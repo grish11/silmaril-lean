@@ -6,8 +6,9 @@ import Silmaril.Proofs.SSA.ClosedPoolSafety.Standard.Heap
 /-!
 # T1 and T1′ in Neel Krishnaswami's standard heap model
 
-These results allow every rule, including effect transfer by equality.
-For extra all-runs progress in partial mode, see `standard_nonblocking`.
+With effect transfer by equality, see `standard_blocked_iff` for the exact
+obstruction and `standard_nonblocking` for a sufficient condition. Without
+effect transfer, `standard_progress` uses the effect alone.
 -/
 
 public section
@@ -72,6 +73,15 @@ theorem standard_stuck_iff {μ : Mode}
     (hj : Join h g w) (hr : (model 𝔸).M.PoolReaches (closedPool r) w σ w') :
     (model 𝔸).M.PoolStuck σ w' ↔ unavailableInhale σ w' :=
   Proofs.standard_stuck_iff hd hnb hp hj hr
+
+/-- Exact characterization of a blocked run of the full scheduler. -/
+theorem standard_blocked_iff {μ : Mode}
+    (hd : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) (.reg μ (.arr A Q φ) r P ε)) (hnb : ε.has .nb)
+    (hp : (((h, emp), Obs.obs ⊤ ∅) : LPart 𝔸 (Heap 𝔸) (thr 𝔸).Fml) ∈ P.sat PUnit.unit)
+    (hj : Join h g w) :
+    (model 𝔸).M.withSched.Blocked (run (closedPool r)) w ↔
+      ∃ τ v, (model 𝔸).M.PoolReaches (closedPool r) w τ v ∧ unavailableInhale τ v :=
+  Proofs.standard_blocked_iff hd hnb hp hj
 
 /-- No reachable fault or stuck pool with the original effect interpretation.
 Only inhalations in the denoted tree need the availability condition. -/

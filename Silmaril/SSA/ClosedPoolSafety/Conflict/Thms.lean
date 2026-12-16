@@ -27,6 +27,14 @@ theorem conflict_initial :
       ((Ref.obsA (thr 𝔸) [] ⊤ ∅).star .emp).sat PUnit.unit :=
   Proofs.conflict_initial
 
+/-- The two concrete steps leading to a stuck pool. -/
+theorem conflict_two_steps (w : Heap 𝔸) :
+    ∃ (l : 𝔸) (σ₁ σ₂ : St 𝔸 (model 𝔸).sig PUnit),
+      (model 𝔸).M.PoolStep (closedPool (Conflict.program (𝔸 := 𝔸))) w {l} σ₁ w ∧
+      (model 𝔸).M.PoolStep σ₁ w ∅ σ₂ (w.set l (Val.num 0)) ∧
+      (model 𝔸).M.PoolStuck σ₂ (w.set l (Val.num 0)) :=
+  Proofs.conflict_two_steps w
+
 /-- In every initial heap the optional inhale can occupy the required cell. -/
 theorem conflict_blocked (w : Heap 𝔸) :
     (model 𝔸).M.PoolDeadlocks (closedPool (Conflict.program (𝔸 := 𝔸))) w :=

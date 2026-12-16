@@ -186,8 +186,11 @@ private theorem newStep (l : 𝔸) (w : Heap 𝔸) (hl : l ∉ supp (𝔸 := �
     exact Finset.subset_union_left
   exact ⟨newSet w, rfl, ⟨l, hl, rfl⟩, hs, Finset.disjoint_singleton_left.2 hl⟩
 
-theorem conflict_blocked (w : Heap 𝔸) :
-    (model 𝔸).M.PoolDeadlocks (closedPool (program (𝔸 := 𝔸))) w := by
+theorem conflict_two_steps (w : Heap 𝔸) :
+    ∃ (l : 𝔸) (σ₁ σ₂ : St 𝔸 (model 𝔸).sig PUnit),
+      (model 𝔸).M.PoolStep (closedPool (Conflict.program (𝔸 := 𝔸))) w {l} σ₁ w ∧
+      (model 𝔸).M.PoolStep σ₁ w ∅ σ₂ (w.set l (Val.num 0)) ∧
+      (model 𝔸).M.PoolStuck σ₂ (w.set l (Val.num 0)) := by
   let σ := closedPool (program (𝔸 := 𝔸))
   obtain ⟨l, hl⟩ := Infinite.exists_notMem_finset (supp (𝔸 := 𝔸) σ ∪ supp (𝔸 := 𝔸) w)
   obtain ⟨hσ, hw⟩ := not_or.mp (mt Finset.mem_union.2 hl)
@@ -209,12 +212,17 @@ theorem conflict_blocked (w : Heap 𝔸) :
     have he := eraseOp (𝔸 := 𝔸) ⟨.inr (.inhale bit), fam l⟩ (fun b => d.den (γ, b))
     exact PoolStep.base (M := (model 𝔸).M) (ht.trans (congrArg some he))
       (optionalStep l (fun h => hw (Heap.dom_subset_supp w h))) (Finset.disjoint_empty_left _)
-  refine ⟨σ₂, _, .step h₁ (.step h₂ (.refl _ _)), .inr ?_⟩
+  refine ⟨l, σ₁, σ₂, h₁, h₂, .inr ?_⟩
   have ht := St.tree_setTree_self (St.main_mem_threads σ₁)
     ⟨_, Tree.forget_supports (d.supports_den (γ, Sum.inr PUnit.unit))⟩
   have he := eraseOp (𝔸 := 𝔸) ⟨.inr (.inhale .unit), need l⟩
     (fun b => ((takeBoth (𝔸 := 𝔸)).ren Ren.swap).den ((γ, Sum.inr PUnit.unit), b))
   exact ⟨Thr.main, _, _, _, ht.trans (congrArg some he), requiredBlocked l (by simp)⟩
+
+theorem conflict_blocked (w : Heap 𝔸) :
+    (model 𝔸).M.PoolDeadlocks (closedPool (program (𝔸 := 𝔸))) w := by
+  obtain ⟨_, _, σ₂, h₁, h₂, hbad⟩ := conflict_two_steps w
+  exact ⟨σ₂, _, .step h₁ (.step h₂ (.refl _ _)), hbad⟩
 
 theorem conflict_initial :
     (((emp, emp), Obs.obs ⊤ ∅) : LPart 𝔸 (Heap 𝔸) (thr 𝔸).Fml) ∈

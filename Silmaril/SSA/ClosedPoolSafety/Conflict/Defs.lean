@@ -6,7 +6,7 @@ public import Silmaril.SSA.ClosedPoolSafety.Standard.Thms
 # Competing inhales in Neel Krishnaswami's standard model
 
 A counterexample to the proposed all-runs reading of `nb` in
-*ssa-v2*, notes/concurrent/lean.md §7.7(c)(xi). The argument of
+*ssa-v2*, notes/concurrent/lean.md §7 item 7(c)(xi). The argument of
 `required` is a fresh location. The optional family offers either
 the empty resource or the very same cell, tagged by its result.
 -/

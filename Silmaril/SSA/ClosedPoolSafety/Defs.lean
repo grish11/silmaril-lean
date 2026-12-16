@@ -7,8 +7,8 @@ public import Silmaril.SSA.Krishnaswami.Thread.Pool.Thms
 /-!
 # Closed programs in Neel Krishnaswami's concurrent SSA
 
-This extension of *ssa-v2*, notes/concurrent T1 and T1′, changes only the
-interpretation of the nonblocking predicate. The syntax, typing rules,
+The alternative interpretation for *ssa-v2*, notes/concurrent T1 and T1′,
+changes only the nonblocking predicate. The syntax, typing rules,
 scheduler, pool transitions and both ghost machines are Krishnaswami's.
 -/
 
@@ -28,7 +28,7 @@ def allRunsPsi (I : Model 𝔸 S W) : Pred → I.Mt.SegPred
   | .det => stdPsi I .det
   | .nb => mustNb I.Mt
 
-/-- Lawful interpretation for the original concurrent typing rules. -/
+/-- A segment interpretation satisfying the effect laws. Effect transfer needs a separate proof. -/
 def allRuns (hE : I.mach.Equivariant) (hI : I.mach.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
     (hL : ∀ a, I.mach.LocalAct a) : EffSem I where
   Ψ := allRunsPsi I

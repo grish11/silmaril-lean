@@ -144,6 +144,19 @@ theorem standard_stuck_iff {μ : Mode}
   · rintro ⟨i, k, v, κ, ht, he⟩
     exact .inr ⟨i, k, v, κ, ht, (step_empty_iff _ _).2 he⟩
 
+theorem standard_blocked_iff {μ : Mode}
+    (hd : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) (.reg μ (.arr A Q φ) r P ε)) (hnb : ε.has .nb)
+    (hp : (((h, emp), Obs.obs ⊤ ∅) : LPart 𝔸 (Heap 𝔸) (thr 𝔸).Fml) ∈ P.sat PUnit.unit)
+    (hj : Join h g w) :
+    (model 𝔸).M.withSched.Blocked (run (closedPool r)) w ↔
+      ∃ τ v, (model 𝔸).M.PoolReaches (closedPool r) w τ v ∧ unavailableInhale τ v := by
+  rw [blocked_run_iff (withGhost_equivariant equivariant)]
+  constructor
+  · rintro ⟨τ, v, hr, hs⟩
+    exact ⟨τ, v, hr, (standard_stuck_iff hd hnb hp hj hr).1 hs⟩
+  · rintro ⟨τ, v, hr, hs⟩
+    exact ⟨τ, v, hr, (standard_stuck_iff hd hnb hp hj hr).2 hs⟩
+
 theorem standard_nonblocking {μ : Mode}
     (hd : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) (.reg μ (.arr A Q φ) r P ε))
     (hnb : ε.has .nb) (ha : Acts availableAction (r.den PUnit.unit))
