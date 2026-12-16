@@ -15,7 +15,7 @@ and the [declaration index](declarations.tsv) to find the source modules.
 | `proofs.md` §0.3, 1–5 | Pair-let associativity, explicit strength, two interpretations of an effectful instruction, semantic purity for uniformity and unit elimination for the empty-stoup involution. |
 | Same, §11.3, 1–4 | Powers and copowers in the construction are identified up to isomorphism. Specify strength. Substitution for EEC† equations goes through β. Separate the proved structural lemmas from the standard facts still cited. |
 | Same, §11.3, 5–7 | The source proves purity via a logical predicate, identifies indexed and ordinary Freyd structures and proves completeness for the two fragments. Older lists of open problems predate those proofs. |
-| `ssa.md` §§2–5 | The source lexical calculus inherits λ_lab equality. Reflection into the paper’s theory remains a separate question. Keep permitted and used successors distinct, and retain the reorder premise in the comparison of strict nestings. |
+| `ssa.md` §§2–5 | The source lexical calculus inherits λ_lab equality. Silmaril proves [reflection into the paper region rules](sequential.md#lexical) on iteration-free expressions with unrestricted block recursion. Keep permitted and used successors distinct, and retain the reorder premise in the comparison of strict nestings. |
 | `lab-assertions-theory.md` §0.2, 1, 14 | Unrestricted inhale can select a freed name. Outcome agreement then fails under stoup substitution. Restrict accessible names and bind private ones. Check the consequences for havoc and the (W2) obstruction to fractional heaps. |
 | Same, 2 | Separate witnesses at two preconditions need not give one witness at their disjunction. Express effects by behavioral predicates. |
 | Same, 3, 7, 13 | Nondeterministic simulation can remove divergence. Retain the corrected determinism/nonblocking alternatives, a state-independent variant order, and the mode restriction on fix-β. |
@@ -24,7 +24,7 @@ and the [declaration index](declarations.tsv) to find the source modules.
 | Same, 11–12 | Replacement uses nonblocking. Dead-store elimination requires the premise for arbitrary cell contents under the fixed frame. |
 | `lab-assertions-par.md` §§6–11 | Single-frame agreement can fail beside other threads. A scheduler making only choices can diverge. A release/acquire read can change a view or have multiple replies. See [parallel and RA](assertions.md#parallel). |
 | `lab-assertions-fork.md` §9 and `concurrent/equations.md` §§4.12–4.14 | Preserve the old semantics for its failed laws. Recheck the laws with run tokens, fresh ids, explicit release, totality where required and the revised effect predicates. See [thread laws](concurrent.md#thread-laws). |
-| Base and concurrent (S4), (S8) | Active read-only invariance defeats stoup substitution even for standard reads. Two full typings cannot lift general λ_lab equality in the threaded calculus, even omitting pure uniformity. See [base cases](assertions.md#refinement) and [threaded cases](concurrent.md#judgements). |
+| Base and concurrent (S4), (S8) | Active read-only invariance defeats stoup substitution even for standard reads. Even two total typings fail to lift loop-free equality under arbitrary valid threaded specifications. Standard threaded lifting omits pure uniformity. Standard sequential lifting includes it. See [base cases](assertions.md#refinement) and [threaded cases](concurrent.md#judgements). |
 | `concurrent/theorems.md` §6.4, converse of (P6) | Open pool ends retain lock formulas erased by the closed scheduler. See the [refutations for three context grammars](concurrent.md#adequacy). |
 | `concurrent/theorems.md` (S7), (P7), (L2), (L3), (T2–T4) | The pin contains forward product η even though the root omits it. Finite pool observations and bounded-depth comparisons have proofs. For the new unbounded proof and a refutation of the original law package, see [pools](concurrent.md#pools) and [thread laws](concurrent.md#thread-laws). |
 
@@ -458,11 +458,30 @@ followed by remapping its back edges with the second body at
   `loop_disclosure` prevents a first mention by output
   at any finite time. This is a support argument and
   does not select one infinite target run.
+- [x] [Stationary test](../../../../Silmaril/SSA/LocalDivergence/Stationary/Thms.lean).
+  With forward projected round inclusion, `reachable_separation`
+  reduces any failure at a position to one reachable pool with that
+  environment state. `stationary_cuts` tests every target loop cut
+  with the same children, shared table and frame. Under locality,
+  `autonomous_cuts` would give divergence for each bottom cut
+  but none for the uncut target. The artificial bottom itself
+  can witness divergence.
+- [x] **Restricted** [Finite branching up to renaming](../../ssa-local-divergence.md#a-coherent-infinite-run-under-finite-branching-up-to-renaming).
+  `transfer_divAt` gives forward divergence at the requested
+  environment position under `UnifHyp` and projected round
+  inclusion. Require finitely many successor pools **together
+  with their updated known sets** up to permutations fixing all
+  previously known names. Test the exit sum with the target
+  feedback type. No uniform bound on successors, branching
+  restriction on environment moves, locality or name retention
+  is required.
+  See also the [results published after the replay](README.md#results-published-after-the-replay).
 - [ ] **Conjecture** Under locality and the round equation,
-  does the forward inclusion for divergence at a position hold?
-  The first model violates locality. The second separates only
-  infinite interaction.
-
+  does forward divergence transfer with infinitely many
+  successor classes? The first counterexample violates
+  locality. The second separates only infinite interaction.
+  To apply the finite result to a concrete machine, check
+  the actual successor classes, including ghost replies.
 Subsequently `3da96ed` imports the uniformity topics.
 `0d57e4e` gives Krishnaswami’s proof of
 `SSA.Ref.poolLaw_forkFork` with the revised safety rules via
@@ -597,9 +616,9 @@ that root. Dates and times are UTC.
 | Source revision on 16 December | Topics | Reached | Level of comparison |
 | --- | ---: | ---: | --- |
 | 01:23 · `eedafd05162a627670eb52b5d80b53421d38898a` | 531 | 531 | [Source replay](checks.md#source-results) |
-| 03:28 · `418a92e2115fbe42c3517ba368f32d789c8cb00f` | 576 | 575 | Path and import comparison. `lean/SSA/RA/SafeTotLaws.lean` needs a separate root. See the [public adaptation](../../ssa-krishnaswami-dec16.md). |
+| 03:28 · `418a92e2115fbe42c3517ba368f32d789c8cb00f` | 576 | 575 | [All topics in the public adaptation](../../ssa-krishnaswami-dec16.md), including `lean/SSA/RA/SafeTotLaws.lean` omitted by the source root. |
 | 03:33 · `8acdeb8127e2aba39c2a4347d762f849bf763fbc` | 580 | 580 | Path and import comparison. |
-| 03:47 · `b38772309c535fd1b8fd0c80639f50b3617641aa` | 583 | 583 | Path and import comparison. No source replay after `eedafd0` here. |
+| 03:47 · `b38772309c535fd1b8fd0c80639f50b3617641aa` | 583 | 583 | [Public extension](../../ssa-krishnaswami-b387.md) of the later calculus. See below for the checked scope. |
 
 At the last revision, relative to the pin, 178 commits give a net
 difference of 270 paths. Of the Lean files 96 are added, 138 changed
@@ -621,29 +640,95 @@ For proof coverage use the separate public imports.
 | `lean/SSA/RA/{Act,Sched,Safe,Closed,Adequacy,PoolAdequacy,Typed,ConsTotLaws,SafeTotLaws}.lean` | Compare safety, total progress and adequacy with [certified pools and private CAS](../../ssa-ra-model-bridge.md). Test faults, blocked runs, exits and divergence separately. |
 | `lean/SSA/RA/{LawsTree,ViewUp,ViewUpStd}.lean` | Check which tree observations survive increasing a view, including a stale read, and when two directions are justified. This is separate from the [finite Sail comparison](integration.md#memory-and-races). |
 
-The selected [public replays](checks.md#additional-results) at
-`d490c20` include the four history and slot topics of
-[PR #12520](https://github.com/hiloopai/silmaril-lean/pull/12520).
-At the [later public cutoff](checks.md#comparisons-after-the-replay),
-[the history machine](../../ssa-krishnaswami-dec16.md#safety-the-scheduler-and-total-correctness)
-has 24 of the 28 RA topic headers from `418a92e`, including
-`SafeTotLaws`. Four more paths at that source revision require
-separate correspondence checks, namely
-`lean/SSA/RA/{Adequacy,Ghost,GhostBase,Typed}.lean`.
+### Three different contracts at 418a92e
 
+The [public module map](delta-dec16.tsv) includes the changes
+since the pin and since `dc29232`. Its `header` column can
+point to an earlier version. Apply the longest matching
+component prefix from the [name table](dec16-names.tsv) **once**
+to find the public declaration. For the full version use
+`Silmaril.SSA.KrishnaswamiDec16.Thms`. The [port comparison](../../ssa-krishnaswami-dec16.md#source-comparison-and-checks)
+reports 16,451 matched public source-associated types, including
+9,910 explicit theorems. Proof bodies can differ. See the
+[public replay](checks.md#additional-results) for the separate
+kernel and import tests.
+
+| Question | Public result and hypotheses |
+| --- | --- |
+| Does revised typed equality imply pool equality? | `Machine.TEqRev.equivS` includes infinite observations with W1, persistence, equivariance, no invention and growing posts. `Pool.EquivSRev.fork_first` also needs totality on every admissible child split, locality and the parent stop condition. This revision discharges 13 of 15 term-level thread laws. The outstanding fields here are `forkFirst` and `forkPast`. |
+| Do flagged derivations preserve safety or equality? | `Ref.CDerOnD16.sound_ra` proves safety, including both endpoints of equations. `RAV.ctxEq_inner_std` gives equality of erased outcomes in typed contexts for flag false and valid action equations. `Std.teqAt_axD16` supplies the standard instance. Inspect `Ref.CDerOnD16.ctxEq_thr_ra` for the additional law, determinism and uniformity premises. |
+| Does a closed standard derivation give a history triple? | `RAV.run_triple_std` and `run_tripleTotal_std` exclude the two typing rules transferring effects. The input must satisfy the precondition with the initial obligation. The total post restores it. **New Silmaril proof** `RAV.Over.poolTripleTotal_iff` characterizes totality by framed SC totality and absence of reachable RA faults at every current start. It tests blocking separately from divergence. |
+
+- Use `CTmD16` and `CDerOnD16` with the later model.
+  Observation is the retained ghost constructor. Binary choice
+  is a designated action. The signature, fork premises and
+  precision rule at release differ from the pin.
 - `RAV.step_read_race` faults on a stale ordinary read.
   A successful write replaces the history at a later time.
-  The pinned raw store instead permits a choice of readable
-  messages. Neither comparison supplies an atomic-location
-  protocol for this newer machine.
-- `RAV.over` constructs the comparison with the choice
-  signature and revised release rule. `Over.rSafeDTot_iff`
-  uses currency, support and growing posts. `Over.ctxEq_iff`
-  compares typed holes by **erased** outcomes. Total triples
-  separately exclude blocking and divergence.
-- **Negative** `not_rSafeD_view_mono_write` rules out arbitrary
-  view increase for history-sensitive safety. Check view
-  monotonicity before framing a predicate.
+  The [unlocked protocol](assertions.md#ra) uses the pinned
+  raw machine with a choice of readable messages. It gives
+  no atomic-location protocol for the later exclusive cells.
+- `RAV.over` realizes the comparison with the revised SC
+  machine. `Over.rSafeDTot_iff` uses currency, support and
+  growing posts. **Negative** `not_rSafeD_view_mono_write`
+  refutes preservation of arbitrary history-sensitive safety
+  under view increase. `RSafeDTot.frame_sem` requires an
+  appropriate monotone predicate.
 
-Use the later imports under `Silmaril.SSA.KrishnaswamiDec16`.
-The original `Silmaril.SSA.Krishnaswami.Thms` remains pinned.
+### Fork motion and contextual equality at b387723
+
+At `8acdeb8` Krishnaswami proves the pool equation for fork-past.
+At `7887549` he proves both term-level fields. The
+[public extension at `b387723`](../../ssa-krishnaswami-b387.md)
+uses the **same** December terms and record. Import
+`Silmaril.SSA.KrishnaswamiB387.Compatibility.Contexts.Thms`.
+
+- `Pool.EquivSRev.fork_past` moves a fork across a local
+  parent prefix total on its part of every admissible split.
+  Both trees must be return-safe. `Ref.poolLaw_forkFirst`
+  instead uses totality of a local child with pure facts from
+  the precondition. `Ref.poolLaw_forkPast` uses totality
+  of the local parent prefix. Keep both endpoint validities.
+- `Std.poolThreadLaws_std` supplies **all 15** fields,
+  using W1, equivariance, no invention and local actions.
+  `Std.CEqD16.out_ctx_std` compares outcomes in typed
+  contexts and excludes faults. **New Silmaril proof**
+  `RAV.ctxEq_std_of_noDet_noFixUnif` compares erased RA
+  observations for **either** flag with outer determinism
+  and outer uniformity disabled. If enabled,
+  `RAV.ctxEq_thr_std` requires proofs of those rules.
+- The [raw pinned record](concurrent.md#thread-laws)
+  still has a counterexample. Even the revised record
+  alone cannot prove arbitrary pool uniformity.
+
+### History frames and erased results at b387723
+
+Import `Silmaril.SSA.KrishnaswamiB387.Thms` for **all 583 topics**.
+Use [the 26 changed paths](delta-b387.tsv) first, then
+[the 418a92e manifest](delta-dec16.tsv). Combine the
+[nine additional prefixes](b387-names.tsv) with
+[the earlier ones](dec16-names.tsv) **before** applying the
+longest match once. For example,
+`SSA.Ref.CDerOn.run_triple_ra` maps to
+`SSA.Ref.CDerOnD16.run_triple_raB387`. The
+[public comparison](../../ssa-krishnaswami-b387.md#verification)
+reports 16,625 matched types, including 10,031 explicit theorems.
+The earlier judgments remain available.
+
+The following results of Krishnaswami are in `SSA.RAV`.
+[The proof index](../../ssa-krishnaswami-b387.md#which-ra-observations-survive)
+also distinguishes the new Silmaril consequences.
+
+| Test | Established at this revision |
+| --- | --- |
+| RA-S and RA-T1′ | From current owned memory, `safeRet_exits_sub` preserves the original history frame of a closed return-safe program. `safeRet_exits_frame` also finds a representative fresh for a given finite set. With supported posts, `safeRet_poolTripleF` and its total counterpart test the **erased owned part**. `run_triple_stdB387` and `run_tripleTotal_stdB387` retain the earlier typing restrictions. **New** `safeRet_poolTripleF_iff` and `safeRet_poolTripleTotalF_iff` give converses under closed safety and support. |
+| RA-D and RA-X | `Over.MsgOrder.rSafeD_up` and `rSafeDTot_up` allow growth of message and thread views, keeping locations, timestamps, payloads and tokens fixed. Require support, currency, upward-closed formulas implying currency, and posts respecting the order and growth in known names. `lastVwPost_not_up` detects the missing condition in the earlier counterexample. |
+| RA-Q | The six action-tree laws in `RA/LawsTree` compare **erased** ends at current views with a fixed frame and the specified ownership and name bounds. `commute_alloc_names` refutes dropping the name condition. `rSafeD_write_write_iff` uses lifted assertions and posts to delete or insert a preceding write even in the safety test with changing frames. |
+
+The [six negative tests](comparisons/ra.md#the-six-heap-equations-at-exact-stores)
+use exact outcomes of a different machine. General equivalence
+beside changing frames (RA-G), the iGPS comparison (RA-F),
+whole-lock views (RA-V) and a pool comparison retaining
+history data (RA-O) remain separate questions.
+The pinned import stays `Silmaril.SSA.Krishnaswami.Thms`.
+The original source replays in this guide end at `eedafd0`.
