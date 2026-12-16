@@ -10,11 +10,8 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler
 
 open _root_.SSA (Thr St)
-open SSA.Pool (tid)
 open Silmaril.X86.MemoryModel.Tso RaceUB InfiniteScheduler
-open SchedulerRA (value agrees)
-variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
-  {c d : Config X} {z : Tick} {u v : Mem}
+variable {X : Type} [SSA.Nom.Nominal Nat X]
 
 theorem pair_matches {a b : SchedulerRA.Tree X} (ha : SSA.HasSupp a) (hb : SSA.HasSupp b) :
     Matches (((St.init a).addThr 3 b).setLock 2 .free)
@@ -49,5 +46,16 @@ theorem workers_out :
     (∃ q, q 0 = start ∧ Lifted 0 2 ravWorkers q alternating (fun _ => SchedulerRA.single 1 1)) ∧
       ∃ O, SSA.RAV.outR (SSA.RAV.mach Nat) ravWorkers.control ravWorkers.mem = some O ∧ none ∈ O :=
   Proofs.workers_out
+
+theorem points_productive (h : Bool) (t : SchedulerRA.Tree PUnit) (ok : points h t) :
+    t ≠ ⊥ :=
+  Proofs.points_productive h t ok
+
+/-- Same race-free workers and erased bytes. A stale initial publication
+allows an acquire followed by a write fault. -/
+theorem stale_mutex :
+    SSA.RAV.RPoolFaults (SSA.RAV.mach Nat)
+      (ravWorkers.pool, (SSA.RAV.Views.init .zero).setLock 2 .zero) ravWorkers.mem :=
+  Proofs.stale_mutex
 
 end Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler

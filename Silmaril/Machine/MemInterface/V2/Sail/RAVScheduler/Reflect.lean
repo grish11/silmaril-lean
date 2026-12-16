@@ -9,15 +9,11 @@ import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RAVScheduler.Reflect
 public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler
 
-open _root_.SSA (Thr St)
-open SSA.Pool (tid)
 open Silmaril.X86.MemoryModel.Tso RaceUB InfiniteScheduler
-open SchedulerRA (value agrees)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
-  {c d : Config X} {z : Tick} {u v : Mem}
+  {c d : Config X} {u v : Mem}
 
-variable {C : Code X} {x y : RawState X} {i : Thr Nat} {D : Finset Nat}
-
+variable {C : Code X} {x y : RawState X}
 
 /-- No pending thread faults, including a thread waiting on the held mutex. -/
 theorem safe_at (check : Closed lock c.mem.dom C) (ready : Ready root lock C x)

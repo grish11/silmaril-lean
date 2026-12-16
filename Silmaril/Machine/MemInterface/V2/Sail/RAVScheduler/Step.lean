@@ -9,10 +9,7 @@ import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RAVScheduler.Step
 public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler
 
-open _root_.SSA (Thr St)
-open SSA.Pool (tid)
 open Silmaril.X86.MemoryModel.Tso RaceUB InfiniteScheduler
-open SchedulerRA (value agrees)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
   {c d : Config X} {z : Tick} {u v : Mem}
 

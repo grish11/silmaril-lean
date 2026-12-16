@@ -97,4 +97,14 @@ theorem finite_iff (inv : Invariant root lock x) (init : Aligned root lock x u c
   · rintro ⟨d, path⟩
     exact ⟨(annotate_prefix inv ⟨ts, ctrl, rfl⟩).2, project path⟩
 
+/-- In particular, any reflected prefix or exit runs on all three Sail bases. -/
+theorem path_checked (inv : Invariant root lock x) (path : Path root lock x u c ts y v d) :
+    MixedScheduler.Checked b p root (annotate lock x) (annotate lock y) u (Visible.events ts) v := by
+  have ctrl : (Protocol.schedule (raw root)).MTr x ts y := by
+    clear inv
+    induction path with
+    | nil => exact .refl
+    | cons _ go _ _ ih => exact .stepL go ih
+  exact MixedScheduler.checked_iff.mpr ⟨(annotate_prefix inv ⟨ts, ctrl, rfl⟩).2, project path⟩
+
 end Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler.Proofs

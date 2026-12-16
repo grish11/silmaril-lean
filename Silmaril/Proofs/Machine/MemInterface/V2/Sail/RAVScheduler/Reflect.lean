@@ -122,9 +122,11 @@ theorem reflect_step {B : Finset Nat} (check : Closed lock c.mem.dom C) (ready :
       by_contra hn; rw [ready.mutex, ite_eq_right hn] at avail; cases avail
     let w := {x.2 with owner := Function.update x.2.owner lock (some (tid root i))}
     let y : RawState X := (⟨(x.1.pool.setTree i (f .unit)).setLock lock .held, x.1.known⟩, w)
-    refine ⟨rfl, rfl, y, u, .effect (tid root i) (.sync (tid root i) (.acquire lock)), ?_, rfl, .acquire (c := ⟨σ, V, m⟩) (i := i) node free,
+    refine ⟨rfl, rfl, y, u, .effect (tid root i) (.sync (tid root i) (.acquire lock)), ?_, rfl,
+      .acquire (c := ⟨σ, V, m⟩) (i := i) node free,
       set_lock (advance h.code ht (continuation ht _)) _ _, h.bytes, ?_⟩
-    · exact ⟨⟨.inr (.acquire lock), (), .acquire (i := i) ht avail, rfl, by simp [y, w, Protocol.next, live, unowned]⟩, trivial⟩
+    · exact ⟨⟨.inr (.acquire lock), (), .acquire (i := i) ht avail, rfl, by
+        simp [y, w, Protocol.next, live, unowned]⟩, trivial⟩
     · have cur : SSA.RAV.Cur (V.lock lock) m := by simpa [carrier, unowned] using h.current
       simpa [carrier, y, w, decode ready.guarded ht, SSA.RAV.Views.view_dropLock,
         SSA.RAV.Views.view_setView_self] using cur.mono (SSA.RA.View.le_sup_right (V.view i) _)
@@ -133,7 +135,8 @@ theorem reflect_step {B : Finset Nat} (check : Closed lock c.mem.dom C) (ready :
     subst k
     let w := {x.2 with owner := Function.update x.2.owner lock none}
     let y : RawState X := (⟨(x.1.pool.setTree i (f .unit)).setLock lock .free, x.1.known⟩, w)
-    refine ⟨rfl, rfl, y, u, .effect (tid root i) (.sync (tid root i) (.release lock)), ?_, rfl, .release (c := ⟨σ, V, m⟩) (i := i) node held,
+    refine ⟨rfl, rfl, y, u, .effect (tid root i) (.sync (tid root i) (.release lock)), ?_, rfl,
+      .release (c := ⟨σ, V, m⟩) (i := i) node held,
       set_lock (advance h.code ht (continuation ht _)) _ _, h.bytes, ?_⟩
     · exact ⟨⟨.inr (.release lock), (), .release (i := i) ht (locks ▸ held), rfl, by
         simp [y, w, Protocol.next, live, own flag]⟩, trivial⟩
@@ -175,7 +178,8 @@ theorem reflect_step {B : Finset Nat} (check : Closed lock c.mem.dom C) (ready :
       let y : RawState X := (⟨x.1.pool.setTree i (f .unit), x.1.known⟩, x.2)
       change addr.toNat ∈ m.dom at mapped
       refine ⟨rfl, by simp [SSA.RAV.wr, mapped], y, writeMem u addr.toNat [b],
-        .effect t (.mem e), ?_, mapped, .write (c := ⟨σ, V, m⟩) (i := i) node ⟨O, run, mem⟩, advance h.code ht (continuation ht _), ?_, ?_⟩
+        .effect t (.mem e), ?_, mapped, .write (c := ⟨σ, V, m⟩) (i := i) node ⟨O, run, mem⟩,
+        advance h.code ht (continuation ht _), ?_, ?_⟩
       · obtain ⟨cmd, r, _, _, obs, he⟩ := (BlockBridge.store_iff t addr b [e] [] _).mpr ⟨rfl, rfl⟩
         rw [← (List.cons.inj he).1] at obs
         exact ⟨⟨.inl cmd, r, ⟨e, obs, .mem (.write (i := i) ht)⟩, live, rfl, obs⟩, trivial⟩

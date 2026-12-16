@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler.Examples
+import Silmaril.SSA.MemoryDialects.Typed.Ownership.Thms
 
 public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler.Proofs
@@ -104,5 +105,39 @@ theorem workers_out :
   refine ⟨⟨q, first, result⟩, ?_⟩
   rw [SSA.RAV.outR, ite_eq_right (no_faults points_closed workers_ready workers_aligned)]
   exact ⟨_, rfl, .inr ⟨divergence result, rfl⟩⟩
+
+theorem points_productive (h : Bool) (t : SchedulerRA.Tree PUnit) (ok : points h t) :
+    t ≠ ⊥ := by
+  rcases ok with ⟨_, rfl⟩ | ⟨_, rfl | rfl⟩
+  all_goals first | rw [loop_unfold] | unfold writing | unfold releasing
+  all_goals exact Ne.symm (SSA.Tree.bot_ne_node _ _)
+
+/-- Same race-free workers and erased bytes. A stale initial publication
+allows an acquire followed by a write fault. -/
+theorem stale_mutex :
+    SSA.RAV.RPoolFaults (SSA.RAV.mach Nat)
+      (ravWorkers.pool, (SSA.RAV.Views.init .zero).setLock 2 .zero) ravWorkers.mem := by
+  let V : SSA.RAV.Views Nat := (SSA.RAV.Views.init .zero).setLock 2 .zero
+  have parent := worker_trees Thr.main (.inl rfl)
+  have unfold' : loop = SSA.Tree.node ⟨.inr .acquire, (2 : Nat)⟩ (fun _ => writing) := loop_unfold
+  rw [unfold'] at parent
+  have hs : SSA.HasSupp writing := Silmaril.SSA.MemoryDialects.Typed.continuation parent .unit
+  have node := workers_aligned.code.trees Thr.main
+  change ravWorkers.pool.tree Thr.main = (workers.pool.tree Thr.main).map translate at node
+  erw [parent, Option.map_some, translate_thread] at node
+  have free : ravWorkers.pool.lk.val 2 = some .free := by simp [ravWorkers, St.lk_setLock]
+  let τ := (ravWorkers.pool.setTree Thr.main (translate writing)).setLock 2 .held
+  let W := (V.setView Thr.main (V.view Thr.main ⊔ V.lock 2)).dropLock 2
+  have go : SSA.RAV.RPoolStep (SSA.RAV.mach Nat) (ravWorkers.pool, V) ravWorkers.mem
+      ∅ (τ, W) ravWorkers.mem := .acquire node free
+  have next : τ.tree Thr.main = some (translate writing) :=
+    St.tree_setTree_self (St.mem_threads.mpr ⟨_, node⟩) (translate_supported hs)
+  erw [writing, translate_write] at next
+  obtain ⟨h, found⟩ := SSA.RAV.exists_hist (m := ravWorkers.mem) (l := 1) (Finset.mem_singleton_self _)
+  have zero : (W.view Thr.main).ts 1 = 0 := by
+    simp only [W, V, SSA.RAV.Views.view_dropLock, SSA.RAV.Views.view_setView_self,
+      SSA.RAV.Views.lock_setLock_self, SSA.RAV.Views.view_setLock]
+    rfl
+  exact ⟨_, _, .step go (.refl ..), .base next (SSA.RAV.race_write found (zero.symm ▸ h.firstTs_pos))⟩
 
 end Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler.Proofs

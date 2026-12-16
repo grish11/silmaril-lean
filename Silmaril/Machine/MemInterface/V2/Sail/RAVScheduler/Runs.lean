@@ -9,12 +9,9 @@ import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RAVScheduler.Runs
 public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler
 
-open _root_.SSA (Thr St)
-open SSA.Pool (tid)
 open Silmaril.X86.MemoryModel.Tso RaceUB InfiniteScheduler
-open SchedulerRA (value agrees)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
-  {c d : Config X} {z : Tick} {u v : Mem}
+  {c d : Config X} {u v : Mem}
 
 variable {q : Nat → RawState X} {k : Nat → Tick} {m : Nat → Mem}
   {b : RaceLadder.Model} {p : Policy}
@@ -49,5 +46,10 @@ theorem finite_iff (inv : Invariant root lock x) (init : Aligned root lock x u c
     MixedScheduler.Checked b p root (annotate lock x) (annotate lock y) u (Visible.events ts) v ↔
       ∃ d, Path root lock x u c ts y v d :=
   Proofs.finite_iff inv init ctrl ok
+
+/-- In particular, any reflected prefix or exit runs on all three Sail bases. -/
+theorem path_checked (inv : Invariant root lock x) (path : Path root lock x u c ts y v d) :
+    MixedScheduler.Checked b p root (annotate lock x) (annotate lock y) u (Visible.events ts) v :=
+  Proofs.path_checked inv path
 
 end Silmaril.Machine.MemInterface.V2.Sail.RAVScheduler
