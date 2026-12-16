@@ -2,7 +2,9 @@ module
 
 public import Silmaril.SSA.FixedFrame.Defs
 public import Silmaril.SSA.Krishnaswami.Par.AlongNom.Thms
+public import Silmaril.SSA.Krishnaswami.Par.Safe.Thms
 import Silmaril.Proofs.SSA.FixedFrame.Pools
+import Silmaril.Proofs.SSA.FixedFrame.Sequential
 
 /-!
 # Fixed frames and two-thread tests
@@ -38,5 +40,53 @@ theorem beside_of_agreeNom (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAl
     {h : W} (hc : L c h) (hc' : L' c' h) {s : Finset 𝔸} (ha : M.AgreeNom s c c' h) :
     Beside M s c c' h :=
   Proofs.beside_of_agreeNom hE hI hW hL hL' hc hc' ha
+
+variable {h k u r : W} {L L' : Tree S.R X → W → Prop} {J : Tree S.R Y → W → Prop}
+
+/-- Pointwise §7.4(c). Equality at the initial combined world suffices for this pool.
+The two local invariants may differ. Only the alternatives must be unblocked. -/
+theorem par_congr_at (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (hL : M.LocalInv L) (hL' : M.LocalInv L') (hn : M.Unblocked L) (hn' : M.Unblocked L')
+    (hJ : M.PersInv J) (hc : L c h) (hc' : L' c' h) (ht : J t k)
+    (hu : Join k u r) (hw : Join h r w) (g : Known D c t w) (sc' : Supports (↑D : Set 𝔸) c')
+    (eq : M.out c w = M.out c' w) : PoolAgree M D c t c' t w :=
+  Proofs.par_congr_at hE hI hW hL hL' hn hn' hJ hc hc' ht hu hw g sc' eq
+
+/-- §7.4(c). Agreement in every fixed frame at `h` suffices in every two-thread test.
+Use `PoolAgree.swap` to put the peer first. -/
+theorem par_congr (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (hL : M.LocalInv L) (hL' : M.LocalInv L') (hn : M.Unblocked L) (hn' : M.Unblocked L')
+    (hc : L c h) (hc' : L' c' h) {s : Finset 𝔸} (sc : Supports (↑s : Set 𝔸) c)
+    (sc' : Supports (↑s : Set 𝔸) c') (ha : M.Agree c c' {h}) : Beside M s c c' h :=
+  Proofs.par_congr hE hI hW hL hL' hn hn' hc hc' sc sc' ha
+
+/-- §7.4(c) for interleaving trees in either order, on the separating conjunction
+of the two preconditions and in every outer frame. -/
+theorem agree_inter (𝒮 : M.Sched) (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (hL : M.LocalInv L) (hL' : M.LocalInv L') (hn : M.Unblocked L) (hn' : M.Unblocked L')
+    (hJ : M.PersInv J) {P Q : Set W} (hc : ∀ h ∈ P, L c h) (hc' : ∀ h ∈ P, L' c' h)
+    (ht : ∀ k ∈ Q, J t k) {s : Finset 𝔸} (sc : Supports (↑s : Set 𝔸) c)
+    (sc' : Supports (↑s : Set 𝔸) c') (st : Supports (↑s : Set 𝔸) t) (ha : M.Agree c c' P) :
+    M.Agree (𝒮.inter c t) (𝒮.inter c' t) (star P Q) ∧
+      M.Agree (𝒮.inter t c) (𝒮.inter t c') (star P Q) :=
+  Proofs.agree_inter 𝒮 hE hI hW hL hL' hn hn' hJ hc hc' ht sc sc' st ha
+
+/-- Instantiate a two-thread test by checking the peer's actions and its safety
+on its own part. This includes any fault-free peer when all actions are persistent. -/
+theorem Beside.of_not_faults {s : Finset 𝔸} (ha : Beside M s c c' h)
+    (hW : NomSepAlg.W1 𝔸 W) (hact : Acts M.PersAct t) (hf : ¬ M.Faults t k)
+    (hu : Join k u r) (hw : Join h r w) (hs : s ⊆ D) (st : Supports (↑D : Set 𝔸) t)
+    (sw : supp w ⊆ D) : PoolAgree M D c t c' t w :=
+  ha (persInv_acts hW (fun _ hp => hp)) ⟨hact, hf⟩ hu hw hs st sw
+
+/-- Use a peer with Krishnaswami's `Safe` judgment and no shared resource.
+Its actions must still admit transfer between compatible frames. -/
+theorem Beside.of_safe {s : Finset 𝔸} (ha : Beside M s c c' h)
+    (hE : M.Equivariant) (hW : NomSepAlg.W1 𝔸 W) (hact : Acts M.PersAct t)
+    {Q : Finset 𝔸 → Set (Y × W)} (ht : M.Safe {emp} D t k Q)
+    (hu : Join k u r) (hw : Join h r w) (hs : s ⊆ D) (sw : supp w ⊆ D) :
+    PoolAgree M D c t c' t w :=
+  ha.of_not_faults hW hact (ht.not_faults hE rfl (join_emp k) (join_emp k))
+    hu hw hs ht.supports sw
 
 end SSA.FixedFrame
