@@ -105,4 +105,18 @@ theorem issue_iff :
     | tso => exact tso
     | ra => exact ExtensionRace.fault_mono (ExtensionSimulation.WithFutex.tso_ra_replay separated) tso
 
+theorem hole_checked_iff {q es u} :
+    ExtensionRace.WithFutex.Checked b p (holeClient accept) 0 q start es u ↔
+      (accept = true ∧ p = .conflict) ∨ ExtensionRace.Runs (profile Bool .sc) (holeClient false) 0 q start es u := by
+  have drf := ExtensionSimulation.WithFutex.drf_iff (q := 0) (q' := q) (es := es) (b := b)
+    (m := start) (u := u) (separated (accept := false)) (hole_safe (.inl rfl))
+  constructor
+  · rintro (fault | ⟨_, s, path, done⟩)
+    · exact .inl (issue_iff.mp fault)
+    · exact .inr (drf.mp ⟨s, (actual path).2.2 false, done⟩)
+  · rintro (fault | h)
+    · exact .inl (issue_iff.mpr fault)
+    · obtain ⟨s, path, done⟩ := drf.mpr h
+      exact ExtensionRace.base_to_checked ⟨s, (actual path).2.2 accept, done⟩
+
 end Silmaril.Machine.MemInterface.V2.Sail.FutexDRF.Limits.Proofs
