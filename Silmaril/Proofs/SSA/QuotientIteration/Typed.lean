@@ -91,4 +91,19 @@ theorem seq_congr (mono : Monotone Q) {f f' : Family M sem s P Q} {g g' : Family
       (fun _ _ h => mono h) (fun _ _ _ => subset_rfl) g'.support g.support e.code (f'.safe e)
       (fun D a r hs ha hq => (next D a r hs ha hq).2)
 
+theorem toPool_of_proj_eq {f g : Family (X := X) M sem s (fun _ => Set.univ) Q}
+    (h : f.proj = g.proj) (x : X) : toPool M sem (f.tree x) = toPool M sem (g.tree x) := by
+  obtain ⟨d, hd⟩ := (FsTree.ret (𝔸 := 𝔸) (S := thrSigF 𝔸 F S) x).2
+  refine Quotient.sound ⟨d ∪ s, fun p => ?_⟩
+  let e : Entry s (fun _ => Set.univ) :=
+    ⟨d ∪ s, x, p, Finset.subset_union_right, (Tree.supports_ret_iff.mp hd).mono (by simp), trivial⟩
+  have eq := Quotient.exact (congrFun (Quotient.exact h) e)
+  exact ⟨eq.1.shows, eq.2.shows⟩
+
+theorem resume_congr {f g : Family M sem s P Q} (h : f.eval = g.eval) : f.resume.eval = g.resume.eval := by
+  funext e
+  rcases e with ⟨D, y | x, p, ds, known, legal⟩
+  · rfl
+  · exact congrFun h ⟨D, x, p, ds, (fun π hπ => Sum.inr.inj (known π hπ)), legal⟩
+
 end Silmaril.SSA.QuotientIteration.Typed.Proofs

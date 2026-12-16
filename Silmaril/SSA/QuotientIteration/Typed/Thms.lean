@@ -75,4 +75,51 @@ noncomputable def dagger (mono : Monotone P) :
 @[simp] theorem dagger_proj (mono : Monotone P) (f : Family M sem s P (Round Q P)) :
     dagger H mono f.proj = f.dagger.proj := rfl
 
+include H in
+/-- With every part legal, the typed quotient is exactly pointwise
+equality in the all-parts quotient, even with a restricted postcondition. -/
+theorem Family.proj_eq_iff_toPool {f g : Family (X := X) M sem s (fun _ => Set.univ) Q} :
+    f.proj = g.proj ↔ ∀ x, toPool M sem (f.tree x) = toPool M sem (g.tree x) :=
+  ⟨Proofs.toPool_of_proj_eq, fun h => Family.proj_eq_of_toPool H (fun e => h e.input)⟩
+
+theorem Family.proj_eq_of_tree {f g : Family M sem s P Q} (h : ∀ x, f.tree x = g.tree x) :
+    f.proj = g.proj := by
+  cases f; cases g
+  cases funext h
+  rfl
+
+theorem resume_congr {f g : Family M sem s P Q} (h : f.eval = g.eval) :
+    f.resume.eval = g.resume.eval :=
+  Proofs.resume_congr h
+
+def id : Class M sem s P P := Family.id.proj
+
+def resume : Class M sem s P Q → Class M sem s (Round Q P) Q :=
+  Quotient.map Family.resume (fun _ _ h => resume_congr h)
+
+theorem id_seq (hp : Monotone P) (a : Class M sem s P Q) : seq H hp id a = a :=
+  Quotient.inductionOn a fun f => Family.proj_eq_of_tree (fun x => FsTree.ret_bind x f.adm)
+
+theorem seq_id (hq : Monotone Q) (a : Class M sem s P Q) : seq H hq a id = a :=
+  Quotient.inductionOn a fun f => Family.proj_eq_of_tree (fun x => FsTree.bind_ret (f.tree x))
+
+theorem seq_assoc {V : Type u} [Nominal 𝔸 V] {T : Finset 𝔸 → Set (V × Part 𝔸 W F)}
+    (hq : Monotone Q) (hr : Monotone R)
+    (a : Class M sem s P Q) (b : Class M sem s Q R) (c : Class M sem s R T) :
+    seq H hr (seq H hq a b) c = seq H hq a (seq H hr b c) :=
+  Quotient.inductionOn₃ a b c fun f g k =>
+    Family.proj_eq_of_tree (fun x => FsTree.bind_assoc (f.tree x) g.adm k.adm)
+
+omit [DecidableEq 𝔸] [Infinite 𝔸] [NomSepAlg 𝔸 W] [Nominal 𝔸 F] [Nominal 𝔸 X] [Nominal 𝔸 Y] in
+theorem round_mono (hq : Monotone Q) (hp : Monotone P) : Monotone (Round Q P) := by
+  rintro _ _ h ⟨y | x, p⟩ hm
+  · exact hq h hm
+  · exact hp h hm
+
+/-- Unfold a round inside the typed quotient. Sequencing through a round
+also needs the exit postcondition to grow with the known names. -/
+theorem dagger_fix (hp : Monotone P) (hq : Monotone Q) (a : Class M sem s P (Round Q P)) :
+    dagger H hp a = seq H (round_mono hq hp) a (resume (dagger H hp a)) :=
+  Quotient.inductionOn a fun f => Family.proj_eq_of_tree (fun x => FsTree.dagger_fix x f.adm)
+
 end Silmaril.SSA.QuotientIteration.Typed

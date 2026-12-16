@@ -88,4 +88,21 @@ noncomputable def Family.seq (f : Family M sem s P Q) (g : Family M sem s Q R) :
     exact (f.safe e).bind g.support e.code (fun D x p hs hx hp =>
       g.safe ⟨D, x, p, e.code.trans hs, Tree.supports_ret_iff.mp hx, hp⟩)
 
+def Family.id : Family M sem s P P where
+  tree := FsTree.ret
+  support := fun π _ x => Tree.smul_ret π x
+  safe e := Machine.safeD_ret (Tree.supports_ret_iff.mpr e.known) e.legal
+
+/-- Continue with a typed family on the right. Return an exit unchanged. -/
+def Family.resume (k : Family M sem s P Q) : Family M sem s (Round Q P) Q where
+  tree := Sum.elim FsTree.ret k.tree
+  support := by
+    rintro π h (y | x)
+    · exact Tree.smul_ret π y
+    · exact k.support π h x
+  safe := by
+    rintro ⟨D, y | x, p, ds, known, legal⟩
+    · exact Machine.safeD_ret (Tree.supports_ret_iff.mpr (fun π h => Sum.inl.inj (known π h))) legal
+    · exact k.safe ⟨D, x, p, ds, (fun π h => Sum.inr.inj (known π h)), legal⟩
+
 end Silmaril.SSA.QuotientIteration.Typed
