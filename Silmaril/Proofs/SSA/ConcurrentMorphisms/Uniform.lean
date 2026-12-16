@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.ConcurrentMorphisms.Uniform.Defs
 
-/-! Align the final instruction with the atomic step. -/
+/-! Align an implementation instruction with the atomic step. -/
 
 public section
 
@@ -64,38 +64,73 @@ private theorem fits {B : Finset 𝔸} (m : Framed M a h g B y u) : ∃ w, Join 
   let ⟨w, _, j, _⟩ := m
   ⟨w, j⟩
 
-private theorem align {c : Tree S.R (T.R b)} {x : T.R b} (p : Path M s c h x v)
-    (e : Updates N b u x v) (known : supp u ⊆ s) (fwd : Room h u) (back : Room u h) :
-    Reduces M N s c h (Tree.op b) u ∧ Reduces N M s (Tree.op b) u c h := by
+theorem path_room {c : Tree S.R X} {x : X} (p : Path M s c h x v) : Room h v := by
+  induction p with
+  | last _ _ st _ => exact room st
+  | more _ _ st _ _ ih => exact fun g h => ih g (room st g h)
+
+/-- Once the specification has stepped, the implementation can finish
+beside its final part. No later instruction changes the result. -/
+private theorem finish_path {c : Tree S.R X} {x : X} (p : Path M s c h x v)
+    (known : supp v ⊆ s) : Reduces M N s c h (Tree.ret x) v := by
+  induction p with
+  | last _ _ st finish =>
+    refine .fold (.erase (room st) known ?_)
+    intro g B z t _ m
+    obtain ⟨rfl, rfl, rfl⟩ := unique st m
+    rw [finish]
+    exact ⟨rfl, .fold .done⟩
+  | more _ _ st _ next ih =>
+    refine .fold (.erase (fun g h => path_room next g (room st g h)) known ?_)
+    intro g B z t _ m
+    obtain ⟨rfl, rfl, rfl⟩ := unique st m
+    exact ⟨rfl, ih known⟩
+
+private theorem forward {c : Tree S.R (T.R b)} {x : T.R b} (p : Path M s c h x v)
+    (e : Updates N b u x v) (known : supp u ⊆ s) (fit : Room h u) :
+    Reduces M N s c h (Tree.op b) u := by
+  induction p with
+  | last _ _ st finish =>
+    rw [← Tree.bind_ret (Tree.op b)]
+    refine .fold (.pair fit known (fun π _ z => Tree.smul_ret π z) ?_)
+    intro g B z t _ m
+    obtain ⟨rfl, rfl, rfl⟩ := unique st m
+    rw [finish]
+    exact ⟨_, _, framed e (fit g (fits m)), .fold .done⟩
+  | more _ _ st matchable next ih =>
+    rcases matchable with delay | now
+    · refine .fold (.erase fit known ?_)
+      intro g B z t _ m
+      obtain ⟨rfl, rfl, rfl⟩ := unique st m
+      exact ⟨rfl, ih e (fun g h => fit g (delay g h))⟩
+    · rw [← Tree.bind_ret (Tree.op b)]
+      refine .fold (.pair fit known (fun π _ z => Tree.smul_ret π z) ?_)
+      intro g B z t _ m
+      obtain ⟨rfl, rfl, rfl⟩ := unique st m
+      refine ⟨_, _, framed e (fit g (fits m)), ?_⟩
+      rw [Finset.union_empty]
+      exact finish_path next now
+
+private theorem backward {c : Tree S.R (T.R b)} {x : T.R b} (p : Path M s c h x v)
+    (e : Updates N b u x v) (fit : Room u h) : Reduces N M s (Tree.op b) u c h := by
   induction p with
   | last kh sk st finish =>
     rw [← Tree.bind_ret (Tree.op b)]
-    constructor
-    · refine .fold (.pair fwd known (fun π _ z => Tree.smul_ret π z) ?_)
-      intro g B z t _ m
-      obtain ⟨rfl, rfl, rfl⟩ := unique st m
-      rw [finish]
-      exact ⟨_, _, framed e (fwd g (fits m)), .fold .done⟩
-    · refine .fold (.pair back kh sk ?_)
-      intro g B z t _ m
-      obtain ⟨rfl, rfl, rfl⟩ := unique e m
-      refine ⟨_, _, framed st (back g (fits m)), ?_⟩
-      rw [finish]
-      exact .fold .done
-  | more _ sk st fit _ ih =>
-    obtain ⟨later, earlier⟩ := ih e (fun g h => fwd g (fit g h)) (fun g h => room st g (back g h))
-    constructor
-    · refine .fold (.erase fwd known ?_)
-      intro g B z t _ m
-      obtain ⟨rfl, rfl, rfl⟩ := unique st m
-      exact ⟨rfl, later⟩
-    · exact .fold (.insert sk (fun g h => ⟨_, _, framed st (back g h), earlier⟩))
+    refine .fold (.pair fit kh sk ?_)
+    intro g B z t _ m
+    obtain ⟨rfl, rfl, rfl⟩ := unique e m
+    refine ⟨_, _, framed st (fit g (fits m)), ?_⟩
+    rw [finish]
+    exact .fold .done
+  | more _ sk st _ _ ih =>
+    have rest := ih e (fun g h => room st g (fit g h))
+    exact .fold (.insert sk (fun g h => ⟨_, _, framed st (fit g h), rest⟩))
 
 theorem atomic {c : Tree S.R (T.R b)} {x : T.R b} (p : Path M s c h x u)
     (e : Updates N b h x u) :
     Reduces M N s c h (Tree.op b) h ∧ Reduces N M s (Tree.op b) h c h := by
   have kh : supp h ⊆ s := by cases p <;> assumption
-  exact align p e kh (fun _ t => t) (fun _ t => t)
+  exact ⟨forward p e kh (fun _ t => t), backward p e (fun _ t => t)⟩
 
 private theorem step_unique {k : S.R a → Tree S.R X}
     (raw : M.step a w = some {Res.mk ∅ (y, v)})

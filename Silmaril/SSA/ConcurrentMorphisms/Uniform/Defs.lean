@@ -28,8 +28,9 @@ def Updates (a : S.Act) (h : W) (x : S.R a) (u : W) : Prop :=
   ∀ g w, Join h g w → ∃ v, Join u g v ∧ M.step a w = some {Res.mk ∅ (x, v)}
 
 /-- A nonempty finite path. The next instruction may depend on the
-previous return. Each proper prefix preserves the set of compatible
-frames. The last instruction may release resources. -/
+previous return. To delay the atomic action, keep the old compatibility
+bound. To perform it early, know the names of the final part. Uniformity
+then makes every intermediate frame compatible with that final part. -/
 inductive Path (s : Finset 𝔸) : Tree S.R X → W → X → W → Prop
   | last {a : S.Act} {k : S.R a → Tree S.R X} {h y x u}
       (known : supp h ⊆ s) (support : FunSupports (↑s : Set 𝔸) k)
@@ -37,7 +38,8 @@ inductive Path (s : Finset 𝔸) : Tree S.R X → W → X → W → Prop
       Path s (Tree.bind (Tree.op a) k) h x u
   | more {a : S.Act} {k : S.R a → Tree S.R X} {h y t x u}
       (known : supp h ⊆ s) (support : FunSupports (↑s : Set 𝔸) k)
-      (step : Updates M a h y t) (room : Room t h) (next : Path s (k y) t x u) :
+      (step : Updates M a h y t) (matchable : Room t h ∨ supp u ⊆ s)
+      (next : Path s (k y) t x u) :
       Path s (Tree.bind (Tree.op a) k) h x u
 
 end SSA.ConcurrentMorphisms

@@ -49,10 +49,17 @@ theorem not_refNom (D : Finset 𝔸) :
     ¬ (mach 𝔸).RefNom D freeTake (Tree.ret ()) .held :=
   fun h => not_agreeNom_ret_freeTake D (agreeNom_iff.mpr ⟨refNom_ret_freeTake D, h⟩)
 
-/-- The precise compatibility check that fails in the middle. -/
+/-- Delaying the atomic action requires room at the initial part. -/
 theorem no_room : ¬ Room DetCounter.Tok.absent DetCounter.Tok.held := by
   intro fits
   obtain ⟨_, j⟩ := fits .held ⟨.held, .inl ⟨rfl, rfl⟩⟩
   cases (join_held j).1
+
+/-- Matching early would require uniform reacquisition. The environment
+can hold the token, making this step block. -/
+theorem not_uniform_take (t : DetCounter.Tok) : ¬ Updates (mach 𝔸) aTake .absent () t := by
+  intro upd
+  obtain ⟨_, _, eq⟩ := upd .held .held (.inl ⟨rfl, rfl⟩)
+  exact Set.singleton_ne_empty _ (Option.some.inj eq).symm
 
 end SSA.ConcurrentMorphisms.Gap

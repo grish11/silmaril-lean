@@ -52,7 +52,7 @@ theorem path (a : sig.Act) (h : ℕ) (D : Finset ℤ) :
   have sum : i + j = a.arg := Nat.add_sub_of_le (Nat.div_le_self _ _)
   unfold code
   refine .more (known h) (fun π _ z => fixed_tail π j z) (updates (add i) h)
-    (fun g _ => ⟨h + g, rfl⟩) ?_
+    (.inr (known _)) ?_
   have st : Updates machine (add j) (h + i) j (h + a.arg) := by
     rw [← sum, ← Nat.add_assoc]
     exact updates (add j) (h + i)

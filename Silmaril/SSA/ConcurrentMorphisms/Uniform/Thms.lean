@@ -59,8 +59,14 @@ theorem Path.tripleTotal {c : Tree S.R X} {P : Set W} {Q : Set (X × W)}
     (run : ∀ h ∈ P, ∃ t x u, Path M t c h x u ∧ (x, u) ∈ Q) : M.TripleTotal c P Q :=
   Proofs.tripleTotal post run
 
-/-- The last instruction is the linearization point. Both directions
-hold even if the specification and implementation signatures differ. -/
+/-- Every frame that fits the entry also fits the exit. This applies to
+every suffix of the path. -/
+theorem Path.room {c : Tree S.R X} {x : X} (p : Path M s c h x u) : Room h u :=
+  Proofs.path_room p
+
+/-- Match the atomic step now or delay it while the initial part has
+room. In reverse, replay the prefix and match the last step. Both
+directions hold even if the two signatures differ. -/
 theorem Path.atomic {c : Tree S.R (T.R b)} {x : T.R b} (p : Path M s c h x u)
     (e : Updates N b h x u) :
     Reduces M N s c h (Tree.op b) h ∧ Reduces N M s (Tree.op b) h c h :=
