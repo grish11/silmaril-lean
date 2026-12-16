@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.LocalDivergence.Orbits.Defs
-import Silmaril.Proofs.SSA.LocalDivergence.Choose
+public import Silmaril.Proofs.SSA.LocalDivergence.Choose
 
 /-! Close the stationary limit by coinduction on one actual pool. -/
 
@@ -28,6 +28,31 @@ variable {ρ : Cfg A S W F (X ⊕ Y)}
       Le M sem D (Tree.bind (c a) (Tree.rmap τ)) (c' (τ a)) p)
 
 include H in
+theorem advance {ρ ρ' : Cfg A S W F (X ⊕ Z)} {s : A}
+    (hk : Known E D σ q) (h : Family M sem E J' c' t D ρ σ q)
+    (hn : ∀ s z p, ρ.pool.val s ≠ some (Tree.ret (Sum.inr z), p))
+    (hs : Step M sem ρ (E.part q) s B N ρ') (hd : Disjoint B D)
+    (hc : ∀ n, ∃ v, PRel (CutGE c' (fun _ => ⊥) n) InlRel ρ' v ∧
+      (sys M sem E).Div (D ∪ N, v, q)) :
+    ∃ v, (sys M sem E).step (D, σ, q) (D ∪ N, v, q) ∧
+      Family M sem E J' c' t (D ∪ N) ρ' v q := by
+  obtain ⟨v, hs', hr⟩ := hs.rel h.uncut (fun w y p hw hy hwb => by
+    obtain ⟨y', hy', he⟩ := h.uncut.thr hw
+    have eq := (Prod.mk.inj (Option.some.inj (hy.symm.trans hy'))).1
+    rw [eq, show y' = Tree.bind _ _ from he]
+    exact head_bnd _ hwb (fun z e => hn s z p (e ▸ hw)))
+  obtain ⟨r, hr'⟩ := h.uncut.fits_iff.mpr h.shadow.fits
+  have hsmall := supp_subset (Cfg.supports_prod hk.pool
+    (supports_iff_supp.mpr (hk.env.supp_part subset_rfl hk.state)) hr'.prod)
+  rw [supp_prod] at hsmall
+  have hh := (Finset.union_subset_iff.mp hsmall).1
+  have he : (sys M sem E).step (D, σ, q) (D ∪ N, v, q) := by
+    rw [← Finset.union_eq_left.mpr (hh.trans Finset.subset_union_left : supp r.1 ⊆ D ∪ N)]
+    exact .mk hr' hs' (by rwa [Finset.union_eq_left.mpr hh])
+  exact ⟨v, he,
+    h.shadow.step (syncPost_mono H.hJ') hs hd, hs.supports H.hW h.sup, hr, hc⟩
+
+include H in
 theorem limit_div (hf : FiniteBranching M sem (X ⊕ Z)) (hsd : sd ⊆ D)
     {z : Z} (ht : σ.pool.val t = some (Tree.dagger c' z, p))
     (ha : Supports (↑D : Set A) (Tree.ret z : Tree (thrSigF A F S).R Z)) (hj : (z, p) ∈ J' D)
@@ -42,21 +67,8 @@ theorem limit_div (hf : FiniteBranching M sem (X ⊕ Z)) (hsd : sd ⊆ D)
   · exact .inl hb
   obtain ⟨u, h, hn⟩ := normalize H hD h hb
   obtain ⟨s, B, N, ρ', hs, hd, hc⟩ := choose_next H hf hD h hb hn hk
-  obtain ⟨v, hs', hr⟩ := hs.rel h.uncut (fun w y p hw hy hwb => by
-    obtain ⟨y', hy', he⟩ := h.uncut.thr hw
-    have eq := (Prod.mk.inj (Option.some.inj (hy.symm.trans hy'))).1
-    rw [eq, show y' = Tree.bind _ _ from he]
-    exact head_bnd _ hwb (fun z e => hn s z p (e ▸ hw)))
-  obtain ⟨r, hr'⟩ := h.uncut.fits_iff.mpr h.shadow.fits
-  have hsmall := supp_subset (Cfg.supports_prod hk.pool
-    (supports_iff_supp.mpr (hk.env.supp_part subset_rfl hk.state)) hr'.prod)
-  rw [supp_prod] at hsmall
-  have hh := (Finset.union_subset_iff.mp hsmall).1
-  have he : (sys M sem E).step (D, σ, q) (D ∪ N, v, q) := by
-    rw [← Finset.union_eq_left.mpr (hh.trans Finset.subset_union_left : supp r.1 ⊆ D ∪ N)]
-    exact .mk hr' hs' (by rwa [Finset.union_eq_left.mpr hh])
-  exact .inr ⟨_, he, hD.trans Finset.subset_union_left, Known.step H.hW hk he, ρ',
-    h.shadow.step (syncPost_mono H.hJ') hs hd, hs.supports H.hW h.sup, hr, hc⟩
+  obtain ⟨v, he, hv⟩ := advance H hk h hn hs hd hc
+  exact .inr ⟨_, he, hD.trans Finset.subset_union_left, Known.step H.hW hk he, ρ', hv⟩
 
 include H hle in
 theorem transfer_div (hfin : FiniteBranching M sem (X ⊕ Z)) (hsd : sd ⊆ D)
