@@ -53,4 +53,26 @@ def At (root : Nat) (q : Site X) (m : Mem) (o : Rights) : Prop :=
 def label (q : InfiniteScheduler.RawState X) (o : Rights) : MixedScheduler.State X :=
   ((q.1, o), q.2)
 
+/-- The existing three scheduler memories, including undrained TSO cuts. -/
+abbrev Store : RaceLadder.Model → Type
+  | .sc => Mem
+  | .ra => Protocol.RAState Nat
+  | .tso => XState Nat
+
+def origin : (b : RaceLadder.Model) → Mem → Store b
+  | .sc, u => u
+  | .ra, u => Protocol.RAState.embed (RA.initial u)
+  | .tso, u => xembed u
+
+def step : (b : RaceLadder.Model) → Store b → Action Nat → Store b → Prop
+  | .sc => Protocol.step
+  | .ra => Protocol.RAStep
+  | .tso => buffered
+
+/-- At undrained cuts include the pending bytes of each current owner. -/
+def observe : (b : RaceLadder.Model) → Rights → Store b → Mem
+  | .sc, _, u => u
+  | .ra, _, s => RA.finalMem s.bytes
+  | .tso, o, s => overlay o s
+
 end Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership
