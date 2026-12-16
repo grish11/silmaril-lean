@@ -33,6 +33,9 @@ The new names below are relative to `Silmaril.SSA.AssertionIdeas`.
 | §§4.1–2 | [`Equation`, `Relative`](Defs.lean), `Equation.seq` | Only reached intermediate exits need to agree. `framed_iff` identifies the later equation with validity of the original one under every assertion frame. `Equation.exact` justifies framing when both sides are strictly local on the precondition. |
 | §§4.3, 6.4 | [`equation_iff_guard`, `typing_iff_guard`, `typing_iff_report`, `local_guard_iff`](Guards.lean) | Corrected guard reductions and the exact condition for locality of an assume followed by return. |
 | §4.4 | [`Allocation.temporary_eq_any`, `temporary_ne_any`, `choose_exact`](Allocation/Thms.lean) | Allocating, freeing and returning the location agrees with arbitrary choice at the empty heap. A single allocated address separates them, for every exit assertion. |
+| §§5.8–9, 6.4, 7 | [`loop_test`, `simulate`, `fix_inv`, `guard_invariant`](Loops/Thms.lean) | Ordinary inductive invariants characterize loop typing. Relative uniformity needs a safe state map and a commuting square only at the invariant. The map can change the heap, branch or have no results. |
+| §5.9 | [`Promotion.promote`](Promotion/Thms.lean) | Replace an allocated cell with a block argument, preserving the original equation even across loops and calls. |
+| §§5.5–10 | [`Examples.worked`, `thread_jump`, `count_promoted`](Examples/Thms.lean) | Forward a read through a local call, eliminate an unreachable exit and change its continuation arbitrarily. A loop that increments its private cell returns the initial value plus the iteration count on every heap. |
 | §6.6, Target B | [`Allocation.straight`, `original`, `distinguishes`, `incomplete`, `separates_B_D`](Allocation/Thms.lean) | A counterexample with genuine loop-free heap regions, without an abstract choice instruction. |
 | §6.8, Target D | [`typed_iff_raw`, `targetD`, `heap_complete`](Language/Thms.lean) | Relative completeness with a full predicate oracle and the original unframed extensionality test. |
 
@@ -64,6 +67,29 @@ The new names below are relative to `Silmaril.SSA.AssertionIdeas`.
   invariants, are available. This is relative completeness, with no
   effective oracle or finitary expressibility claim.
 
+## Eliminating a cell
+
+The two [block interpreters](Promotion/Defs.lean) make non-escape
+structural. A block cannot mention the freshly chosen address as a value.
+The source allocates once, performs actual reads and writes and frees the
+cell on each final exit. The other interpreter substitutes the current
+value for reads and passes it to the next block on jumps. The invariant
+may relate that value to the visible heap and to the incoming label.
+`Checked` requires each external call to be safe and strictly local on
+the visible heaps it reaches. Ordinary locality alone suffices for
+§5.10 because the same call runs on the same whole heap on both sides.
+
+The [promotion proof](../../Proofs/SSA/AssertionIdeas/Promotion/Thms.lean)
+does not commute allocations. Each finite computation of the transformed
+program visits finitely many finite heaps. Over an infinite address space
+the source can pick its private address outside all those domains.
+Conversely, every source outcome projects to a transformed one. The proof
+uses weakest preconditions of finite approximants, so it also handles
+faults and infinitely branching calls. There is no claim about preserving
+infinite paths or total correctness. This is a semantic transformation
+of block trees with arbitrary back edges, without a syntactic escape
+analysis or a compiler from arbitrary `SSA.LTm`.
+
 ## Related results
 
 The [powerset guide](../AssertionPowerset.md) covers the strong Elgot
@@ -86,7 +112,8 @@ and Bloom and Ésik. No third-party paper or proof is bundled here.
 With the pinned dependencies, run from the repository root in Bash.
 
 ```sh
-m=Silmaril.SSA.AssertionIdeas.Allocation.Thms
-make check CHECK_TARGETS="+$m"
-lake env leanchecker --fresh "$m"
+m=Silmaril.SSA.AssertionIdeas
+make check CHECK_TARGETS="+$m.Allocation.Thms +$m.Examples.Thms"
+lake env leanchecker --fresh "$m.Allocation.Thms"
+lake env leanchecker --fresh "$m.Examples.Thms"
 ```
