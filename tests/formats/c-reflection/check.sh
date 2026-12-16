@@ -8,8 +8,10 @@ fi
 
 lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum}.Axioms \
   +Silmaril.Prelude.{ByteStruct.Array.Defs,LayoutTree.Normal.Family,CReflect.Typed,Pointer.Representation} \
-  +Silmaril.Prelude.PointerMeta.{Shape,Storage,Pointer,Thms} \
-  +Silmaril.Formats.Sqlite.{ABI.Layout.Thms,File.Header.Fields.Defs}
+  +Silmaril.Prelude.{PointerMeta.Full,CReflect.Projection} \
+  +Silmaril.Formats.Sqlite.{ABI.Reflection.Defs,ExtensionABI.Reflection.Defs,File.Header.Reflect.Pointers} \
+  +Silmaril.Elf.CAbi.Header.Reflect.Pointers \
+  +Silmaril.Formats.{Compression.Gzip.Wire.Defs,Compression.Zlib.Native.Defs,Tar.Wire.Defs,Zip.Defs}
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -27,4 +29,5 @@ src=tests/formats/c-reflection
 
 if [[ $1 == --pinned ]]; then
   tests/formats/object-layout/check.sh --pinned
+  tests/formats/header-reflection/check.sh "$(gcc -print-file-name=libsqlite3.so)"
 fi

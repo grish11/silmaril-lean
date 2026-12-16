@@ -2,8 +2,6 @@ module
 
 import ReflectFixture
 import Silmaril.Prelude.PointerMeta.Shape
-import Silmaril.Prelude.PointerMeta.Pointer
-import Silmaril.Prelude.PointerMeta.Storage
 import Silmaril.Prelude.CReflect.Typed
 import Silmaril.Prelude.Pointer.Representation
 import Silmaril.Prelude.LayoutTree.Normal.Family
