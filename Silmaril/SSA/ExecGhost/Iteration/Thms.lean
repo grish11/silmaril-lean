@@ -38,4 +38,15 @@ theorem projects_bind (h : Projects p t u) (hk : ∀ x, Projects p (f x) (g x)) 
     Projects p (Tree.bind t f) (Tree.bind u g) :=
   Proofs.projects_bind h hk
 
+variable {a b : X → Thread 𝔸 S (Y ⊕ X)}
+
+/-- The least solution of an unguarded system respects projection.
+A silent back edge needs no productivity or termination premise. -/
+theorem projects_dagger (h : ∀ x, Projects p (a x) (b x)) (x : X) :
+    Projects p (Tree.dagger a x) (Tree.dagger b x) :=
+  Proofs.projects_dagger h x
+
+theorem delay_bot (h : Projects p t ⊥) : delay p t ⊥ = 0 :=
+  Proofs.delay_bot h
+
 end SSA.ExecGhost

@@ -120,4 +120,78 @@ theorem projects_bind (h : Projects p t u) (hk : ∀ x, Projects p (f x) (g x)) 
   · exact lift _ _ h
   · exact bind_stage next h fun x _ => lift _ _ (hk x)
 
+variable {a b : X → Thread 𝔸 S (Y ⊕ X)}
+
+private theorem silent_match (h : ∀ x, Projects p (a x) (b x)) {x z : X}
+    (hs : Tree.Silent a x z) : Tree.Silent b x z := by
+  induction hs with
+  | refl => exact .refl _
+  | step e _ ih => exact .step (matching_ret (e ▸ h _)) ih
+
+/-- The least solution of an unguarded system respects projection.
+A silent back edge needs no productivity or termination premise. -/
+theorem projects_dagger (h : ∀ x, Projects p (a x) (b x)) (x : X) :
+    Projects p (Tree.dagger a x) (Tree.dagger b x) := by
+  let f := Sum.elim Tree.ret (Tree.dagger a)
+  let g := Sum.elim Tree.ret (Tree.dagger b)
+  let P (t u : Thread 𝔸 S Y) := ∃ c d, Projects p c d ∧ t = Tree.bind c f ∧ u = Tree.bind d g
+  have next : ∀ c d, Projects p c d → P (Tree.bind c f) (Tree.bind d g) :=
+    fun c d h => ⟨c, d, h, rfl, rfl⟩
+  have loop : ∀ x, P (Tree.dagger a x) (Tree.dagger b x) :=
+    fun x => ⟨_, _, h x, Tree.dagger_fix _ _, Tree.dagger_fix _ _⟩
+  let stage x := ∃ n, Stage p P n (Tree.dagger a x) (Tree.dagger b x)
+  have advance : ∀ x, (∀ z, b x = Tree.ret (.inr z) → stage z) → stage x := by
+    intro x hh
+    unfold stage
+    rw [Tree.dagger_fix a, Tree.dagger_fix b]
+    apply bind_stage next (h x)
+    rintro (y | z) e
+    · exact ⟨0, .ready (.ret y)⟩
+    · exact hh z e
+  have productive : ∀ x z, Tree.Silent b x z → (∀ y, b z ≠ Tree.ret (.inr y)) → stage x := by
+    intro x z hs
+    induction hs with
+    | refl => exact fun hv => advance _ fun y e => (hv y e).elim
+    | step e _ ih =>
+      intro hv
+      apply advance
+      intro y hy
+      exact Sum.inr.inj (Tree.ret_inj (e.symm.trans hy)) ▸ ih hv
+  have all : ∀ x, stage x := by
+    intro x
+    by_cases hb : Tree.dagger b x = ⊥
+    · by_cases ha : Tree.dagger a x = ⊥
+      · unfold stage
+        rw [ha, hb]
+        exact ⟨0, .ready .bot⟩
+      obtain ⟨z, hs, hv, eq⟩ := Tree.dagger_ne_bot ha
+      have hh := Tree.dagger_of_silent (silent_match h hs)
+      unfold stage
+      rw [eq, hh, Tree.dagger_fix a, Tree.dagger_fix b]
+      have eb : Tree.bind (b z) g = ⊥ := (Tree.dagger_fix b z).symm.trans (hh.symm.trans hb)
+      generalize e : a z = t
+      rcases projects_cases (e ▸ h z) with hd | ⟨k, v, l, rfl, hp, hl⟩
+      · apply bind_stage next (e ▸ h z)
+        rintro (y | i) ey
+        · exact ⟨0, .ready (.ret y)⟩
+        · exact (hv i (e.trans (head_ret (ey ▸ head_flip hd)))).elim
+      · change ∃ n, Stage p P n _ (Tree.bind (b z) g)
+        rw [Tree.bind_node, eb]
+        exact ⟨0, .spin _ _ _ hp fun q => eb ▸ next _ _ (hl q).1⟩
+    · obtain ⟨z, hs, hv, _⟩ := Tree.dagger_ne_bot hb
+      exact productive x z hs hv
+  refine ⟨P, loop x, ?_⟩
+  rintro _ _ ⟨c, d, hc, rfl, rfl⟩
+  apply bind_stage next hc
+  rintro (y | z) _
+  · exact ⟨0, .ready (.ret y)⟩
+  · exact all z
+
+theorem delay_bot (h : Projects p t ⊥) : delay p t ⊥ = 0 := by
+  apply Nat.eq_zero_of_le_zero
+  apply Nat.sInf_le
+  rcases projects_cases h with hh | ⟨k, v, f, rfl, hp, hf⟩
+  · exact Stage.ready hh
+  · exact Stage.spin k v f hp fun b => (hf b).1
+
 end SSA.ExecGhost.Proofs
