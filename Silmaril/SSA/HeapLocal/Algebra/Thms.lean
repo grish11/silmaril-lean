@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.HeapLocal.BiMaps.Thms
+public import Silmaril.SSA.HeapLocal.FreeFunctor.Thms
 
 /-!
 # Algebras of Neel Krishnaswami's local heap monads
