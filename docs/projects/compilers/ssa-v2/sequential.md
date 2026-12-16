@@ -45,9 +45,28 @@ of a hypothesis. Checked items refer to the stated scope only.
   `set_not_axiomatizable` excludes every theory of linked
   equations defining the image. A constant lift preserves
   the theory while losing representability.
-- [ ] **Research** Compare consequence over all monadic and all
-  categorical backgrounds on a fixed base. Nonmembership in
-  the image alone does not distinguish their consequences.
+- [x] **Later negative result** [Consequence over Set](README.md#results-published-after-the-replay).
+  Even at a finite signature, every strong Elgot monad
+  can satisfy an implication between closed equations
+  that fails in an indexed Elgot Freyd model on the
+  same base. The separating implication needs every
+  one of its countably infinite premises. Pure value
+  consequence agrees on every base. On Set the same
+  holds for computation equality at pure grade.
+- [x] **Negative** [One open premise suffices](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/docs/projects/compilers/ssa-finite-consequence.md).
+  `Freeze.separation` uses `step(next(x)) = step(x)` on
+  the same finite signature. Freezing the argument of every
+  call in the loop preserves the computation in all strong
+  Elgot monads on Set satisfying this premise. A categorical
+  model on Set satisfies it and distinguishes the loops.
+  `monadic_satisfiable` supplies a model of the premise.
+  `monadic_not_valid` excludes this rewrite without it.
+- **Later** [Ideal countermodels](https://github.com/hiloopai/silmaril-lean/blob/bbdef39fc44c01ff3ce37a1877a9b2e366cf9258/docs/projects/compilers/ssa-principal-consequence.md).
+  Every equation refuted on the categorical background of the
+  one-premise example admits a monadic countermodel on Set.
+  An unconditional separation would need another background.
+- [ ] **Research** Compare premise-free validity of arbitrary
+  effectful equations in the two model classes over Set.
 
 ## Calculi
 
@@ -252,12 +271,15 @@ the effect on a term from the effect at which an equation is derived.
   empty type. `realize` extends consistent pure calls to
   a total interpretation. `focus` puts a loop-free term
   in evaluation order at the original bound.
-- [ ] **Conjecture** Does λ_iter equality of two standalone
-  iteration-free expressions imply `LexEquations.ExprEq`?
-  A derivation about their return regions can use block rules.
-  One sufficient next step is to separate every inequivalent
-  focused pair by an action-tree interpretation.
-- [x] §5.3. `reflection_iff` reduces that converse to two
+- [x] §5.3. [Standalone expression reflection](../ssa-expression-reflection.md).
+  `SSA.ExpressionReflection.paper_iff` characterizes equality
+  at the loop-free expression bound by λ_iter equality.
+  `value_iff` recovers the pure value rules, `lab_iff` uses a
+  single return arrow and `models_iff` uses all the separating
+  action-tree interpretations. Intermediate equations may
+  use iteration. No restriction on primitive symbols or
+  inhabitedness of the context is needed.
+- [x] §5.3. `reflection_iff` reduces **region** reflection to two
   properties of readback in the paper theory. `finite_value_iff`
   and `PureTree.inherited_iff` prove reflection on pure terms
   and regions with no pure instruction symbols and inputs built
@@ -334,6 +356,13 @@ the effect on a term from the effect at which an equation is derived.
   a closure. These results leave observations inside an
   individual primitive outside the comparison. Parsing
   and elaborating a general source language are separate.
+- [x] [Infinite typed CPS calls on the emitted graph](https://github.com/hiloopai/silmaril-lean/blob/0951e1770744817bb0a09d73e06d593abca6b0ac/docs/projects/compilers/ssa-closure-paths.md).
+  `ordinary_infinite_iff` and `ordinary_history_iff` compare
+  infinite paths on the ordinary register machine with the source
+  calls and their ordered primitive replies, even on silent tails.
+  Each activation takes a bounded positive number of effects and
+  jumps. Administrative jumps alone cannot sustain divergence.
+  The register machine uses global names without a dominance tree.
 - [x] [§5 item 6](comparisons/ordinary.md#scope-of-the-comparison).
   Ordinary blocks allow nested values, bind payloads and end
   at abort. Exact labels and minimal scopes eliminate unused

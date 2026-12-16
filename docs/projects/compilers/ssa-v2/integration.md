@@ -5,6 +5,7 @@ the [public snapshot](checks.md#additional-results). Its links identify
 the statements and conditions for further comparisons. Each
 describes its **own** language and observations. The [source audit](README.md)
 separates ports of Neel Krishnaswami's proofs from new Silmaril work.
+The [client guide](clients.md) gives runnable examples and imports.
 In particular, an agreement theorem between two existing Silmaril
 presentations does not establish agreement with λ_lab.
 
@@ -123,10 +124,22 @@ also records the intermediate types chosen by that derivation.
   path and `invocation_iff` compares the log immediately
   before a call. The typed, capture-free packing theorem
   transports existence of divergence.
-- [ ] **Comparison** Check faults and blocked calls under
-  padding and pointwise paths after packing. The comparison
-  above supplies no events from inside a divergent primitive.
-  Selected nested regions still need their own adequacy test.
+- [x] [Legal padding and packed paths](https://github.com/hiloopai/silmaril-lean/blob/0951e1770744817bb0a09d73e06d593abca6b0ac/docs/projects/compilers/indexed-lambda-ssa-flat-faults.md).
+  `Padding.obs` compares two paddings in every native instruction,
+  fault and divergence model. A blocked request has no reply, fault
+  or primitive divergence. `classified_exit_iff` lets the client
+  designate exceptional exits. `fault_iff` tests an abortive fault
+  with its final state. With a typing of the padded graph and any
+  number of captures, `packed_path_unique` decodes each infinite
+  dispatcher stream uniquely at **completed jumps**. Faults,
+  blocked requests and classified returns also correspond. No
+  individual steps inside a primitive or routing code are compared.
+- [x] **Negative** [Malformed targets](https://github.com/hiloopai/silmaril-lean/blob/0951e1770744817bb0a09d73e06d593abca6b0ac/docs/projects/compilers/indexed-lambda-ssa-flat-faults.md#malformed-targets-and-exception-conventions).
+  From the entry, `no_invalid_exit`, `packed_decode` and
+  `packed_eval_iff` exclude out-of-range exits and malformed
+  dispatcher tags. Raw natural-number targets can escape at
+  any offset (`raw_exit`). Without relocation, appending a block
+  can turn a return into a backedge (`unshifted_not_obs`).
 - [x] [Ordered MLIR effects](../mlir-ssa-ordered-effects.md).
   `eval_lower` returns either results or a fault, together
   with the state reached. On acyclic code an isolated switch
@@ -138,12 +151,31 @@ also records the intermediate types chosen by that derivation.
   skip. `forward_validated` validates store-to-load forwarding
   on initialized MemRef. `forwarding_not_provable` separates
   unrestricted interpretations.
-- [ ] **Research** Extend the ordered test to feedback,
-  capturing regions, arbitrary invocation policies or
-  nondeterministic and divergent primitives. Compare actual
-  target faults and divergence. An explicit fault exit is
-  data, and a candidate with the right finite exits may
-  still have additional infinite executions.
+- [x] [Ordered MLIR feedback](../mlir-ssa-ordered-loops.md).
+  `candidate_iff` and `Exits.candidate_iff` compare all finite
+  outcomes of grouped loops including fault state. The latter
+  uses two lexical exits. `replace_body` compares activations
+  on an invariant. `productive_iff` tracks infinitely many
+  completed restarts. `Fill.run_fill` specifies a descending
+  array write. **Negative** `Boundary.finite_eq` gives equal
+  empty relations for a blocked and a productive loop.
+- [x] [Ordered MLIR traces](https://github.com/hiloopai/silmaril-lean/blob/0951e1770744817bb0a09d73e06d593abca6b0ac/docs/projects/compilers/mlir-ssa-ordered-traces.md).
+  `Traces.lower_iff` compares the native typed stack machine
+  with the free tree of the emitted λ_iter term at any nesting
+  depth. After a finite event list, distinguish a return, a tagged
+  fault with updated store, a disabled request and a silent
+  infinite tail. Alternatively, one execution realizes a specified
+  infinite stream of requests and admitted replies.
+  `lower_div_iff` uses actual infinite machine steps.
+  `Traces.candidate_iff` tests an independent λ_iter program.
+  `finite_of_traces` projects to finite outcomes. Its converse
+  fails by `Restart.distinguished`.
+- [ ] **Research** Extend these tests to capturing MLIR regions,
+  arbitrary invocation policies and nested native λSSA graphs.
+  The ordered MLIR test hides silent step counts and treats
+  primitives as atomic relations. A tagged fault is data that a
+  candidate can discard. Divergence inside a primitive and
+  external exception handling need their own semantics.
 
 ### Equational theories
 
@@ -233,7 +265,7 @@ fix the signature map, the sentence and the model class first.
 | Scope | How to check the claim |
 | --- | --- |
 | Generic translation | A corridor sends sentences forward and models back. `sat` compares the translated sentence with the original in the **reduct**. `entails_map` transports premises and consequence. Reflection by `entails_map_iff` requires expansions of source models. A renaming that identifies two operations can destroy a distinguishing interpretation. |
-| Categorical equality | The [linked tests](../ssa-equations.md) characterize premise-free validity after inlining over all small categorical models. For a fixed base, [`monadic_entails_iff`](../ssa-kleisli-image.md) covers arbitrary premises over the **representable** categorical models. Over Set, `repeated_same_theory` and `repeated_outside` show why failing representability alone cannot separate equation theories. |
+| Categorical equality | The [linked tests](../ssa-equations.md) characterize premise-free validity after inlining over all small categorical models. For a fixed base, [`monadic_entails_iff`](https://github.com/hiloopai/silmaril-lean/blob/bb9e1c693751c924790f89768d8a12bc13b8d6c5/docs/projects/compilers/ssa-kleisli-image.md) covers arbitrary premises over the **representable** categorical models. Over Set, `repeated_same_theory` and `repeated_outside` show why failing representability alone cannot separate equation theories. The [later orbit test](README.md#results-published-after-the-replay) separates consequence over the same Set with countably many closed premises. [One open premise](sequential.md#categories) also suffices. |
 | Separation judgments | In the [generic institution](../ssa-separation-institution.md#institutional-reasoning) a signature substitution keeps the chosen resource, world and operators fixed. Its model categories are discrete. [Native adapters](../ssa-institution-adapters.md) name entire terms in concrete models. Satisfying the same triple for two terms does not compare their sets of possible executions. |
 | Concrete compiler images | The [MLIR comparison](#finite-arities-and-mlir-regions) exhibits universal validity without a pointwise reduct for every target. The [RA contracts](#separation-logic) require certification for the SC comparison. The [SQLite contracts](#sqlite-shared-library) cover designated calls with explicit environment hypotheses. |
 
@@ -299,10 +331,12 @@ with a shared invariant. Fork/join is structured and waits for two exits.
   imports. See the [later CSL guide](https://github.com/hiloopai/silmaril-lean/pull/12322)
   for the distinction between validity of both sides of an
   equation and equality of their executions.
-- [ ] The native contracts name whole source terms.
-  [Implementation morphisms](assertions.md#morphisms) require
-  substitution through their binders and proofs about effects and
-  equations after replacing the generating instructions.
+- [x] [Implementation morphisms](assertions.md#morphisms)
+  substitute typed implementations through the pinned
+  binders and preserve whole derivations under the
+  generator hypotheses. The threaded transport keeps a
+  fixed scheduler. Lossy resets and altered schedulers
+  require their own comparison of executions.
 
 ## Memory and races
 
@@ -346,11 +380,49 @@ their observations matter even for loop-free programs.
   `locking_runs` exhibits both orders of the standard reader
   and writer. Allocation and free surround the word.
   `bad_lock` distinguishes blocking from fault.
-- [ ] **Obligation** Compare infinite executions, waiting and
-  spins. `completion` under source totality may leave the
-  Sail fragment. Show how to generate a permitted Sail
-  completion there. Source safety alone does not certify
-  control offers, and replay through SC can change timestamps.
+- [x] [Infinite Sail schedules](../../../../Silmaril/Machine/MemInterface/V2/Sail/InfiniteScheduler/README.md).
+  `cuts_iff` needs compatible cuts of a *single* stream.
+  `replay` links ticks under the memory and name conditions
+  above. Removing finish acknowledgements leaves infinitely
+  many source turns. `bottom_obstruction` refutes the
+  converse from source divergence. An infinite computation
+  can take place within one turn.
+- [x] **Program-wide race checks** With one protecting
+  mutex and the reserved-root discipline, `program_drf`
+  proves permission even at tentative offers. `prog2_drf`
+  checks the actual fork branches after allocation.
+  `prog2_no_infinite` uses source totality on every base.
+  The distinct recursive writers of `workers_run` are
+  race-free on all schedules and diverge on one.
+  `workers_stamps` tracks distinct messages in that RA
+  stream. Comparing via SC can change timestamps.
+- [x] [Typed Sail and the later RAV scheduler](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/Silmaril/Machine/MemInterface/V2/Sail/RAVScheduler/README.md).
+  Fix the names, live threads, installed mutex and byte map.
+  `Closed` checks the source syntax, `Ready` guards offers
+  and `Aligned` requires whole-heap currency at the free
+  mutex or its holder. `reflect_stream` reflects a concrete
+  stream, `exits_iff` compares returns and `no_faults`
+  excludes reachable RAV faults. `diverges_iff` additionally
+  needs live, productive points to exclude finish ticks and
+  bottom. Finite TSO drains and infinite cuts include pending
+  writes. Compare slots, replies and erased bytes. RAV deletes
+  overwritten messages. **Negative** `stale_mutex` and
+  `naked_fault` show why DRF alone and initial currency
+  alone each fail. Fork, allocation, ghosts and new locks
+  are outside this fixed control fragment.
+- [x] [Plain payloads and the three-state futex lock](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/Silmaril/Machine/MemInterface/V2/Sail/FutexDRF/README.md).
+  Start unheld. A control invariant guards every ordinary
+  offer, even a tentative reply, reserves the whole word
+  and follows the lock call protocol. `no_fault` excludes
+  reachable races. `replay` matches even undrained prefixes.
+  `checked_iff` compares finite mixed words, control and
+  final partial heaps with SC under both policies and all
+  three bases. TSO final observations require drainage.
+  A disabled word read and a visible wait mismatch differ.
+- [ ] **Comparison** Generate a permitted execution from
+  arbitrary CSL-typed code. Source completion can leave
+  the byte fragment, which excludes allocation and free.
+  Source safety alone does not certify control offers.
   The [private CAS implementation](../../ssa-ra-model-bridge.md)
   and the later history machine have different state spaces.
 - [x] For standalone requests,
@@ -359,14 +431,29 @@ their observations matter even for loop-free programs.
   `Protocol.ra_iff_sc_of_no_fault` gives DRF–SC for explicit
   synchronization. [`ra_not_subset_sc_ww`](../../../../Silmaril/Machine/MemInterface/V2/Sail/RaceUB/StoreBuffering/Thms.lean)
   refutes the last inclusion with writes-only UB over SC.
-- [ ] **Comparison** Check the
-  effect of mixed atomic and plain accesses, initially absent bytes,
-  errors and composition with the [nonrecursive mutex](../../../../Silmaril/Machine/MemInterface/V2/Sail/Mutex/README.md)
-  and [futex](../../../../Silmaril/Machine/MemInterface/V2/Sail/Futex/README.md)
-  protocols. A fault in one
-  candidate and a reachable program fault have different quantifiers.
-- [ ] For arbitrary source programs, derive byte permissions
-  from their CSL invariant or provide a weaker race-free discipline. For split byte ranges,
+- **Later** [Finite mixed clients and missing bytes](https://github.com/hiloopai/silmaril-lean/blob/bbdef39fc44c01ff3ce37a1877a9b2e366cf9258/Silmaril/Machine/MemInterface/V2/Sail/FutexDRF/Limits/README.md).
+  A load, word operation or wait comparison using an initially
+  absent byte needs an earlier plain store covering it (even
+  in an undrained prefix). Wake tests only the key.
+  `hole_checked_iff` distinguishes a raw error from an
+  infeasible success offer. Two graphs agree on all actual
+  prefixes, all clean. Only one admits a tentative overlapping
+  load that triggers full conflict UB. `alias_gap` allows a
+  stale RA read of the low byte of the CAS word even without
+  a plain-data race. Excluding overlapping stores alone
+  cannot establish DRF–SC or the corresponding race ladder.
+- [x] **Transfer of ownership and publication.**
+  [Range ownership](https://github.com/hiloopai/silmaril-lean/blob/bb9e1c693751c924790f89768d8a12bc13b8d6c5/Silmaril/Machine/MemInterface/V2/Sail/RangeOwnership/README.md)
+  derives exclusive byte permissions and DRF from partial
+  standard region or label typings with admissible starts,
+  matching bytes, a static lock vocabulary and the raw
+  one-byte protocol. Permissions can move on fork, join,
+  acquire and release. The [futex projection](https://github.com/hiloopai/silmaril-lean/blob/bb9e1c693751c924790f89768d8a12bc13b8d6c5/Silmaril/Machine/MemInterface/V2/Sail/FutexDRF/Projection/README.md)
+  refines a nonrecursive mutex in one direction, hiding
+  implementation steps and masking the four lock bytes.
+  It also tracks publication of the other bytes.
+- [ ] Extend permission generation beyond those adapters
+  or provide a weaker race-free discipline. For split byte ranges,
   [`nonalias` and `patch_frame`](../../../../Silmaril/SSA/RangeCSL/README.md)
   provide local disjointness and update lemmas. Supply progress, liveness
   or [fairness](concurrent.md#fairness) hypotheses separately.
