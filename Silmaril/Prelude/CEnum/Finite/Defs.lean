@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Prelude.ValueFamily.Defs
+
 /-! # C discriminant vocabularies and finite semantic values, independent of storage -/
 
 @[expose] public section
@@ -85,7 +87,7 @@ class Finite (T : Type) [CEnum T] [Ordinal T] [IntegerCode (Code T)] where
   project_restore (t : Tag T) : project (restore t) = t
 
 /-- An enum's nominal family key, distinct from the tags used as indices. -/
-inductive Variants (T : Type) : Type
+abbrev Variants (T : Type) : ValueFamily.Descriptor T "enum" := .mk
 
 /-- The semantic integer at a declaration-order ordinal. -/
 def intCodeAt (T : Type u) [CEnum T] [Ordinal T] [IntegerCode (Code T)]

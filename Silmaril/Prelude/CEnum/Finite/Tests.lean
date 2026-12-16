@@ -80,6 +80,13 @@ def retry? : Compact.Kind → Bool
 example : retry? Compact.retry = true := rfl
 
 open ValueFamily
+
+def labelAt {Fam : Type} [FamilyClass Fam] [OrderedFamilyClass Fam] [LabelsFamilyClass Fam]
+    (F : Fam) (i : Fin (Ordered.count F)) : Option String :=
+  label? F (fromFin F i)
+
+example : labelAt Status.VariantFamily (2 : Fin 3) = some "again" := rfl
+example (F : Descriptor Status "enum") : Coproduct Status F := inferInstance
 example : Family Status.VariantFamily := inferInstance
 example : Coproduct Status Status.VariantFamily := inferInstance
 example : LawfulTag Compact Compact.VariantFamily := inferInstance

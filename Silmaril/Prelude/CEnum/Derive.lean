@@ -123,7 +123,8 @@ private def finiteInstance (tag label : Name) : MetaM Unit := do
   install (tag ++ `instFinite) finite
   let target := tag ++ label
   abbrevDecl target (mkSort 1) ty
-  abbrevDecl (tag ++ `VariantFamily) (mkSort 1) (mkApp (mkConst ``Variants) ty)
+  let family := mkApp (mkConst ``Variants) ty
+  abbrevDecl (tag ++ `VariantFamily) (← inferType family) family
   for ctor in (← getConstInfoInduct tag).ctors do
     let name := target ++ ctor.replacePrefix tag .anonymous
     abbrevDecl name (mkConst target) (mkConst ctor)

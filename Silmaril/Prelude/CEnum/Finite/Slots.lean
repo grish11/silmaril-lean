@@ -18,7 +18,7 @@ abbrev alternatives : Slots :=
 
 variable [IntegerCode (Code T)] [Finite T]
 
-instance : ValueFamily.SlotMap (Variants T) (no_index (alternatives T)) where
+instance (F : ValueFamily.Descriptor T "enum") : ValueFamily.SlotMap F (no_index (alternatives T)) where
   count_eq := rfl
   type_eq _ := rfl
   label_eq t _ h := (Option.some.inj h).symm.trans (congrArg o.name (o.tagAt_index t).symm)

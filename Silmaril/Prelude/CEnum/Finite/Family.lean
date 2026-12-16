@@ -12,29 +12,31 @@ namespace Silmaril.CEnum
 variable (T : Type) [CEnum T] [o : Ordinal T] [IntegerCode (Code T)]
 
 /-- Erased payload sources do not acquire a unit-valued variant family. -/
-instance [Finite T] : ValueFamily.Family (Variants T) := ⟨Tag T, fun _ => Unit⟩
+instance [Finite T] : ValueFamily.FamilyClass (ValueFamily.Descriptor T "enum") :=
+  .const _ (Tag T) (fun _ => Unit)
 
 variable [Finite T]
 
-instance : ValueFamily.Labels (Variants T) := ⟨fun t => some (o.name t)⟩
+instance : ValueFamily.LabelsFamilyClass (ValueFamily.Descriptor T "enum") where
+  labels _ := ⟨fun t => some (o.name t)⟩
 
-instance : ValueFamily.Ordered (Variants T) :=
-  ⟨o.count, o.index, o.tagAt, o.tagAt_index, o.index_tagAt⟩
+instance : ValueFamily.OrderedFamilyClass (ValueFamily.Descriptor T "enum") where
+  ordered _ := ⟨o.count, o.index, o.tagAt, o.tagAt_index, o.index_tagAt⟩
 
-instance : ValueFamily.Union T (Variants T) := ⟨fun t _ => Finite.restore t⟩
-instance : ValueFamily.GetTag T (Variants T) := ⟨project⟩
-instance : ValueFamily.Variant T (Variants T) := ⟨fun _ => ()⟩
+variable (F : ValueFamily.Descriptor T "enum")
 
-instance : ValueFamily.Coproduct T (Variants T) where
-  unpack_inject t _ := congrArg (fun s : Tag T => (⟨s, ()⟩ : ValueFamily.Payload (Variants T)))
+instance : ValueFamily.Union T F := ⟨fun t _ => Finite.restore t⟩
+instance : ValueFamily.GetTag T F := ⟨project⟩
+instance : ValueFamily.Variant T F := ⟨fun _ => ()⟩
+
+instance : ValueFamily.Coproduct T F where
+  unpack_inject t _ := congrArg (fun s : Tag T => (⟨s, ()⟩ : ValueFamily.Payload F))
     (Finite.project_restore t)
   inject_unpack := Finite.restore_project
 
-/-- Decide equality of this family's indices without requiring a derived
-equality on the user's type. -/
-instance (priority := low) : DecidableEq (ValueFamily.Tag (Variants T)) := fun a b =>
+instance (priority := low) : DecidableEq (ValueFamily.Tag F) := fun a b =>
   decidable_of_iff (o.index a = o.index b)
-    ⟨ValueFamily.Ordered.toFin_injective (Variants T), congrArg o.index⟩
+    ⟨ValueFamily.Ordered.toFin_injective F, congrArg o.index⟩
 
 theorem variants_named : ValueFamily.Named (Variants T) := fun _ => rfl
 
