@@ -57,6 +57,23 @@ theorem stoup_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
       (∀ b s, ¬ CDer Sg 𝓔 Ax (.eqReg b L (r.ssubst t) s Q)) :=
   Proofs.stoup_fails 𝔸
 
+/-- Abstracting the first read refutes the label version as well. -/
+theorem label_stoup_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    let v : Tm Std.sig .pure [.base .loc] (.base .loc) := .var .z
+    let T := Std.thr 𝔸
+    let Sg := weakRead 𝔸
+    let 𝓔 := Std.eff 𝔸
+    let Ax : CAx T := fun _ _ _ _ => False
+    let L := LTyR.arr (I := T.parts) .unit .top Fx.one
+    let r := readJump (𝔸 := 𝔸) v
+    let t := CTm.lam (A := .unit) (readJump (𝔸 := 𝔸) v.wk)
+    let Q := owned (𝔸 := 𝔸) v
+    let u := CTm.lam (A := .unit) r.wk
+    ∃ M φ, CDer Sg 𝓔 Ax (.lab .tot M u (.arr .unit Q.wk φ)) ∧ CDer Sg 𝓔 Ax (.lab .tot L t M) ∧
+      (∀ μ ψ, ¬ CDer Sg 𝓔 Ax (.lab μ L (u.ssubst t) (.arr .unit Q.wk ψ))) ∧
+      (∀ b s ψ, ¬ CDer Sg 𝓔 Ax (.eqLab b L (u.ssubst t) s (.arr .unit Q.wk ψ))) :=
+  Proofs.label_stoup_fails 𝔸
+
 end
 
 /-! ## S4. Checked read-only invariants -/

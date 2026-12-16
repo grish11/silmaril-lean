@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Krishnaswami.Conc.MetaThen.Thms
 public import Silmaril.SSA.Krishnaswami.Conc.Judg.Thms
+public import Silmaril.SSA.Krishnaswami.Conc.MetaLaw.Thms
 public import Silmaril.SSA.Krishnaswami.Std.Eff.Thms
 public import Silmaril.SSA.Krishnaswami.Std.Fml.Thms
 

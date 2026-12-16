@@ -163,6 +163,18 @@ private theorem jump_type (μ : Mode) (v : Tm Std.sig .pure Γ (.base .loc)) :
   rw [Std.star_emp] at h
   exact .subEffectReg _ h (Fx.le_both (Fx.le_refl _) (Fx.le_refl _))
 
+private theorem singleton_owned :
+    let v : Tm Std.sig .pure [.base .loc] (.base .loc) := .var .z
+    let Q := owned (𝔸 := 𝔸) v
+    ∃ γ z, z ∈ Q.sat γ ∧ z.1.1.dom.card = 1 := by
+  intro v Q
+  obtain ⟨a⟩ := (inferInstance : Nonempty 𝔸)
+  let z : LPart 𝔸 (Heap 𝔸) (Std.Fml 𝔸) := ((Heap.single a (.num 0), emp), emp)
+  have hz : z ∈ Q.sat (PUnit.unit, a) := by
+    refine ⟨?_, rfl, rfl⟩
+    simp [z, v, Std.pt, Std.numT, Ref.Model.val, Ref.Model.var, Std.pop]
+  exact ⟨_, z, hz, Finset.card_singleton a⟩
+
 /-- With valid triples and no custom equations, unrestricted (S4) fails
     even from two total typings. The result cannot be typed at any effect. -/
 theorem stoup_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
@@ -190,16 +202,41 @@ theorem stoup_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     change z ∈ (liftA (Std.thr 𝔸) (Std.pt (.var (.s .z)) (Std.numT 0))).sat (γ, a)
     rw [← Std.pt_wk_num]
     exact hp
-  · obtain ⟨a⟩ := (inferInstance : Nonempty 𝔸)
-    let z : LPart 𝔸 (Heap 𝔸) (Std.Fml 𝔸) := ((Heap.single a (.num 0), emp), emp)
-    have hz : z ∈ Q.sat (PUnit.unit, a) := by
-      refine ⟨?_, rfl, rfl⟩
-      simp [z, v, Std.pt, Std.numT, Ref.Model.val, Ref.Model.var, Std.pop]
+  · obtain ⟨γ, z, hz, hc⟩ := singleton_owned (𝔸 := 𝔸)
     have bad : ¬ RegBound (r.ssubst t) Q := by
       intro hb
       have b := hb _ z hz
-      change 2 ≤ ({a} : Finset 𝔸).card at b
-      simp at b
+      rw [hc] at b
+      exact (by decide : ¬ 2 ≤ 1) b
     exact ⟨fun _ _ h => bad (budget h), fun _ _ h => bad (budget h).1⟩
+
+/-- Abstracting the first read refutes the label version as well. -/
+theorem label_stoup_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    let v : Tm Std.sig .pure [.base .loc] (.base .loc) := .var .z
+    let T := Std.thr 𝔸
+    let Sg := weakRead 𝔸
+    let 𝓔 := Std.eff 𝔸
+    let Ax : CAx T := fun _ _ _ _ => False
+    let L := LTyR.arr (I := T.parts) .unit .top Fx.one
+    let r := readJump (𝔸 := 𝔸) v
+    let t := CTm.lam (A := .unit) (readJump (𝔸 := 𝔸) v.wk)
+    let Q := owned (𝔸 := 𝔸) v
+    let u := CTm.lam (A := .unit) r.wk
+    ∃ M φ, CDer Sg 𝓔 Ax (.lab .tot M u (.arr .unit Q.wk φ)) ∧ CDer Sg 𝓔 Ax (.lab .tot L t M) ∧
+      (∀ μ ψ, ¬ CDer Sg 𝓔 Ax (.lab μ L (u.ssubst t) (.arr .unit Q.wk ψ))) ∧
+      (∀ b s ψ, ¬ CDer Sg 𝓔 Ax (.eqLab b L (u.ssubst t) s (.arr .unit Q.wk ψ))) := by
+  intro v T Sg 𝓔 Ax L r t Q u
+  obtain ⟨M, ε, hr, ht, _⟩ := stoup_fails 𝔸
+  have hA : CAx.SubstClosed Ax := by intro _ _ _ _ _ _ _ _ h; exact h.elim
+  have ha' : CLaw.SubstClosed 𝓔 Ax := CLaw.substClosed @hA
+  have hw := CDer.wk_reg (Sg := Sg) (𝓔 := 𝓔) (Ax := Ax) @ha' hr .unit
+  refine ⟨M, _, .lam .tot hw, ht, ?_⟩
+  obtain ⟨γ, z, hz, hc⟩ := singleton_owned (𝔸 := 𝔸)
+  have bad (φ : Fx) : ¬ LabBound (u.ssubst t) (.arr .unit Q.wk φ) := by
+    intro hb
+    have b := hb γ PUnit.unit z hz
+    rw [hc] at b
+    exact (by decide : ¬ 2 ≤ 1) b
+  exact ⟨fun _ φ h => bad φ (budget h), fun _ _ φ h => bad φ (budget h).1⟩
 
 end SSA.RefinedConcurrent.Proofs
