@@ -12,7 +12,7 @@ open Nom RAModelBridge RAModelBridge.Spin
 noncomputable section
 variable {A : Type} [DecidableEq A] [Infinite A] {root ℓ a : A} {r : ℕ}
 
-def again (ℓ : A) := Tree.node (acq ℓ) fun _ => contender ℓ
+abbrev again (ℓ : A) := Tree.node (acq ℓ) fun _ => contender ℓ
 
 private theorem roll (ℓ : A) : contender ℓ = Tree.node (rel ℓ) fun _ => again ℓ := by
   unfold contender

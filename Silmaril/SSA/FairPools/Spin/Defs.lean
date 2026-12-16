@@ -141,5 +141,11 @@ def contest (root ℓ a : A) : State A PUnit :=
   snap ((St.init (contender ℓ)).addThr a (Tree.op take))
     (FMap.single ℓ (Word.fresh.hit .zero .zero)) (Memory.initial Heap.empty) {root, ℓ, a}
 
+/-- Permanent waiting despite infinitely many opportunities and
+infinitely many successful acquisitions by the main thread. -/
+def Trace.starves (p : Trace root PUnit) (ℓ a : A) : Prop :=
+  (∀ k, Waiting (p.state k) (Sum.inl a) ℓ ∧ ¬ p.wins (Sum.inl a) ℓ k) ∧
+    Often (fun k => OpenAt (p.state k) ℓ ∧ p.wins Thr.main ℓ k)
+
 end
 end SSA.FairPools.Spin

@@ -6,6 +6,7 @@ import Silmaril.Proofs.SSA.FairPools.Spin.Progress
 import Silmaril.Proofs.SSA.FairPools.Spin.Examples
 import Silmaril.Proofs.SSA.FairPools.Spin.Offers
 import Silmaril.Proofs.SSA.FairPools.Spin.Cycle
+import Silmaril.Proofs.SSA.FairPools.Spin.Contention
 
 /-!
 # Fairness and starvation in Neel Krishnaswami's concurrent SSA
@@ -121,6 +122,14 @@ theorem Trace.contended_win (hs : p.tagged) (hl : p.latest)
     (ho : Often fun k => Waiting (p.state k) i ℓ → OpenAt (p.state k) ℓ) :
     ∃ k, t ≤ k ∧ p.wins i ℓ k :=
   Proofs.contended_win hs hl ht ho
+
+/-- A waiter starves despite strong thread fairness and newest probes.
+Alternatively, it even gets advancing opportunities but reads successive
+stale publications, satisfying timestamp propagation. -/
+theorem contention (root ℓ a : A) (b : Bool) :
+    ∃ p : Trace root PUnit, p.state 0 = contest root ℓ a ∧ p.starves ℓ a ∧
+      p.fair .strong ∧ p.propagates ∧ (if b then p.tagged else p.latest) :=
+  Proofs.losing (Proofs.initial root ℓ a) b
 
 end
 end SSA.FairPools.Spin
