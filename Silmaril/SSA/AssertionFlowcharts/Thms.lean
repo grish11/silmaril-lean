@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.AssertionFlowcharts.Defs
 import Silmaril.Proofs.SSA.AssertionFlowcharts.Invariant
+import Silmaril.Proofs.SSA.AssertionFlowcharts.Repair
 
 /-!
 # Neel Krishnaswami's flowchart completeness question
@@ -34,5 +35,32 @@ theorem op_ne_ret {Γ : Ctx S} {l : S.LTy} (f : S.EOp) (v : Tm S .pure Γ (S.esr
     (r : RTm I (S.etrg f :: Γ) l .reg) (γ : I.env Γ) (y : I.lab l) :
     (RTm.op f v r).den γ ≠ Tree.ret y :=
   Proofs.op_ne_ret f v r γ y
+
+variable {Γ : Ctx S} {A : S.Ty} {r s : RTm I Γ (.arr A) .reg}
+    {P : Assn I Γ} {v u : Tm S .pure Γ A}
+
+/-- Normalize using only C3 and discard. There is no bound on the
+control graph, and no hypothesis of a semantic equation. -/
+theorem normalize (one : ∀ Δ, e.fx (e.one (Γ := Δ)) = Fx.one) (hr : ReturnsValue sg e r P v) :
+    Repaired sg e (.arr A .top .one) r (.app .stoup v) P :=
+  Proofs.normalize one hr
+
+/-- Unit needs no value annotation. Any exit assertion suffices. -/
+theorem returns_unit {t : RTm I Γ (.arr .unit) .reg} {Q : Assn I (.unit :: Γ)} {ε : e.E Γ}
+    (ht : Der sg e (.reg .tot (.arr .unit Q .one) t P ε)) (ro : e.pred .ro ε) :
+    ReturnsValue sg e t P .unit :=
+  ⟨Q, ε, ht, ro, fun _ _ _ => rfl⟩
+
+/-- Relative completeness for total read-only regions with pure
+descriptions of their results. Both safety typings are part of validity. -/
+theorem complete (one : ∀ Δ, e.fx (e.one (Γ := Δ)) = Fx.one)
+    (hE : I.mach.Equivariant) (hI : I.mach.NoInvent)
+    (hW1 : NomSepAlg.W1 N W) (hW2 : NomSepAlg.W2 N W)
+    (hsp : ∀ f, (sg.sp f).Valid (sg.fresh f))
+    (hax : ∀ {Δ : Ctx S} {l : S.LTy} (L : LTyR I Δ l) (t t' : RTm I Δ l .reg) (Q : Assn I Δ),
+      sg.ax L t t' Q → EqReg L t t' Q)
+    (hr : ReturnsValue sg e r P v) (hs : ReturnsValue sg e s P u) :
+    Repaired sg e (.arr A .top .one) r s P ↔ EqReg (.arr A .top .one) r s P :=
+  Proofs.complete one (Der.sound hE hI hW1 hW2 hsp hax) hr hs
 
 end Silmaril.SSA.AssertionFlowcharts

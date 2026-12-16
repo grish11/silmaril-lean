@@ -36,4 +36,32 @@ def PreservesReturn {e : Ref.EffAlg I} : Ref.Judg I e → Prop
   | .eqLab _ t u M => LabelReturn t u M
   | .reg .. | .lab .. => True
 
+open Ref AssertionCompleteness
+
+variable {sg : Specs I} {e : EffAlg I}
+
+/-- Chains of C3 equations and instances of the pinned discard rule.
+Every certificate carries an ordinary derivation. No new axiom or
+extensionality rule is involved. -/
+inductive WithDiscard : {j : Judg I e} → Der sg e j → Prop
+  | control {j} {d : Der sg e j} : ControlEq d → WithDiscard d
+  | discard {Γ l L A P Q c ε₀ ε ε' r dt ro d1 d2} :
+      WithDiscard (@Der.discard _ _ _ _ _ _ I sg e Γ l L A P Q c ε₀ ε ε' r dt ro d1 d2)
+  | symm {Γ l L P r s d} : WithDiscard d →
+      WithDiscard (@Der.symmReg _ _ _ _ _ _ I sg e Γ l L P r s d)
+  | trans {Γ l L P r s t d1 d2} : WithDiscard d1 → WithDiscard d2 →
+      WithDiscard (@Der.transReg _ _ _ _ _ _ I sg e Γ l L P r s t d1 d2)
+
+/-- The input and exit assertions belong to the pinned model. -/
+def Repaired (sg : Specs I) (e : EffAlg I) (L : LTyR I Γ l)
+    (r s : RTm I Γ l .reg) (P : Assn I Γ) : Prop :=
+  ∃ d : Der sg e (.eqReg L r s P), WithDiscard d
+
+/-- A total read-only typing whose exit assertion determines the
+result by a pure expression. No equality of regions is assumed. -/
+def ReturnsValue (sg : Specs I) (e : EffAlg I) {A : S.Ty} (r : RTm I Γ (.arr A) .reg)
+    (P : Assn I Γ) (v : Tm S .pure Γ A) : Prop :=
+  ∃ (Q : Assn I (A :: Γ)) (ε : e.E Γ),
+    Der sg e (.reg .tot (.arr A Q .one) r P ε) ∧ e.pred .ro ε ∧ Q.Entails (.eqTop v)
+
 end Silmaril.SSA.AssertionFlowcharts
