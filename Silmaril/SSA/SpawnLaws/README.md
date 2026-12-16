@@ -206,3 +206,46 @@ scheduling operations and typing rules are those of the pinned port.
   assumptions as `serial_structured`. It permits children from both
   join inputs and any sequence prefix. It still requires a syntactically
   spawn-free body at each loop, which may itself iterate indefinitely.
+
+## Sequential image of the full local spawn calculus
+
+Import [Loops.Thms](Loops/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Loops.Thms`.
+**`serial_spawn` removes the loop restriction** from `serial_residual`.
+It proves the multiple-spawn and spawning-loop extension left open in
+§10.12(c) and §11.6 of Neel Krishnaswami’s note. The added proofs use
+his `lean/SSA/Run/{Rounds,IterAgree,Prefix,Triple}.lean`,
+`Tree/DaggerLaws.lean`, and `Ref/Spawn.lean`. The calculations for
+renaming a back edge and for the loop postcondition follow his
+`LoopDiverges.agree` and `ValidS.iter`.
+
+* Assume the hypotheses of `DerS.sound` plus `Progress`, a typing
+  derivation and `LocalThreads`. Each lifted leaf is inhale-free and
+  satisfies `RTm.Thr`. For well-formed leaves, `RTm.Wf.thr` derives
+  the latter from locality of all model actions. No other syntactic
+  restriction or bound on thread count remains. For every environment,
+  initial part in the precondition and compatible frame, the closed
+  region and `serialS` have identical `Machine.out`. Use
+  `closed_eq_of_image` and `closed_effect_of_image` to transfer
+  equations and partial effects.
+* `loop_fusion` is independent of the spawn syntax. `LoopMap` checks
+  a single round and ordinary triples. The change of loop state must
+  have a unique, name-free exit whenever it cannot diverge.
+  `exits_unroll` and `map_unroll` compare finite exits. For divergence,
+  `nominal_coind` closes the invariant under permutations that fix
+  the reserved names. This allows an actual run to use a different
+  fresh representative than the one used to establish a back edge.
+  There is no inference of divergence from arbitrarily long finite runs.
+* `spawn_map` discharges these premises. The change of state
+  `complete` finishes the live child. `child_progress` excludes a
+  stuck child, and `complete_unique` uses the empty child postcondition.
+  `agree_iterS` allows an incoming residual. `agree_iter_terms`
+  starts with none, as in the syntax. In `forever_typed` and
+  `forever_bot` the parent immediately takes another turn after
+  spawning. The closed tree is bottom even if every child terminates.
+
+The conclusion is about closed observations of the original scheduler.
+It does not erase live children from open exits or identify schedules.
+`Machine.out` records possible divergence, faults and nominal exits.
+It has no separate flag for blocking. The proof does not use fairness,
+assume that the child terminates, or cover lock interference.
