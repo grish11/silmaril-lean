@@ -1,6 +1,8 @@
 module
 
 import Silmaril.SSA.HeapSlice.Thms
+import Silmaril.SSA.HeapSlice.Separation.Thms
+import Silmaril.SSA.HeapSlice.Convolution
 
 namespace Silmaril.SSA.HeapSlice
 
@@ -37,5 +39,35 @@ example (o p : Res Nat (Heap Nat)) (avoid : Finset Nat) :
     ∃ s h t g, o = Res.mk s h ∧ p = Res.mk t g ∧ Disjoint s t := by
   obtain ⟨s, h, t, g, hs, ht, _, sub, disj, _⟩ := apart o p avoid
   exact ⟨s, h, t, g, hs, ht, disj.mono_right (sub.trans Finset.subset_union_right)⟩
+
+-- The cartesian and separating structures coexist.
+example : Limits.HasFiniteLimits (Obj Nat) := inferInstance
+example : HasSubobjectClassifier (Obj Nat) := inferInstance
+example : Limits.HasImages (Obj Nat) := inferInstance
+example : @MonoidalClosed (Obj Nat) _ (cartesian Nat (Heap Nat)).toMonoidalCategory :=
+  cartesianClosed Nat (Heap Nat)
+
+private abbrev R := separation Nat (Heap Nat)
+
+example (X Y : Obj Nat) :
+    wand X Y ≅ BaseChange.prod R.left
+      (exponential (BaseChange.pull R.right X) (BaseChange.pull R.merge Y)) :=
+  R.wandIso X Y
+
+-- Points-to predicates are transported by renaming. Separate locations may
+-- hold the same name, even when one of the locations is that name.
+private def cell : Assertion Nat (Heap Nat) := Predicate.range (footprint (pts Nat))
+
+example : R.star cell cell (Heap.union (Heap.single 0 (.name 0)) (Heap.single 1 (.name 0))) :=
+  (heapStar_iff ..).mpr ⟨Heap.single 0 (.name 0), Heap.single 1 (.name 0),
+    ⟨(0, .name 0), rfl⟩, ⟨(1, .name 0), rfl⟩, by simp, rfl⟩
+
+example : ¬cell Heap.empty := by
+  rintro ⟨⟨l, v⟩, e⟩
+  have h : (Heap.single l v).dom = ∅ := congrArg Heap.dom e
+  simp at h
+
+example : ¬∃ m : Spec.allNames.sub ⟶ Spec.allNames.sub, ∀ x, (m x).val.1 = 0 :=
+  Spec.constant_name_counterexample.2
 
 end Silmaril.SSA.HeapSlice
