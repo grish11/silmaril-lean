@@ -103,14 +103,45 @@ syntactically different endpoints of a generated equation.
    signature arrow.
 2. For simple types `Ty α`,
    [`Profiles.presented`](../../../Silmaril/SSA/IndexedParallel/Profiles.lean)
-   allows nested products **and** coproducts in primitive signatures.
-   It reuses the [indexed signature category](../../../Silmaril/SSA/IndexedLambdaSSA/Institution/Signatures.lean).
+   takes the existing `IndexedLambdaSSA.Signatures.equivalence p α ε`
+   as an argument. This allows nested products **and** coproducts
+   in the [indexed signature category](../../../Silmaril/SSA/IndexedLambdaSSA/Institution/Signatures.lean).
    Arrows preserve expanded endpoints and exact effects.
    `Profiles.forward` and `Profiles.backward` compare institutions
    along the signature equivalence. `Profiles.roundTrip` and
    `Profiles.nativeRoundTrip` identify the composite corridors with
    transport along the unit and inverse counit. `Profiles.between`
    changes both profiles. Term judgments are at normalized types.
+
+The following client compares signatures and programs together.
+
+```lean
+module
+
+import Silmaril.SSA.IndexedParallel.Thms
+import Silmaril.SSA.IndexedLambdaSSA.Institution.Signatures
+
+/-! # Simple-type signatures and indexed parallel syntax together -/
+
+namespace Silmaril.SSA.IndexedParallel
+
+open CategoryTheory Silmaril.Isotope
+open LetIter.ProofRelevant.Semantics
+open IndexedProducts (Profile)
+open IndexedLambdaSSA.Signatures (Sign equivalence reindex)
+
+universe u v w
+variable (ν : Type w) [DecidableEq ν] (p q : Profile)
+  {α ε : Type u} [Subtyping (Ty α)] [TypeModel.{u, v} (Ty α)] [Bot ε]
+
+example :
+    reindex p (institution ν p) ≅
+      ((equivalence p α ε).trans (equivalence q α ε).symm).functor ⋙
+        reindex q (institution ν q) :=
+  Profiles.between ν p (equivalence p α ε) q (equivalence q α ε)
+
+end Silmaril.SSA.IndexedParallel
+```
 
 ## Translation validation
 
