@@ -19,7 +19,7 @@ variable {V : Type u} [Category.{v} V] [CartesianMonoidalCategory V] [Distributi
   [MonoidalClosed V] {S : Sig} {N : ElgotModel V}
 
 /-- The unique instruction-free interpretation with these base types. -/
-def ground (N : ElgotModel V) (b : S.Base → V) : Interp (bare S) N where
+@[reducible] def ground (N : ElgotModel V) (b : S.Base → V) : Interp (bare S) N where
   base := b
   pop x := x.elim
   eopD x := x.elim

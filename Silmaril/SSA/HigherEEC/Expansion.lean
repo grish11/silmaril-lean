@@ -66,7 +66,7 @@ def fixAt (p q : Ports S.Base) (hp : p.labels = P) (hq : q.labels = Q)
   exact Term.fix (S := bare S) p q t
 
 def lookup : {Γ : _root_.SSA.EEC.Ctx S} → {A : VTy S.Base} → Var Γ A →
-    Code S (context Γ) (ofValue A)
+    Code S (context (S := S) Γ) (ofValue A)
   | _, _, .z => .snd
   | _, _, .s i => .comp .fst (lookup i)
 
@@ -76,7 +76,7 @@ def unpair : Code S (.prod X (.prod Y Z)) (.prod (.prod X Y) Z) :=
 mutual
 /-- Expand a value structurally, without leaving any source judgments in the term. -/
 def expandV : {Γ : _root_.SSA.EEC.Ctx S} → {A : VTy S.Base} → Val S Γ A →
-    Code S (context Γ) (ofValue A)
+    Code S (context (S := S) Γ) (ofValue A)
   | _, _, .var i => lookup i
   | _, _, .unit => .unit
   | _, _, .pair a b => .pair (expandV a) (expandV b)
@@ -91,7 +91,7 @@ def expandV : {Γ : _root_.SSA.EEC.Ctx S} → {A : VTy S.Base} → Val S Γ A �
 
 /-- The stoup becomes the input of the linear map. An empty stoup uses the unit. -/
 def expandC : {Γ : _root_.SSA.EEC.Ctx S} → {Δ : _root_.SSA.EEC.Stoup S} →
-    {P : CTy S.Base} → Cmp S Γ Δ P → Code S (context Γ) (.hom (stoup Δ) (ofComputation P))
+    {P : CTy S.Base} → Cmp S Γ Δ P → Code S (context (S := S) Γ) (.hom (stoup (S := S) Δ) (ofComputation P))
   | _, _, _, .let_ a t => .comp (.pair .id (expandV a)) (expandC t)
   | _, _, _, .letpair a t => .comp (.pair .id (expandV a)) (.comp unpair (expandC t))
   | _, _, _, .case a t u => .comp (.pair .id (expandV a)) (.cases (expandC t) (expandC u))
