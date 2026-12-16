@@ -73,4 +73,22 @@ def program (code : Code) : Control.Program V2.X86.x86Interface Unit Cursor wher
   silent c _ d := Private code c d
   issue c t cmd r d := ∃ e, Control.Observes t cmd r e ∧ Issue c e d
 
+/-- PUSH RAX. There is a one-byte executable mapping and an eight-byte
+writable stack slot. The stack bytes initially have no backing. -/
+def pushState : State :=
+  let regs : Silmaril.X86.Reg → BitVec 64 := fun r => if r = .rsp then 24 else 7
+  let core : Silmaril.X86.State := { regs, rip := 0, flags := ⟨none, none, none, none, none, none⟩ }
+  ⟨⟨core, fun _ => 0, .reset⟩, ⟨[⟨0, 1, ⟨true, false, true⟩⟩, ⟨16, 8, ⟨true, true, false⟩⟩],
+    (∅ : Process.ByteMemory).insert 0 0x50⟩⟩
+
+def pushBlock : Block where
+  stmts := [.push (.sub (.reg .rsp) (.imm 8)) (.reg .rax)]
+  regs := [(.rsp, .sub (.reg .rsp) (.imm 8))]
+  flags := .entry
+  rip := .add .rip (.imm 1)
+
+def pushTable : MachineIR.Table := [(0, ⟨[0x50], .bir pushBlock⟩)]
+
+def pushed : List Byte := [7, 0, 0, 0, 0, 0, 0, 0]
+
 end Silmaril.Machine.MemInterface.V2.Sail.Retirement
