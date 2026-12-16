@@ -74,4 +74,12 @@ example : HasEqualizers (Alg A (SSA.Heap A) b) := inferInstance
 example (P Q : Alg A (SSA.Heap A) b) :
     Bilinear P Q (tensorAlg P Q) (generators P Q) := generators_bilinear P Q
 
+open CategoryTheory
+
+noncomputable example (P Q R : Alg A (SSA.Heap A) b) :
+    (tensorAlg P Q ⟶ R) ≃ (P ⟶ homAlg Q R) := closedEquiv P Q R
+
+noncomputable example {V : Type} [SSA.Nom.Nominal A V] (P : Alg A (ValueHeap A V) b) :
+    tensorWith P ⊣ internalHom P := tensorAdjunction P
+
 end

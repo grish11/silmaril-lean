@@ -199,10 +199,21 @@ The names in this section belong to `Silmaril.SSA.HeapLocal.Algebra`.
   separating maps linear in each argument. `generators_bilinear`,
   `tensorDesc`, `tensor_fac` and `tensor_ext` give the introduction,
   elimination, computation and uniqueness rules.
+* [`homAlg` and `closedEquiv`](../../../Silmaril/SSA/HeapLocal/LinearHom/Thms.lean)
+  give the internal hom and currying. Its underlying family is the
+  equalizer in the slice wand of evaluating a computation before or
+  after acting on the argument. `sections_iff` identifies the test
+  pointwise. `pull_interchange` uses commutativity to keep evaluation
+  linear in the argument when the function itself is computed.
+  `hom_unit` and `hom_assoc` prove the algebra laws.
+* [`tensorAdjunction`](../../../Silmaril/SSA/HeapLocal/BiMaps/Thms.lean)
+  exhibits `tensorWith Y ⊣ internalHom Y`. The left adjoint sends
+  `X` to `tensorAlg X Y` and the right adjoint sends `Z` to
+  `homAlg Y Z`. `both_comp`, `exchange_natural` and `exchange_twice`
+  describe functoriality and the involutive swap.
 
-The representing object by itself does not establish monoidal coherence,
-a closed structure or the structural EEC† interpretation. Accessibility
-is a separate question.
+Monoidal coherence, the structural EEC† interpretation and accessibility
+are separate questions.
 
 ## Background and checks
 
