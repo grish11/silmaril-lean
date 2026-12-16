@@ -1,7 +1,10 @@
 module
 
+public import Silmaril.SSA.HavocDerivations.Empty.Thms
 public import Silmaril.SSA.HavocDerivations.Free.Thms
 public import Silmaril.SSA.HavocDerivations.Read.Thms
+public import Silmaril.SSA.HavocDerivations.Unknown.Thms
+public import Silmaril.SSA.HavocDerivations.Write.Thms
 public import Silmaril.SSA.ContextsComparison.FreeGuard.Thms
 import Silmaril.Proofs.SSA.HavocDerivations.Witness
 
