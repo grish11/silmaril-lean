@@ -89,6 +89,24 @@ theorem exact_left (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
       (aimed 𝔸) .emp ε :=
   Proofs.exact_left 𝔸
 
+theorem direct_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ∃ ε : Fx, ValidReg (I := Std.model 𝔸) .tot (.arr (.base Std.SBase.val) .top Fx.one)
+      (forward (direct 𝔸)) .emp ε :=
+  Proofs.direct_total 𝔸
+
+/-- Replacement identifies both closed implementations with the same specification. -/
+theorem region_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (regionTyping 𝔸 .tot Fx.detNb) :=
+  Proofs.region_total 𝔸
+
+theorem label_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelTyping 𝔸 .tot Fx.detNb) :=
+  Proofs.label_total 𝔸
+
+theorem closed_label_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelEquation 𝔸) :=
+  Proofs.closed_label_equation 𝔸
+
 /-- No weakening of a closed region agrees with the redirected implementation. -/
 theorem separates (r : RTm (Std.model 𝔸) [] (.arr (.base .val)) .reg) :
     ¬ AgreeReg (aimed 𝔸) (r.wk (A := .base Std.SBase.loc)) .emp :=
