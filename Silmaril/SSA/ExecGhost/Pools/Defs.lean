@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.ExecGhost.Trees.Thms
+public import Silmaril.SSA.ExecGhost.Iteration.Thms
 
 /-! # S12 on Neel Krishnaswami's scheduler states and pool steps -/
 
@@ -23,6 +23,15 @@ structure Link (R : Thread 𝔸 S X → Thread 𝔸 S X → Prop) (σ τ : St �
 /-- Sum over the current pool, including the main thread. -/
 noncomputable def weight (p : S.Kind → Kind) (σ τ : St 𝔸 S X) : ℕ :=
   ∑ i ∈ σ.threads, depth p ((σ.tree i).getD ⊥) ((τ.tree i).getD ⊥)
+
+/-- Rank of the observations leading to productive heads. -/
+noncomputable def delays (p : S.Kind → Kind) (σ τ : St 𝔸 S X) : ℕ :=
+  ∑ i ∈ σ.threads, delay p ((σ.tree i).getD ⊥) ((τ.tree i).getD ⊥)
+
+/-- Expose all productive heads. A pending prefix projecting to
+bottom need not be exhausted for the other threads to run. -/
+def CaughtUp (p : S.Kind → Kind) (σ τ : St 𝔸 S X) : Prop :=
+  Link (fun t u => Head p (Projects p) t u ∨ u = ⊥) σ τ
 
 variable [Infinite 𝔸] [NomSepAlg 𝔸 W]
 
