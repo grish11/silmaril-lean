@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Formats.Compression.Zlib.Native.Defs
-public import Silmaril.Prelude.ByteStruct.Array.Defs
 public import Silmaril.Prelude.CEnum.Thms
 import Silmaril.Prelude.ByteStruct.Derive
 import Silmaril.Prelude.CEnum.Derive
@@ -33,7 +32,6 @@ inductive inflate_mode where
   | LEN_ | LEN | LENEXT | DIST | DISTEXT | MATCH | LIT | CHECK | LENGTH
   | DONE | BAD | MEM | SYNC
 
-set_option maxHeartbeats 4000000 in
 @[c_struct]
 structure inflate_state where
   strm : z_streamp

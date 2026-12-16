@@ -1,7 +1,8 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Thms
-public import Silmaril.Prelude.Pointer.Defs
+public import Silmaril.Prelude.PointerMeta.Pointer
+public import Silmaril.Prelude.PointerMeta.Storage
 import Silmaril.Prelude.ByteStruct.Derive
 
 @[expose] public section
@@ -23,7 +24,8 @@ abbrev voidpc := TypedPtr (Const Void)
 abbrev voidp := TypedPtr Void
 abbrev voidpf := voidp
 abbrev z_size_t := uLong
-abbrev z_crc_t := uInt
+abbrev Z_U4 := uInt
+abbrev z_crc_t := Z_U4
 abbrev z_off_t := CLayout.Ranked .long Int64
 abbrev z_off64_t := z_off_t
 

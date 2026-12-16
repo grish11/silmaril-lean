@@ -6,7 +6,6 @@ import Silmaril.Prelude.ByteStruct.Derive
 @[expose] public section
 namespace Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64
 
-set_option maxHeartbeats 4000000 in
 @[c_struct]
 structure gz_state where
   x : gzFile_s

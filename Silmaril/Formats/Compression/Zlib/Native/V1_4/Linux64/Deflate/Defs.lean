@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Formats.Compression.Zlib.Native.Defs
-public import Silmaril.Prelude.ByteStruct.Array.Defs
 public import Silmaril.Prelude.CEnum.Thms
 public import Silmaril.Prelude.CUnion.Thms
 import Silmaril.Prelude.ByteStruct.Derive
@@ -16,7 +15,8 @@ abbrev uchf := uch
 abbrev ush := UInt16
 abbrev ushf := ush
 abbrev ulg := uLong
-abbrev z_word_t := ulg
+abbrev Z_U8 := ulg
+abbrev z_word_t := Z_U8
 abbrev Pos := ush
 abbrev Posf := Pos
 abbrev IPos := UInt32
@@ -56,7 +56,6 @@ structure tree_desc where
 
 abbrev tree_desc_s := tree_desc
 
-set_option maxHeartbeats 4000000 in
 @[c_struct]
 structure deflate_state where
   strm : z_streamp
