@@ -44,11 +44,35 @@ theorem heapColimits (A H : Type) [DecidableEq A] [NomSepAlg A H] [Infinite A] [
     HasColimitsOfSize.{0,0} (Alg A H b) :=
   has_colimits_of_hasCoequalizers_and_coproducts
 
+/-- The literals exhibit discrete free values as copies of the separating unit. -/
+def literalColimit (b : Bool) (B : Type) :
+    IsColimit (Cofan.mk (values A H b B) (fun i : B => literal i)) :=
+  IsColimit.ofIsoColimit (colimit.isColimit (Discrete.functor (fun _ : B => one A H b)))
+    (Cofan.ext (HeapLocal.Algebra.valuesIso B) (fun i => HeapLocal.Algebra.valuesIso_literal i))
+
 variable (P Q : Alg A H b)
+
+section LinearComparison
+
+attribute [local instance] HeapLocal.Algebra.monoidal HeapLocal.Algebra.symmetric HeapLocal.Algebra.closed
+
+/-- HeapLocal's bijection realizes the generic tensor universal property. -/
+theorem branches_literal (B : Type) :
+    Linear.branches (C := Alg A H b) literal (literalColimit b B) P Q = (indexed B P Q).symm := by
+  apply Equiv.ext; intro f
+  apply (indexed B P Q).injective
+  exact (funext (Linear.inject_dispatch (C := Alg A H b) literal (literalColimit b B) f)).trans
+    ((indexed B P Q).apply_symm_apply f).symm
+
+theorem evaluate_literal (i : B) :
+    Linear.evaluate (C := Alg A H b) literal Q i = HeapLocal.Algebra.project Q i := by
+  rfl
+
+end LinearComparison
 
 /-- Structural computation judgments are exactly the equivariant empty-footprint
 sections of the underlying linear wand, indexed by the discrete context. -/
-def linearSections (B : Type) : (B → (P ⟶ Q)) ≃ Hom (discrete B) (homAlg P Q).A :=
+def contextSections (B : Type) : (B → (P ⟶ Q)) ≃ Hom (discrete B) (homAlg P Q).A :=
   (indexed B P Q).symm.trans
     ((closedEquiv (values A H b B) P Q).trans ((adjunction A H b).homEquiv _ _))
 
