@@ -116,6 +116,10 @@ example : fileSize.spec.voidPtr.self.sig.params = [.ptr "void", .ptr "void"] ∧
     fileSize.locals.allows .voidPtr (.record "FilePoint") ∧
     length.locals.allows .typed .i1 := by decide +kernel
 
+-- A void signature alone cannot force the missing first-member projection.
+example : mutex.parent.sort ≠ mutex.child.sort ∧
+    voidSort mutex.parent.sort = voidSort mutex.child.sort := by decide +kernel
+
 example : viaVoid enterProgram.term = eraseTerm enterProgram.term := viaVoid_eq _
 
 private def ctx : PtrContext Nat where

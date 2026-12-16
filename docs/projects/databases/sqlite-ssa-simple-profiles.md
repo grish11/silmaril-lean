@@ -177,6 +177,36 @@ sorts, layouts and live locations. It is new work on Krishnaswami’s λ_iter.
   field such as `FileChunk.pNext` stays a pointer. An opaque or recursive
   tag does not authorize a dereference.
 
+### Two ways to lower pointers
+
+[CallsABI.Views](sqlite-ssa-call-views.md) supplies the two views of
+the per-function type environment. `Schema.locals` instantiates its
+`Dialect`, and `locals_wf` transfers schema validity. These profiles
+use atomic base sorts and a sum of units for the null-test predicate.
+The common local dialect admits `i1` and the named record layouts.
+Record operations address member storage. The profile has no primitive
+for copying a record by value.
+
+1. [`voidTerm`](../../../Silmaril/SSA/SimpleProfiles/Nominal/Views.lean)
+   maps a term to `Schema.signature k .voidPtr`. Its base types belong
+   to the shared `Body.voidPtr`. All data pointers have the sort
+   `.ptr "void"`. Function pointer prototypes and float sorts survive.
+   `local_projection` proves agreement with the common type projection.
+   The profile-specific traversal handles memory and checked subobject
+   instructions in addition to the admitted call sites.
+2. `lower` maps either view to storage bits. `viaVoid_eq` proves the
+   **entire** resulting SSA term equal to direct `eraseTerm`, after
+   aligning the context and result types. Both paths thus use identical
+   effect symbols, metadata and interpreter checks. The proof covers
+   all syntax. Execution still requires acyclicity.
+
+A bare void term can type-check after an invalid pointer substitution.
+Only projection from a checked `Program` provides the original typing
+evidence. For example, the two distinct mutex pointer sorts coincide
+in the void view. Omitting the first-member projection would bypass
+the allocation check. Neither a raw ABI match nor a void prototype
+licenses such a rewrite.
+
 ### Dynamic preconditions
 
 [`Objects`](../../../Silmaril/SSA/SimpleProfiles/Nominal/Execution.lean)
@@ -207,6 +237,17 @@ object evidence for every potential reply. `forward_cell` eliminates
 a reload of the same nominal cell, retaining the shared metadata check
 on the store and requiring read permission for the omitted load.
 
+[`Objects.fromPackets`](../../../Silmaril/SSA/SimpleProfiles/Nominal/Packets.lean)
+takes a trusted descriptor table and separately supplied void packets.
+It uses CallsABI’s `reconstruct?` on the original `PtrSpec` and live
+`PtrContext`. `packetOrigin_checked` proves preservation of the
+descriptor, allocation, space, span and stipulated read/write conditions.
+The requested extent cannot exceed the validated span. A valid null has
+no live object. `lengthPacket` checks even null input packets at entry.
+Its descriptor requires a readable 32-byte object when non-null.
+`lengthPacket_eq` proves exact agreement with the old getter for every
+valid typed packet, including a possible rejection by the byte grants.
+
 ### SQLite instances
 
 The [nominal bodies](../../../Silmaril/SSA/SimpleProfiles/Nominal/SQLite.lean)
@@ -229,7 +270,8 @@ The [regressions](../../../Silmaril/SSA/SimpleProfiles/Nominal/Tests.lean)
 include a missing local sort, equal-width wrong pointees, a wrong offset,
 an invalid field path, missing or dead origins, a non-native address
 space, misalignment, failed bounds, absent grants and conflicting
-allocation identities. Exact journal aliasing with consistent metadata
+allocation identities. Packet tests reject altered nullability and weakened
+read requirements. Exact journal aliasing with consistent metadata
 preserves the whole heap.
 
 ```sh
