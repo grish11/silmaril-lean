@@ -62,7 +62,13 @@ the default instance-search limit. The `ct_data_free` theorem checks the
 result. The pointer lists in the private Thms header are also kernel-checked.
 The `stream_metadata`, `deflate_metadata`, `inflate_metadata` and
 `gz_metadata` theorems certify agreement with the corresponding default
-typed layout down to each field.
+typed layout down to each field. The private Thms header also exports
+`deflate_metadata_in`, `inflate_metadata_in` and `gz_metadata_in` as
+proof instances for any aligned C scalar profile. These let instance
+search reuse a checked proof for each large record at an abstract ABI.
+Each proof uses Lean's `mkDecideProof` to construct a term that the
+kernel checks with the ABI still a parameter. This agreement concerns
+pointer classification. Carrier widths require separate ABI evidence.
 
 All 43 typedefs are included, counting aliases for records and enums.
 In addition to the public `zlib.h` declarations, `zconf.h` supplies the
@@ -143,7 +149,9 @@ alignments, offsets, compatible types and enum codes. The generated Lean
 consumer compares the same inventory with typed fields, geometry, names,
 codes and pointer metadata. It also checks `CTypeLike`, `CTypeLikeIn`,
 `PointerMeta.Full` and `PointerMeta.FullIn` for every struct, union and
-enum in the inventory. These compiler comparisons are regression
+enum in the inventory. It requests `FullIn` with an arbitrary aligned
+C scalar profile and `PointerFree` for each pointer-free type using
+instance search. These compiler comparisons are regression
 checks. Kernel-checked claims live in the two Thms headers. Axioms audits
 the imported native declarations, including generated instances.
 

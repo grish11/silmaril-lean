@@ -17,6 +17,9 @@ example : Pointer.address (⟨42⟩ : gz_headerp) = 42 := rfl
 #check_failure (inferInstance : HasPointerInfo internal_state)
 #check_failure (rfl : alloc_func = free_func)
 #check_failure (rfl : voidp = voidpc)
+example : PointerFree (Vector gzFile 0) := inferInstance
+#check_failure (inferInstance : PointerFree (Vector gzFile 1))
+example : pointerInfo (Vector internal_state 1) = .unknown := rfl
 
 #guard (layoutOf z_stream).toPair == (112, 8)
 #guard (layoutIn Target.win64 z_stream).toPair == (88, 8)
@@ -28,8 +31,11 @@ example : Pointer.address (⟨42⟩ : gz_headerp) = 42 := rfl
 
 namespace V1_4.Linux64
 
-example : PointerMeta.Full ct_data ScalarABI.CScalar := ⟨by decide +kernel⟩
-example : PointerMeta.Full gzFile_s ScalarABI.CScalar := ⟨by decide +kernel⟩
+example : PointerMeta.Full ct_data ScalarABI.CScalar := inferInstance
+example : PointerMeta.Full gzFile_s ScalarABI.CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
+    PointerMeta.FullIn abi deflate_state ScalarABI.CScalar := inferInstance
+example : pointerInfo ct_data = .free := PointerFree.free ct_data
 example : PointerFree inflate_mode := inferInstance
 example : HasConjLayoutTree gz_state ScalarABI.CScalar := inferInstance
 #check_failure (inferInstance : HasConjLayoutTree deflate_state ScalarABI.CScalar)

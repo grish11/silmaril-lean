@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Defs
+meta import Lean.Elab.Tactic.Basic
 
 @[expose] public section
 namespace Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64
@@ -33,5 +34,18 @@ theorem deflate_metadata : PointerMeta.Full deflate_state ScalarABI.CScalar := b
 theorem inflate_metadata : PointerMeta.Full inflate_state ScalarABI.CScalar := by decide +kernel
 
 theorem gz_metadata : PointerMeta.Full gz_state ScalarABI.CScalar := by decide +kernel
+
+variable {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar]
+
+open Lean.Elab.Tactic Lean.Meta
+
+@[instance] theorem deflate_metadata_in : PointerMeta.FullIn abi deflate_state ScalarABI.CScalar := by
+  run_tac closeMainGoal `decide (← mkDecideProof (← getMainTarget))
+
+@[instance] theorem inflate_metadata_in : PointerMeta.FullIn abi inflate_state ScalarABI.CScalar := by
+  run_tac closeMainGoal `decide (← mkDecideProof (← getMainTarget))
+
+@[instance] theorem gz_metadata_in : PointerMeta.FullIn abi gz_state ScalarABI.CScalar := by
+  run_tac closeMainGoal `decide (← mkDecideProof (← getMainTarget))
 
 end Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64

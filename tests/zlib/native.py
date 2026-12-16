@@ -102,7 +102,7 @@ def alternate_profiles(index, root, lean):
 def check(version, root):
     public_only = version == "1.3.1"
     scope = PUBLIC if public_only else PRIVATE
-    lean = [f"module\nimport {scope}.Defs\nimport Silmaril.Prelude.PointerMeta.Full\nmeta import {scope}.Defs\nnamespace {scope}"]
+    lean = [f"module\nimport {scope}.Thms\nmeta import {scope}.Defs\nnamespace {scope}"]
     if not public_only:
         lean.extend([f'#guard ZLIB_VERSION == "{version}"',
                      f'#guard archiveSha256 == "{PINS[version]}"',
@@ -130,10 +130,12 @@ def check(version, root):
             if t.get_canonical().kind == K.POINTER:
                 lean.append(f"example : PointerDefault {name} := inferInstance")
 
-        def reflected(name):
-            lean.append(f"example : PointerMeta.Full {name} ScalarABI.CScalar := by decide +kernel")
-            lean.append(f"example : PointerMeta.FullIn ScalarABI.Target.x86_64SysV "
-                        f"{name} ScalarABI.CScalar := by decide +kernel")
+        def reflected(name, t):
+            lean.append(f"example : PointerMeta.Full {name} ScalarABI.CScalar := inferInstance")
+            lean.append(f"example {{A : Type}} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] : "
+                        f"PointerMeta.FullIn abi {name} ScalarABI.CScalar := inferInstance")
+            if pointer(t) == "free":
+                lean.append(f"example : PointerFree {name} := inferInstance")
             lean.append(f"example : CReflect.CTypeLike {name} ScalarABI.CScalar := inferInstance")
             lean.append(f"example : CReflect.CTypeLikeIn ScalarABI.Target.x86_64SysV "
                         f"{name} ScalarABI.CScalar := inferInstance")
@@ -141,7 +143,7 @@ def check(version, root):
         def aggregate(ctype, name, t, union=False):
             counts["union" if union else "struct"] += 1
             geometry(ctype, name, t)
-            reflected(name)
+            reflected(name, t)
             rows, names, infos = [], [], []
             for i, f in enumerate(t.get_fields()):
                 counts["member"] += 1
@@ -200,7 +202,7 @@ def check(version, root):
             elif decl.kind == C.ENUM_DECL:
                 counts["enum"] += 1
                 geometry(name, name, t)
-                reflected(name)
+                reflected(name, t)
                 require(f"__builtin_types_compatible_p({name}, unsigned int)")
                 values = list(decl.get_children())
                 lean.append(f"#guard CEnum.Ordinal.count {name} == {len(values)}")
