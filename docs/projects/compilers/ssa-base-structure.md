@@ -152,8 +152,8 @@ nondeterministic behavior above concerns the modified program.
 
 S2 for the unchanged `Std.specs` remains open here. The typing
 examples do not rule out weakening with a loss of effect information.
-Whether S4 can dispense with its restriction on the inserted typing
-is also open.
+For the standard effect table, the next results cover inserted typings
+that use `replace` and omit `roInv`.
 
 Build with `lake build --wfail +Silmaril.SSA.BaseStructure.Weakening.Thms`
 and replay with `lake env leanchecker --fresh Silmaril.SSA.BaseStructure.Weakening.Thms`.
@@ -269,3 +269,58 @@ recursive type. Substitute the pair of the input label and the
 original total loop using S4. Intersections, subtyping and outer
 existentials follow by induction on `GenLab`. Well-foundedness
 and equivariance still come from the original total introduction.
+
+## Exact effects with replacement (§§1.6 and 1.8, S4 and S7)
+
+Import [`Silmaril.SSA.BaseStructure.Standard.Thms`](../../../Silmaril/SSA/BaseStructure/Standard/Thms.lean).
+The following are new proofs in `SSA.BaseStructure.Standard`. They use
+Krishnaswami’s standard model and `HeapTypicality.effects`. They quantify
+over the action contracts and region axioms, so in particular apply to
+the original `Std.specs` with its exact allocation postcondition.
+
+`NoInv` permits 122 base rules, including `replace`, `eqEffectReg`
+and `eqEffectLab`. It excludes only `roInv`.
+
+* `ssubst_reg` and `ssubst_lab` take a `NoInv` typing for the inserted
+  label and a `Scoped … True` typing for the receiver. Only the latter’s
+  active stoup is restricted. The result retains the exact effect or
+  label type. Both premises can be total. `ssubst_eqReg` and
+  `ssubst_eqLab` also take the two unrestricted equations.
+* `reg_beta`, `arr_beta` and `lab_beta` take just a `NoInv` typing of
+  the redex. Each returns **both** the typing at the original mode and
+  effect and the equation, in ordinary `Ref.Der`. These cover the same
+  root contractions as the table above, including total fix unfolding.
+
+The proof avoids weakening an equation about a fresh allocation.
+`erase_reg` and `erase_lab` take a typing to `Regular` by forgetting all
+three effect guarantees in the exits and conclusion. In a change of
+effect by equality, the first typing premise suffices. The regular
+typing can now move under binders. In S4 the receiver also gets a
+suffix `Fx.none`. The stoup-let with its original effects is equal by β
+to the substitution at the looser effects. Symmetry and the two
+effect-change rules restore the guarantees. Label equations explicitly
+identify types after setting all effects to `Fx.none`. In S7 the original
+redex supplies the stronger typing directly.
+
+This argument does not move the original effect proof under a binder
+or prove unrestricted S2. An inserted typing needing both replacement
+and read-only invariance is outside the two S4 results.
+
+### Standard allocation contract and total substitution
+
+```lean
+import Silmaril.SSA.BaseStructure.Standard.Thms
+
+open SSA SSA.Ref SSA.BaseStructure
+
+example {Γ : Ctx SSA.Std.sig} {l k : SSA.Std.sig.LTy} {L : LTyR (SSA.Std.model ℕ) Γ l}
+    {M : LTyR (SSA.Std.model ℕ) Γ k} {t : RTm (SSA.Std.model ℕ) Γ l (.lab k)}
+    {r : RTm (SSA.Std.model ℕ) Γ k .reg} {P : Assn (SSA.Std.model ℕ) Γ} {ε : Fx}
+    (hr : On (SSA.Std.specs ℕ) (HeapTypicality.effects ℕ) Standard.NoInv (.reg .tot M r P ε))
+    (ht : On (SSA.Std.specs ℕ) (HeapTypicality.effects ℕ) Standard.NoInv (.lab .tot L t M)) :
+    Der (SSA.Std.specs ℕ) (HeapTypicality.effects ℕ) (.reg .tot L (r.ssubst t) P ε) :=
+  Standard.ssubst_reg (on_scoped (fun h => h rfl) hr) (Mode.Below.refl _) ht
+```
+
+Build with `lake build --wfail +Silmaril.SSA.BaseStructure.Standard.Thms`
+and replay with `lake env leanchecker --fresh Silmaril.SSA.BaseStructure.Standard.Thms`.
