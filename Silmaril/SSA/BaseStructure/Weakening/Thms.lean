@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.BaseStructure.Weakening.Defs
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Terms
+import Silmaril.Proofs.SSA.BaseStructure.Weakening.Rules
 
 /-!
 # Weakening and the freshness condition in replace
@@ -61,5 +62,10 @@ theorem redirect_ssubst {k : Std.sig.LTy} (r : RTm (Std.model 𝔸) Γ l P)
     (t : RTm (Std.model 𝔸) Γ k (.lab l)) (x : Var Γ (.base .loc)) :
     redirect x (r.ssubst t) = (redirect x r).ssubst (redirect x t) :=
   Proofs.redirect_ssubst r t x
+
+theorem redirect_der {j : Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸)}
+    (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) j) (x : Var (ctx j) (.base .loc)) :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (redirected j x) :=
+  Proofs.redirect_der d x
 
 end SSA.BaseStructure.Weakening
