@@ -40,6 +40,12 @@ theorem iterate_fix : p.iterate = p.unroll p.iterate := by
   ext i x y
   exact TypeModel.reach_fix _ _ _
 
+/-- The fixed point is least in the partial-map order, even if the
+observable tests cannot separate all the points of B. -/
+theorem iterate_le (q : D.Map A B) (i : C) (h : (p.unroll q).val i ≤ q.val i) :
+    p.iterate.val i ≤ q.val i :=
+  Proofs.reach_le p q i h
+
 /-- The action on any continuation is the may interpretation of finite runs. -/
 theorem sat_iterate (q : U ⟶ D.power B) {i : C} (u : U.obj (op i)) x :
     Sat (q ≫ p.iterate.preimage) u x ↔ ∃ y, TypeModel.Reach (p.val i) x y ∧ Sat q u y :=

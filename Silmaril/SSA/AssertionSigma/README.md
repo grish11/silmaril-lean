@@ -32,7 +32,10 @@ specific headers can also be imported independently.
   topological opens, upper sets and extension-closed heap predicates.
 * For a presheaf model, give a `Dominance C`. Use `D.lifting` for the
   monad of partial maps and `D.tests H` for the admissible observations
-  of a presheaf `H`. `D.HasIteration` suffices for `ChainClosed (D.tests H)`.
+  of a presheaf `H`. `D.HasIteration` suffices both for
+  `ChainClosed (D.tests H)` and for `D.elgot` on the lifting monad.
+  Open the `Silmaril.SSA.AssertionSigma.Dominance` scope to use the
+  chosen pointwise coproducts in the presheaf category.
 
 ## §§1, 4–6. Polarity and relative equations
 
@@ -172,17 +175,51 @@ reduces nonhalting to agreement with divergence for an explicit
 primitive-recursive family of transition functions. It requires only
 the always-true continuation.
 
+### Loops in the presheaf category
+
+[`D.strong`](Strength/Thms.lean) equips the lifting monad of **any**
+presheaf dominance with strength. `graphEquiv` converts Kleisli
+arrows to graphs. `graph_act` shows that the strength keeps the
+parameter of a computation unchanged.
+
+Assume `HasIteration D`. Both state and exit types may vary with the
+stage. For a body `p : D.Map A (B ⊕ₒ A)`,
+[`Map.iterate`](PartialIteration/Thms.lean) has Krishnaswami's finite
+reachability relation as its graph at each stage. Its domain is open
+because it is the increasing union of the finite unfolding domains.
+Use `iterate_approx`, `iterate_fix` and `iterate_le` for the least
+fixed point in graph order. `sat_iterate` and `iterate_induction`
+give the corresponding action and §7 rule on parameterized observable
+postconditions. A bound on the answer need not come from a partial map.
+
+[`D.elgot`](Elgot/Thms.lean) proves fixpoint, naturality, codiagonal,
+pure uniformity and strength in Krishnaswami's
+[`SSA.StrongElgotMonad`](../Krishnaswami/Cat/ElgotMonad/Thms.lean).
+`elgot_monad` identifies the underlying monad with `D.lifting`.
+`D.indexed` and `Dominance.sound_lab` interpret the original λ_lab.
+`indexed_run` identifies its iterator with `SSA.TypeModel.Rel.Run`
+at each stage. No observable diagonal is needed for iteration. Use
+`internal_representation` to recognize which internal transformers
+come from this model when the output diagonal is open.
+
+`empty_of_dagger` shows why allowing the empty domain matters. A
+body that always loops with empty exit type must yield a partial map
+from the terminal presheaf to the empty presheaf. `total_no_dagger`
+therefore rules out **any** unrestricted dagger for the truth-only
+dominance on a nonempty base. Closure under increasing unions is a
+sufficient hypothesis here, with no claim that it is necessary.
+
 ## Scope and checks
 
 The global order and the internal exponential give different tests for
-representation. Both proofs use classical Lean. The interpretation of
-λ_lab has discrete exit tags. The iteration theorem for answers
-does not equip every such classifier with an internal Elgot structure.
+representation. Both proofs use classical Lean. The continuous answer
+model has discrete exit tags and allows nondeterminism. The presheaf
+lifting model has stage-dependent exits and deterministic partial maps.
 The results do not build the effective topos, identify an unspecified
 guarded lifting with a dominance, hide garbage by parametricity, or give
 a syntactic completeness theorem for the proposed targets A–D.
 [Checks](Checks.lean) includes a non-Boolean sieve on the ordinary
-tree of stages and an example using the full dominance there.
+tree of stages and a countdown whose exit exists only at stage zero.
 
 ```sh
 lake build --wfail +Silmaril.SSA.AssertionSigma.Checks

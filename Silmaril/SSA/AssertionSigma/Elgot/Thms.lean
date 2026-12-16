@@ -41,4 +41,27 @@ theorem sound_lab {S : Sig} (I : Interp S D.indexed)
     (h : LEqv a b) : I.interpL a = I.interpL b :=
   I.sound_lab h
 
+open MonoidalCategory Opposite
+
+/-- The indexed model keeps the parameter fixed through every back edge.
+The right side is the original relational λ_lab semantics at one stage. -/
+theorem indexed_run {U A B : PSh C} (f : U ⊗ A ⟶ D.lifting.obj (B ⊕ₒ A))
+    (i : C) (u : U.obj (op i)) (x : A.obj (op i)) (y : B.obj (op i)) :
+    y ∈ (D.graphEquiv (U ⊗ A) B (D.indexed.iter f)).val i (u, x) ↔
+      TypeModel.Rel.Run ((D.graphEquiv _ _ f).val i) u x y :=
+  Proofs.dagger_hat D f (D.elgot.hat f) (D.elgot.hat_eq f) i u x y
+
+omit [HasIteration D] in
+/-- A loop without any exit forces the empty domain to be open.
+Even the type of an unrestricted dagger has this consequence. -/
+theorem empty_of_dagger
+    (d : ∀ X Y, (X ⟶ D.lifting.obj (Y ⊕ₒ X)) → (X ⟶ D.lifting.obj Y)) (i : C) :
+    D.Open (⊥ : Sieve i) :=
+  Proofs.empty_of_dagger D d i
+
+/-- Truth alone cannot support unrestricted iteration over a nonempty base. -/
+theorem total_no_dagger (i : C) :
+    IsEmpty (∀ X Y, (X ⟶ (total C).lifting.obj (Y ⊕ₒ X)) → (X ⟶ (total C).lifting.obj Y)) :=
+  ⟨fun d => bot_ne_top (show (⊥ : Sieve i) = ⊤ from (total C).empty_of_dagger d i)⟩
+
 end Silmaril.SSA.AssertionSigma.Dominance

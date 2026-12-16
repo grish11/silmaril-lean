@@ -48,6 +48,14 @@ theorem reach_approx (i : C) (x : A.obj (op i)) (y : B.obj (op i)) :
       · exact (show y = z from a).symm ▸ .done k
       · exact .step k (ih _ a)
 
+omit [HasIteration D] in
+theorem reach_le (q : D.Map A B) (i : C) (h : (p.unroll q).val i ≤ q.val i) :
+    runs (p.val i) ≤ q.val i := by
+  intro x y m
+  induction m with
+  | done a => exact h _ ⟨.inl _, a, rfl⟩
+  | step a _ ih => exact h _ ⟨.inr _, a, ih⟩
+
 theorem reach_single {i : C} {x : A.obj (op i)} {y z : B.obj (op i)}
     (h : TypeModel.Reach (p.val i) x y) (k : TypeModel.Reach (p.val i) x z) : y = z := by
   obtain ⟨n, a⟩ := (reach_approx p _ _ _).mp h

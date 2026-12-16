@@ -134,4 +134,62 @@ theorem dagger_str (U : PSh C) (f : A ⟶ D.lifting.obj (B ⊕ₒ A)) :
     · rintro ⟨k, l⟩
       exact ⟨(v, .inr b), ⟨k, l⟩, rfl⟩
 
+open CartesianMonoidalCategory
+
+theorem dagger_hat {U : PSh C} (f : U ⊗ A ⟶ D.lifting.obj (B ⊕ₒ A))
+    (g : U ⊗ A ⟶ D.lifting.obj (B ⊕ₒ (U ⊗ A)))
+    (eq : g = lift (fst U A) f ≫ D.str U (B ⊕ₒ A) ≫
+      D.lifting.map (distl U B A ≫ desc (snd U B ≫ inl B (U ⊗ A)) (inr B (U ⊗ A))))
+    (i : C) (u : U.obj (op i)) (x : A.obj (op i)) (y : B.obj (op i)) :
+    y ∈ (D.graphEquiv _ _ (dagger g)).val i (u, x) ↔
+      TypeModel.Rel.Run ((D.graphEquiv _ _ f).val i) u x y := by
+  have eg := congrArg (D.graphEquiv _ _) eq
+  rw [graph_precomp, graph_postcomp, str, Equiv.apply_symm_apply] at eg
+  let p := D.graphEquiv _ _ f
+  let r := D.graphEquiv _ _ g
+  have e (a : (U ⊗ A).obj (op i)) :
+      r.val i a = {z | ∃ w ∈ p.val i a, z = w.elim Sum.inl (fun b => Sum.inr (a.1, b))} := by
+    unfold r
+    rw [eg, ofHom_comp_val]
+    ext z
+    constructor
+    · rintro ⟨⟨v, b | b⟩, ⟨k, l⟩, m⟩
+      · exact ⟨.inl b, l, m⟩
+      · change v = a.1 at k
+        subst v
+        exact ⟨.inr b, l, m⟩
+    · rintro ⟨b | b, l, m⟩
+      · exact ⟨(a.1, .inl b), ⟨rfl, l⟩, m⟩
+      · exact ⟨(a.1, .inr b), ⟨rfl, l⟩, m⟩
+  rw [graph_dagger]
+  refine TypeModel.reach_hat (p.val i) (r.val i) ?_ ?_ u x y
+  · intro a b
+    rw [e a]
+    constructor
+    · rintro ⟨v | w, k, l⟩
+      · exact (Sum.inl.inj l).symm ▸ k
+      · cases l
+    · exact fun k => ⟨.inl b, k, rfl⟩
+  · intro d a d' a'
+    rw [e (d, a)]
+    constructor
+    · rintro ⟨v | w, k, l⟩
+      · cases l
+      · have t : (d', a') = (d, w) := Sum.inr.inj l
+        cases t
+        exact ⟨rfl, k⟩
+    · rintro ⟨rfl, k⟩
+      exact ⟨.inr a', k, rfl⟩
+
+omit [HasIteration D] in
+theorem empty_of_dagger
+    (d : ∀ X Y, (X ⟶ D.lifting.obj (Y ⊕ₒ X)) → (X ⟶ D.lifting.obj Y)) (i : C) :
+    D.Open (⊥ : Sieve i) := by
+  let f := inr (Distributive.zero (V := PSh C)) (one C) ≫ D.lifting.η.app _
+  let p := D.graphEquiv _ _ (d _ _ f)
+  have e : p.toPartialGraph.domain (i := i) PUnit.unit = ⊥ := by
+    ext j k
+    exact ⟨fun ⟨x, _⟩ => x.elim, False.elim⟩
+  exact e ▸ p.domain_open PUnit.unit
+
 end Silmaril.SSA.AssertionSigma.Dominance.Proofs

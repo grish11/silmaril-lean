@@ -72,4 +72,38 @@ example : let p := (total ℕ).ofHom (bit true)
   have e := congrArg (fun f : (total ℕ).Map (one ℕ) _ => f.val 0 PUnit.unit) h
   exact Bool.noConfusion (Set.singleton_injective e)
 
+open scoped _root_.SSA
+
+private abbrev counter : PSh ℕ := (Functor.const ℕᵒᵖ).obj ℕ
+private abbrev firstStage : PSh ℕ := yoneda.obj 0
+
+/-- The counter decrements at every stage. At zero it can return only
+where the exit presheaf has a point. -/
+private def countdown : (all ℕ).Map counter (firstStage ⊕ₒ counter) where
+  val _ n := {z | Sum.elim (fun _ => n = (0 : ℕ)) (fun m : ℕ => n = m + 1) z}
+  single {i n y z} a b := by
+    rcases y with y | y <;> rcases z with z | z
+    · exact congrArg Sum.inl (Subsingleton.elim (show i ⟶ 0 from y) z)
+    · exact (Nat.zero_ne_add_one _ (a.symm.trans b)).elim
+    · exact (Nat.zero_ne_add_one _ (b.symm.trans a)).elim
+    · exact congrArg Sum.inr (Nat.succ.inj (a.symm.trans b))
+  restrict _ _ y h := by cases y <;> exact h
+  domain_open _ := trivial
+
+/-- At an arbitrary stage, the whole countdown has an answer iff the
+stage is zero. This is a nonconstant sieve of definedness. -/
+example (i n : ℕ) : (countdown.iterate.val i n).Nonempty ↔ i = 0 := by
+  constructor
+  · rintro ⟨y, _⟩
+    exact Nat.eq_zero_of_le_zero (show i ⟶ 0 from y).le
+  · rintro rfl
+    refine ⟨𝟙 _, ?_⟩
+    induction n with
+    | zero => exact .done rfl
+    | succ n ih => exact SSA.TypeModel.Reach.step (x' := n) rfl ih
+
+/-- No unrestricted dagger for the truth-only dominance on the same base. -/
+example : IsEmpty (∀ X Y, (X ⟶ (total ℕ).lifting.obj (Y ⊕ₒ X)) → (X ⟶ (total ℕ).lifting.obj Y)) :=
+  total_no_dagger (0 : ℕ)
+
 end Silmaril.SSA.AssertionSigma
