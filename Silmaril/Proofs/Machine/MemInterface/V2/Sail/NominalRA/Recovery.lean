@@ -164,4 +164,106 @@ private theorem read {t : T} {a : Nat} {b : Byte} (h : Match keys m s w)
   · exact fun _ _ _ g => ⟨g.msgs, g.free, g.bound, g.current⟩
   · exact fun _ _ => rfl
 
+private theorem write {t : T} {a : Nat} {b : Byte} (h : Match keys m s w)
+    (ht : .inl t ∈ keys) (ha : .inr a ∈ keys)
+    (step' : step w (.store t a [b]) w') :
+    ∃ s', RA.Step s (.store t a [b]) s' ∧ Match keys m s' w' := by
+  simp only [step, action, SSA.RA.step_write] at step'
+  obtain ⟨_, _, _, _, _, hV, hH, ⟨V, H, k, rfl, rfl, later, fresh, rfl, rfl⟩, rfl⟩ := unpack step'
+  obtain ⟨_, hV', hv⟩ := h.threads t ht
+  obtain ⟨_, hH', hh⟩ := h.cells a ha
+  cases Option.some.inj (hV.symm.trans hV')
+  cases Option.some.inj (hH.symm.trans hH')
+  let U := V.set (.inr a) k
+  let G := H.add k (b, U)
+  let s' := RA.store s t a [b] (stamp a k)
+  have nz : k ≠ 0 := by omega
+  have own : s.view t a < stamp a k := hv ▸ strict a later
+  have st : RA.Step s (.store t a [b]) s' :=
+    .store _ _ _ _ _ (by omega) (hh.free k nz fresh)
+      (by intro x hx; rw [(span_one _ _).mp hx]; exact own)
+  have advance : lift U = RA.advance (s.view t) a [b] (stamp a k) := by
+    funext x
+    by_cases eq : x = a
+    · subst x; simp [U, lift, SSA.RA.View.set, RA.advance, span_one, own.le]
+    · simp [U, lift, SSA.RA.View.set, eq, RA.advance, span_one, ← hv]
+  have top : s'.latest a = max (s.latest a) (stamp a k) := by
+    simp [s', RA.store, RA.advance, span_one]
+  have frame (x) (ne : x ≠ a) : s'.latest x = s.latest x ∧ RA.finalMem s' x = RA.finalMem s x :=
+    RA.store_frame st (by simpa [span_one] using ne)
+  have keep (j) (ne : j ≠ k) : s'.history (stamp a j) = s.history (stamp a j) := by
+    simp [s', RA.store, (strict a).injective.ne ne]
+  refine ⟨s', st, ?_⟩
+  apply update h t a U G
+  · simpa [s', RA.store] using advance
+  · intro u ne; simp [s', RA.store, ne]
+  · constructor
+    · intro j c W msg
+      by_cases eq : j = k
+      · subst j
+        simp [G, SSA.RA.Hist.add] at msg
+        obtain ⟨rfl, rfl⟩ := msg
+        refine ⟨by simp [s', RA.store, entryByte], ?_, by simp [U, SSA.RA.View.set]⟩
+        simp [RA.released, s', RA.store, advance]
+      · simp only [RA.released, keep j eq]
+        exact hh.msgs j c W (by simpa [G, SSA.RA.Hist.add, eq] using msg)
+    · intro j pos free
+      have ne : j ≠ k := by intro eq; simp [G, SSA.RA.Hist.add, eq] at free
+      rw [keep _ ne]
+      exact hh.free j pos (by simpa [G, SSA.RA.Hist.add, ne] using free)
+    · intro j existsMsg
+      rw [top]
+      by_cases eq : j = k
+      · rw [eq]; exact le_max_right ..
+      · exact (hh.bound j (by simpa [G, SSA.RA.Hist.add, eq] using existsMsg)).trans (le_max_left ..)
+    · right
+      rw [top]
+      by_cases le : s.latest a ≤ stamp a k
+      · exact ⟨k, by simp [G, SSA.RA.Hist.add], max_eq_right le⟩
+      rcases hh.current with ⟨zero, _⟩ | ⟨j, existsMsg, eq⟩
+      · omega
+      have ne : j ≠ k := fun he => existsMsg (he ▸ fresh)
+      exact ⟨j, by simpa [G, SSA.RA.Hist.add, ne] using existsMsg, by omega⟩
+  · intro x H' ne h'
+    have same (j) : s'.history (stamp x j) = s.history (stamp x j) := by
+      simp [s', RA.store, apart nz ne j]
+    constructor
+    · intro j c W msg; simp only [RA.released, same]; exact h'.msgs j c W msg
+    · intro j pos free; rw [same]; exact h'.free j pos free
+    · rw [(frame x ne).1]; exact h'.bound
+    · rw [(frame x ne).1, (frame x ne).2]; exact h'.current
+  · exact fun x hx => (frame x (fun eq => hx (eq ▸ ha))).2
+
+private theorem simulate {e : XEvent T} (h : Match keys m s w) (ok : allows keys e)
+    (st : step w e w') : ∃ s', RA.Step s e s' ∧ Match keys m s' w' := by
+  cases e with
+  | fence | rmw => exact ok.elim
+  | load t a bs =>
+    rcases bs with _ | ⟨b, _ | ⟨_, _⟩⟩
+    · exact ok.elim
+    · exact read h ok.1 ok.2 st
+    · exact ok.elim
+  | store t a bs =>
+    rcases bs with _ | ⟨b, _ | ⟨_, _⟩⟩
+    · exact ok.elim
+    · exact write h ok.1 ok.2 st
+    · exact ok.elim
+
+private theorem along {es : List (XEvent T)} (run : Execution step w es w')
+    (ok : ∀ e ∈ es, allows keys e) (h : Match keys m s w) :
+    ∃ s', Execution RA.Step s es s' ∧ Match keys m s' w' := by
+  induction run generalizing s with
+  | nil => exact ⟨_, .nil _, h⟩
+  | cons head _ ih =>
+    obtain ⟨first, rest⟩ := List.forall_mem_cons.mp ok
+    obtain ⟨mid, tick, hm⟩ := simulate h first head
+    obtain ⟨out, tail, last⟩ := ih rest hm
+    exact ⟨out, .cons tick tail, last⟩
+
+theorem recover {es : List (XEvent T)} (run : Execution step (initial keys m) es w)
+    (ok : ∀ e ∈ es, allows keys e) :
+    ∃ s, Execution RA.Step (RA.initial m) es s ∧ observes keys m w (RA.finalMem s) := by
+  obtain ⟨s, run, last⟩ := along run ok start
+  exact ⟨s, run, finish last⟩
+
 end Silmaril.Machine.MemInterface.V2.Sail.NominalRA.Proofs
