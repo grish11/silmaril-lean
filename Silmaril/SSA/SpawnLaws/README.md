@@ -393,3 +393,37 @@ syntactic derivations from the validity of a mode and the meaning of an effect.
   obligation for the scheduler. `serialS_clean` and `unblocked_reg`
   do so for the image. The remaining argument uses Krishnaswami's
   `HoldsL.of_agree` in `Run/Holds.lean`.
+
+## Exactly when the image preserves open exits
+
+Import [OpenExits.Thms](OpenExits/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.OpenExits.Thms`.
+This sharpens the distinction in Neel Krishnaswami's §§1.5,
+10.6 and 10.12. It uses the original `Sched.lift` and `Sched.close`
+from `lean/SSA/Par/Spawn.lean`, the prefix and bind laws in
+`Run/{Prefix,Agree}.lean`, and `Nom/Restriction.lean` for comparing
+fresh representatives.
+
+* **Exact criterion.** `FinishedExits M c P` says that every framed
+  main-thread exit from `P` returns the thread `Tree.ret ()`. In an
+  equivariant machine with no invention, assume finite support for
+  the two trees and an ordinary triple for the open region. Then
+  `open_iff` says that `c` agrees with `lift d` exactly when
+  `close c` agrees with `d` and `FinishedExits M c P` holds.
+  The returned tree is part of an open nominal outcome, so a
+  residual that silently terminates later need not be the return
+  leaf. Unreachable leaves are irrelevant. The ordinary triple
+  ensures that a fault cannot mask live exits.
+* **Terms.** Under the hypotheses of `serial_spawn`, the closed
+  equation already holds. `serial_open_iff` leaves precisely
+  `FinishedExits` to check. `finished_of_effect` discharges it when
+  `maySpawn` is false. In `finished_spawn` a spawn of an immediate
+  return shows why that test is only sufficient.
+* **Counterexample.** `escapeLoop` starts a loop that repeatedly
+  spawns a returning child. The outer parent returns immediately.
+  `escape_typed` and `escape_local` verify the premises on the
+  empty part. `escape_open` is a return with a bottom child.
+  `escape_closed` and `escape_image` are both bottom.
+  `escape_out_ne` separates the open program and lifted image on
+  every state. No fault, lock, invalid typing rule or fairness
+  assumption is needed.
