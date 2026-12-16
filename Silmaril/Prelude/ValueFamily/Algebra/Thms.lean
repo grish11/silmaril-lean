@@ -63,6 +63,11 @@ end Labels
 section Ordered
 variable [Ordered F] [Ordered G] [Ordered H] [Ordered K]
 
+/-- A strict field map selects the same declaration slot under the target enumeration. -/
+theorem KeepsOrder.tag_eq (a : f.KeepsOrder) (s : Tag F) :
+    f.tag s = fromFin G (Fin.cast a.1.symm (toFin F s)) :=
+  (Ordered.from_to (F := G) _).symm.trans (congrArg (fromFin G) (Fin.ext (a.2 s)))
+
 theorem KeepsOrder.comp (b : g.KeepsOrder) (a : f.KeepsOrder) : (g.comp f).KeepsOrder :=
   ⟨b.1.trans a.1, fun s => (b.2 (f.tag s)).trans (a.2 s)⟩
 

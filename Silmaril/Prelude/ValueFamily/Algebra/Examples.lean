@@ -27,7 +27,8 @@ example : toFin Row (Sum.inr ()) = (1 : Fin 2) := rfl
 example : fromFin Row (1 : Fin 2) = .inr () := rfl
 example : ¬ UniqueLabels Row := by
   intro h
-  have e : (Sum.inl () : Tag Row) = Sum.inr () := UniqueAt.same (key := label? Row) (h (.inr ()) rfl) rfl
+  have e : (Sum.inl () : Tag Row) = Sum.inr () :=
+    UniqueAt.same (key := label? Row) (h (.inr ()) rfl) rfl
   cases e
 
 -- Two fields can read the same source column. The map cannot preserve ordinals.
@@ -65,6 +66,10 @@ example : True := by
   trivial
 
 def format : Push Word Text := Map.of (fun _ => ()) (fun _ (n : UInt32) => toString n)
+
+-- Repeated tags across the two keys cause no ambiguity.
+example : (format.pair format).KeepsOrder :=
+  Map.KeepsOrder.pair (f := format) (h := format) ⟨rfl, fun _ => rfl⟩ ⟨rfl, fun _ => rfl⟩
 
 def arrow : Obj.fields .push Word ⟶ Obj.fields .push Text :=
   format.asFields (fun _ => rfl) ⟨rfl, fun _ => rfl⟩
