@@ -23,6 +23,17 @@ theorem index_get (tags : List τ) (index : τ → Fin tags.length)
   apply Fin.ext
   simpa using congrArg (fun xs : List Nat => xs[i.val]?) h
 
+/-- Tags compare by ordinal, without a quadratic constructor-pair match. -/
+def tagDecEq (index : τ → Fin n) (atIndex : Fin n → τ)
+    (left : ∀ t, atIndex (index t) = t) : DecidableEq τ :=
+  fun a b => decidable_of_iff (index a = index b)
+    ⟨fun h => (left a).symm.trans ((congrArg atIndex h).trans (left b)), congrArg index⟩
+
+/-- Expose the same map at the record's singleton arm for binding queries. -/
+instance (priority := low) (F T : Type) [Family.{0,0,0} F] [Labels F] [Ordered F] [CReflect.StructLike T]
+    [h : SlotMap F (CReflect.StructLike.fields T)] (v : (CReflect.shapeOf T).variants.Index) :
+    SlotMap F ((CReflect.shapeOf T).fields v) := h
+
 variable (F : Type) (ms : Fin n → ReflectedField T) (index : τ → Fin n)
 
 abbrev family : Family F := ⟨τ, fun t => (ms (index t)).type⟩

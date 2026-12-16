@@ -272,11 +272,28 @@ restrict admissible values, in which case we retain just the projections. -/
 private def fieldProduct (r : Record) (tag : Name) (tags : Array Expr)
     (family inst proj : Expr) : MetaM Unit := do
   let ctor := getStructureCtor (← getEnv) r.name
-  if ctor.numFields != tags.size then return
+  if isPrivateName ctor.name && !isPrivateName r.name then return
   let ctor := mkAppN (mkConst ctor.name r.type.getAppFn.constLevels!) r.params
   let tuple ← mkAppOptM ``ValueFamily.Tuple #[some family, some inst]
-  let assemble ← withLocalDeclD `xs tuple fun xs =>
-    mkLambdaFVars #[xs] (mkAppN ctor (tags.map (mkApp xs)))
+  let some assemble ← withLocalDeclD `xs tuple fun xs => do
+    let mut args := #[]
+    let mut pos := 0
+    let mut ty ← inferType ctor
+    while ty.isForall do
+      let dom := ty.bindingDomain!
+      let arg ← if ← isProp dom then do
+        if ← isDefEq dom (mkConst ``True) then pure (mkConst ``True.intro)
+        else if let some (_, a, b) := dom.eq? then
+          if ← isDefEq a b then mkEqRefl a else return none
+        else return none
+      else do
+        let arg := mkApp xs tags[pos]!
+        pos := pos + 1
+        pure arg
+      args := args.push arg
+      ty := ty.bindingBody!.instantiate1 arg
+    return some (← mkLambdaFVars #[xs] (mkAppN ctor args))
+    | return
   let inverse ← withLocalDeclD `xs tuple fun xs =>
     withLocalDeclD `t (mkConst tag) fun t => do
       let get := mkProj ``ValueFamily.Intersection 0 proj
@@ -330,16 +347,22 @@ private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := d
     mkForallFVars #[i] (← mkEq (mkApp index (mkApp atIndex i)) i)
   let right ← emit base `fieldIndex_at right (bodyType? := some rightType)
 
+  discard <| emit base `instFieldTagDecEq (← mkAppM ``ReflectedField.tagDecEq #[index, atIndex, left]) true
   let family := mkAppN (mkConst key) r.params
   let args := #[family, ms, index]
   let all := args ++ #[atIndex, left, right]
   let inst ← mkAppM ``ReflectedField.family args
   discard <| emit r `instFieldFamily inst true
-  setReducibilityStatus (r.name ++ `instFieldFamily) .reducible
   discard <| emit r `instFieldLabels (← mkAppM ``ReflectedField.labels args) true
   discard <| emit r `instFieldOrder (← mkAppM ``ReflectedField.order all) true
   discard <| emit r `instFieldSlotMap (← mkAppM ``ReflectedField.slotMap all) true
   let proj ← emit r `instIntersection (← mkAppM ``ReflectedField.intersection args) true
+  -- Instance search need not unfold a reflected table to recognize the
+  -- declared codomain when a caller asks for a concrete ProjectFieldTo.
+  for f in r.fields do
+    let project ← mkAppOptM ``ValueFamily.ProjectFieldTo.mk
+      #[some r.type, some family, some inst, some (mkConst (tag ++ f.name)), some f.type, some f.get]
+    discard <| emit r (`instProjectField ++ f.name) project true
   fieldProduct r tag tags.toArray family inst proj
 
 private def withMatches (r : Record) (abi : Expr) (types : List Expr)
