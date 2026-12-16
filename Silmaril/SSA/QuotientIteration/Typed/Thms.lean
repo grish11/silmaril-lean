@@ -122,4 +122,29 @@ theorem dagger_fix (hp : Monotone P) (hq : Monotone Q) (a : Class M sem s P (Rou
     dagger H hp a = seq H (round_mono hq hp) a (resume (dagger H hp a)) :=
   Quotient.inductionOn a fun f => Family.proj_eq_of_tree (fun x => FsTree.dagger_fix x f.adm)
 
+variable {t : Finset 𝔸}
+
+/-- An entry with enough names for a larger support also admits the original code. -/
+def Entry.restrict (h : s ⊆ t) (e : Entry t P) : Entry s P :=
+  ⟨e.names, e.input, e.part, h.trans e.code, e.known, e.legal⟩
+
+def Family.widen (h : s ⊆ t) (f : Family M sem s P Q) : Family M sem t P Q :=
+  ⟨f.tree, f.support.mono (Finset.coe_subset.mpr h), fun e => f.safe (e.restrict h)⟩
+
+/-- Bring two classes with different supports to their union before sequencing. -/
+def widen (h : s ⊆ t) : Class M sem s P Q → Class M sem t P Q :=
+  Quotient.map (Family.widen h) (fun _ _ eq => funext fun e => congrFun eq (e.restrict h))
+
+theorem eval_widen (h : s ⊆ t) (a : Class M sem s P Q) (e : Entry t P) :
+    eval (widen h a) e = eval a (e.restrict h) :=
+  Quotient.inductionOn a fun _ => rfl
+
+theorem widen_seq (h : s ⊆ t) (hq : Monotone Q) (a : Class M sem s P Q) (b : Class M sem s Q R) :
+    widen h (seq H hq a b) = seq H hq (widen h a) (widen h b) :=
+  Quotient.inductionOn₂ a b fun _ _ => rfl
+
+theorem widen_dagger (h : s ⊆ t) (hp : Monotone P) (a : Class M sem s P (Round Q P)) :
+    widen h (dagger H hp a) = dagger H hp (widen h a) :=
+  Quotient.inductionOn a fun _ => rfl
+
 end Silmaril.SSA.QuotientIteration.Typed
