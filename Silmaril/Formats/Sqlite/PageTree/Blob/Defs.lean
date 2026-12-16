@@ -46,4 +46,24 @@ instance : Blob.DynSized StoreView :=
    fun h => (Blob.DynSized.ofBytes.size_eq h).trans (contents_size _)⟩
 
 end StoreView
+
+namespace StoragePageView
+
+variable {P : Type} [StoragePage P]
+
+/-- Observe the bounded window via the same getter as `byte?`. No image of `P` is assumed. -/
+def contents (v : StoragePageView P) : ByteArray :=
+  ⟨Array.ofFn fun i : Fin v.length =>
+    StoragePage.getByte v.page ⟨v.start + i.val, by have := v.bounded; omega⟩⟩
+
+@[simp] theorem contents_size (v : StoragePageView P) : v.contents.size = v.length :=
+  Array.size_ofFn
+
+instance : Blob.Image (StoragePageView P) := Blob.imageOfBytes contents
+instance : Blob.Bytes (StoragePageView P) := Blob.Bytes.ofFn contents
+instance : Blob.DynSized (StoragePageView P) :=
+  ⟨length, Blob.DynSized.ofBytes.inhabitedImage,
+   fun h => (Blob.DynSized.ofBytes.size_eq h).trans (contents_size _)⟩
+
+end StoragePageView
 end Silmaril.Formats.Sqlite.PageTree

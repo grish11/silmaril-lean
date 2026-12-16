@@ -89,4 +89,25 @@ theorem readBoth_usable (h : File.Image.usableView? i n = some v) :
   rw [← a, ← b]; exact readBoth_view e
 
 end Image
+
+namespace StoragePageView
+
+variable {P : Type} [StoragePage P]
+
+@[simp] theorem byteLength (v : StoragePageView P) : Blob.byteLength v = v.length := rfl
+
+theorem byte?_bytes (v : StoragePageView P) (j : Nat) : v.byte? j = (Blob.bytes v)[j]? := by
+  change _ = v.contents.data[j]?
+  simp [StoragePageView.byte?, StoragePageView.contents, Array.getElem?_ofFn]
+
+theorem readBoth_sub? {v w : StoragePageView P} {off len : Nat} (h : v.sub? off len = some w) :
+    Blob.ReadBoth (Blob.segment ⟨off, len⟩) v w :=
+  Proofs.Formats.Sqlite.PageTree.storage_read h
+
+theorem readBoth_page (v : StoragePageView P) :
+    Blob.ReadBoth (Blob.segment ⟨v.start, v.length⟩) (ofPage v.page) v := by
+  apply readBoth_sub?
+  simp [sub?, ofPage, v.bounded]
+
+end StoragePageView
 end Silmaril.Formats.Sqlite.PageTree

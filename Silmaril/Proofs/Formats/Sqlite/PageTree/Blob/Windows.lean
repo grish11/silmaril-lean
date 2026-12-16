@@ -69,4 +69,26 @@ theorem usable_isSome (i : PageTree.Image) (n : Nat) :
       exact Nat.sub_le _ _
     simp only [Option.bind_some, StoreView.sub?, dite_eq_left inside, Option.isSome_some]
 
+variable {P : Type} [StoragePage P]
+
+theorem storage_read {v w : StoragePageView P} {off len : Nat} (h : v.sub? off len = some w) :
+    Blob.ReadBoth (Blob.segment ⟨off, len⟩) v w := by
+  unfold StoragePageView.sub? at h
+  split at h
+  · rename_i bound
+    rw [Blob.readBoth_segment_iff]
+    change Blob.segment? _ v.contents = some w.contents
+    have hit : (Span.mk off len).Fits v.contents.size := by
+      change off + len ≤ v.contents.size
+      rwa [StoragePageView.contents_size]
+    rw [Blob.segment?, ite_eq_left hit]
+    cases h
+    apply congrArg some
+    apply ByteArray.ext_getElem
+    · simp [Span.stop, Nat.min_eq_left bound]
+    · intro j _ _
+      rw [ByteArray.getElem_extract]
+      simp [StoragePageView.contents, ByteArray.getElem_eq_getElem_data, Nat.add_assoc]
+  · cases h
+
 end Silmaril.Proofs.Formats.Sqlite.PageTree
