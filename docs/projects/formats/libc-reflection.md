@@ -1,7 +1,7 @@
 # Typed glibc and Linux UAPI records
 
 [LibC.Reflection.Thms](../../../Silmaril/Prelude/LibC/Reflection/Thms.lean)
-adds ordered field types, physical projections and pointer classifications
+adds [ordered field types](../c-reflection.md), physical projections and pointer classifications
 to the [existing libc tags](libc-layout.md). Their identities, codecs and
 layout instances are unchanged. The
 [Linux declarations](../../../Silmaril/Prelude/LibC/Linux/Defs.lean)
@@ -17,8 +17,7 @@ example : ((bindingOf Msghdr).field (0 : Fin 1) Msghdr.field.msg_iov).offset = 1
   by decide +kernel
 example : (PointerMeta.fields Msghdr (0 : Fin 1)).direct.map Fin.val = [0, 2, 4] :=
   by decide +kernel
-example : (PointerMeta.fields Mmsghdr (0 : Fin 1)).indirect.map Fin.val = [0] :=
-  by decide +kernel
+example : PointerMeta.indirect Mmsghdr (0 : Fin 1) = [Mmsghdr.field.msg_hdr] := rfl
 example : PointerFree Linux.FutexWaitv := by decide +kernel
 ```
 
@@ -33,6 +32,9 @@ a smaller arm is selected. It does not identify a live object's active arm.
 `Msghdr.msg_iov` points to `Iovec`. Both `msg_name` and `msg_control`
 are `void *` in glibc. `Mmsghdr` embeds `Msghdr` by value, so `msg_hdr`
 contains pointers indirectly. Classification never follows a pointer.
+`PointerMeta.Full` checks agreement with the selected tree and each
+field provider. `PointerMeta.FullIn` checks an explicit ABI. Missing
+child evidence stays unknown and cannot establish `PointerFree`.
 `FilePtr` declares `FILE` as its target with unspecified nullability.
 `FILE` itself stays opaque and its pointer metadata is unknown.
 

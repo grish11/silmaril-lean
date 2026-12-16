@@ -8,12 +8,11 @@ public import Silmaril.Prelude.PointerMeta.Full
 public section
 namespace Silmaril.LibC
 
-open ScalarABI (CScalar)
 open CReflect
 
 theorem filePtr_target : PointerDecl.target? FilePtr = some FILE := rfl
 
-theorem Timespec.pointerFree : PointerFree Timespec := by decide +kernel
+theorem Timespec.pointerFree : PointerFree Timespec := inferInstance
 
 theorem Iovec.pointerFields : (PointerMeta.fields Iovec (0 : Fin 1)).direct.map Fin.val = [0] := by
   decide +kernel
@@ -26,10 +25,11 @@ theorem Msghdr.iovType : (StructLike.fields Msghdr).type Msghdr.field.msg_iov = 
   rfl
 
 theorem Msghdr.pointerFields :
-    (PointerMeta.fields Msghdr (0 : Fin 1)).direct.map Fin.val = [0, 2, 4] := by decide +kernel
+    PointerMeta.direct Msghdr (0 : Fin 1) =
+      [Msghdr.field.msg_name, Msghdr.field.msg_iov, Msghdr.field.msg_control] := rfl
 
 theorem Mmsghdr.indirectFields :
-    (PointerMeta.fields Mmsghdr (0 : Fin 1)).indirect.map Fin.val = [0] := by decide +kernel
+    PointerMeta.indirect Mmsghdr (0 : Fin 1) = [Mmsghdr.field.msg_hdr] := rfl
 
 theorem Linux.FutexWaitv.pointerFree : PointerFree Linux.FutexWaitv := inferInstance
 

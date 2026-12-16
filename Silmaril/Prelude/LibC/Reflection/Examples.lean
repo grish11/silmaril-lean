@@ -14,6 +14,9 @@ example : (shapeOf Sigval).variants.count = 2 := rfl
 example : (shapeOf Sigval).variants.type (1 : Fin 2) = VoidPtr := rfl
 example : ((bindingOf Sigval).field (1 : Fin 2) (0 : Fin 1)).offset = 0 := by decide +kernel
 example : (bindingOf Sigval).flatten.layout = layoutOf Sigval := by decide +kernel
+example : (PointerMeta.directPaths Sigval).map (PointerMeta.Path.ordinal Sigval) = [(1, 0)] :=
+  by decide +kernel
+example : ¬ PointerFree Sigval := by decide +kernel
 example : pointerInfo Sigval = .indirect := by decide +kernel
 example : PointerFree Pollfd := by decide +kernel
 example : PointerFree IntptrT := inferInstance
@@ -31,12 +34,18 @@ example : ¬ PointerIn Target.i386SysV (TypedPtr Iovec) := by
 example : (PointerMeta.Child.evidence (U := FILE)).info = .unknown := rfl
 example : True := by
   fail_if_success have := (inferInstance : HasShape FILE)
+  fail_if_success have := (inferInstance : PointerFree FILE)
   fail_if_success have := (inferInstance : HasLayout Void)
   fail_if_success have := (inferInstance : PointerDecl SocketFD)
   fail_if_success have := (inferInstance : PointerDecl UInt64)
   fail_if_success have := (inferInstance : PointerIn Target.i386SysV (TypedPtr Iovec))
   trivial
 
+example : PointerFree SocketFD := inferInstance
+example : PointerFree SockaddrIn := inferInstance
+example : ¬ PointerFree Mmsghdr := by decide +kernel
+example : PointerMeta.either FutexWaitv (0 : Fin 1) = [] := rfl
+example : PointerMeta.unknown FutexWaitv (0 : Fin 1) = [] := rfl
 example : (layoutOf FutexWaitv).toPair = (24, 8) := by decide +kernel
 example : (layoutIn Target.i386SysV FutexWaitv).toPair = (24, 4) := by decide +kernel
 example : (layoutOf Msghdr).toPair = (56, 8) := by decide +kernel
@@ -62,6 +71,7 @@ example : (layoutOf Batch).toPair = (137, 1) := by decide +kernel
 example : ((treeOf Batch).leafAt? [1, 1, 0, 2]).map (·.offset) = some 81 := by decide +kernel
 example : (PointerMeta.fields Batch (0 : Fin 1)).either.map Fin.val = [1, 2] := by decide +kernel
 example : CTypeLike Batch CScalar := inferInstance
+example : PointerMeta.Full Batch CScalar := inferInstance
 example {A : Type} (abi : A) [ABI.Aligned abi CScalar] : PointerMeta.FullIn abi Iovec CScalar :=
   inferInstance
 example {A : Type} (abi : A) [ABI.Aligned abi CScalar] : PointerMeta.FullIn abi Mmsghdr CScalar :=
