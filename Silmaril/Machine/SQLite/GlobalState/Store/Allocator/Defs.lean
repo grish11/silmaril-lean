@@ -47,6 +47,17 @@ def Objects.lookupTagged (store : Objects ObjectId Payload) :
 
 namespace AllocatorStore
 
+@[match_pattern] abbrev mk (objectHistory : History ObjectId Payload)
+    (allocationHistory : AllocationHistory AllocId Live Tombstone) :
+    AllocatorStore ObjectId AllocId Payload Live Tombstone :=
+  ⟨objectHistory, allocationHistory⟩
+
+@[simp] abbrev objectHistory (s : AllocatorStore ObjectId AllocId Payload Live Tombstone) :=
+  Allocation.Store.objectHistory s
+
+@[simp] abbrev allocationHistory (s : AllocatorStore ObjectId AllocId Payload Live Tombstone) :=
+  Allocation.Store.allocationHistory s
+
 def lookup (store : AllocatorStore ObjectId AllocId Payload Live Tombstone) :
     StoreId ObjectId AllocId → Option (StoreEntry Payload Live Tombstone)
   | .object id => (store.objectHistory.lookup id).map StoreEntry.object

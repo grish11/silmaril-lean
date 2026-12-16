@@ -24,6 +24,23 @@ def maxAllocationSize : Nat := 2147483391
 abbrev Scope (Family : Type f) (Owner : Type o) :=
   Allocation.Scope maxAllocationSize Family Owner
 
+namespace Scope
+
+variable {Family : Type f} {Owner : Type o}
+
+@[match_pattern] abbrev mk (family : Family) (owner : Owner) (maxRequest : Nat)
+    (maxRequest_supported : maxRequest ≤ maxAllocationSize) : Scope Family Owner :=
+  ⟨family, owner, maxRequest, maxRequest_supported⟩
+
+abbrev family (s : Scope Family Owner) := Allocation.Scope.family s
+abbrev owner (s : Scope Family Owner) := Allocation.Scope.owner s
+abbrev maxRequest (s : Scope Family Owner) := Allocation.Scope.maxRequest s
+
+theorem maxRequest_supported (s : Scope Family Owner) : s.maxRequest ≤ maxAllocationSize :=
+  Allocation.Scope.maxRequest_supported s
+
+end Scope
+
 abbrev Scope.Owns {Family : Type f} {Owner : Type o}
     (scope : Scope Family Owner) (block : Block Family Owner) : Prop :=
   Allocation.Scope.Owns scope block
