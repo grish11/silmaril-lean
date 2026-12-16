@@ -1,13 +1,12 @@
 module
 
 public import Silmaril.Wasm.Execution.ForthEngine.CheckedPush.Spec
-public import Silmaril.Wasm.Execution.Core.Entry.Invocation.Thms
-public import Silmaril.Wasm.Execution.Core.Inversion.Structured.Thms
+public import Silmaril.Wasm.Execution.Core.Inversion.Structured.Defs
+public import Silmaril.Wasm.Logic.Strategy.Defs
 import Silmaril.Wasm.Logic.Words.Thms
 import Silmaril.Wasm.Execution.Core.Inversion.Structured.Total.Thms
+import Silmaril.Wasm.Logic.Total.Thms
 import Silmaril.Wasm.Logic.Hoare.Thms
-import Silmaril.Wasm.Behaviour.Refinement.Interpreter
-import Silmaril.Wasm.Execution.Core.Inversion.Thms
 
 public section
 namespace Silmaril.Proofs.Wasm.Execution.ForthEngine.CheckedPush
@@ -20,7 +19,7 @@ variable {H : Type} {P : Profile} {host : HostSemantics H}
   {s : Store H} {mi : ModuleInst} {ma : Nat} {mt : MemoryType} {B : ByteArray} {limit v : Cell}
 
 private def answer (t : Store H) (g : Frame) (r : Result) : Logic.Core.Post H :=
-  fun s f o => s = t ∧ f = g ∧ ∀ b, o.Ends b → b = r.toAdmin
+  fun s f o => s = t ∧ f = g ∧ o = Logic.Strategy.resultOutcome r
 
 private theorem check_twp (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size) :
     TWP P host s (fr mi [limit, v]) (vals [] ++ expression check)
@@ -31,7 +30,7 @@ private theorem check_twp (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size) :
   refine w_load (m := .total) hm (a := 4) (arg := ⟨2, 0⟩) header ?_
   wrun
   apply w_end (m := .total)
-  exact ⟨rfl, rfl, fun _ h => h⟩
+  exact ⟨rfl, rfl, rfl⟩
 
 private theorem commit_twp (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
     (bound : limit ≤ maxSlots) (lt : (depth B).toNat < limit.toNat) :
@@ -55,7 +54,7 @@ private theorem commit_twp (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
       (us := [.i32 4, .i32 (depth B + 1)]) hm.mem?
     · change B.size < (depth B * 16).toNat + 24 + 4
       omega
-    · exact ⟨rfl, rfl, fun _ h => h⟩
+    · exact ⟨rfl, rfl, rfl⟩
   simp only [after, result, lt, room, and_self, ↓reduceIte]
   refine w_store (m := .total) hm (arg := ⟨2, 24⟩) (a := depth B * 16) (v := v) ?_ ?_
   · change (depth B * 16).toNat + 24 + 4 ≤ B.size
@@ -65,7 +64,7 @@ private theorem commit_twp (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
   intro _ _
   wstep
   apply w_end (m := .total)
-  refine ⟨?_, rfl, fun _ h => h⟩
+  refine ⟨?_, rfl, rfl⟩
   change (s.setMem ma ⟨mt, wr B ((depth B * 16).toNat + 24) v⟩).setMem ma
     ⟨mt, wr (wr B ((depth B * 16).toNat + 24) v) 4 (depth B + 1)⟩ = _
   rw [addr]
@@ -80,51 +79,60 @@ private theorem arm_twp (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
   · simp [h, bool32]
     exact commit_twp hm header bound h
   · simp [result, after, h, bool32]
-    exact Wp.of_vals (m := .total) (vs := [.i32 Status.dataLimit.code]) ⟨rfl, rfl, fun _ h => h⟩
+    exact Wp.of_vals (m := .total) (vs := [.i32 Status.dataLimit.code]) ⟨rfl, rfl, rfl⟩
 
-private theorem singleton {t : Store H} {f g : Frame} {code : List Admin} {r : Result}
-    (h : TWP P host s f code (answer t g r)) :
-    Steps P host ⟨s, f, code⟩ ⟨t, g, r.toAdmin⟩ ∧
-    AtRest P host ⟨s, f, code⟩ (fun d => d = ⟨t, g, r.toAdmin⟩) := by
-  constructor
-  · obtain ⟨_, _, _, _, run, ends, rfl, rfl, eq⟩ := wp_of_total h
-    exact eq _ ends ▸ run
-  · intro d run done
-    obtain ⟨_, ends, hs, hf, eq⟩ := atRest_of_hwp h.hwp d run done
-    change Config.mk d.store d.frame d.code = _
-    rw [hs, hf, eq _ ends]
+private theorem arm_post {t : Store H} {g : Frame} {r : Result} {n : Nat}
+    {s' : Store H} {f' : Frame} {o : Logic.Core.Outcome} (hq : answer t g r s' f' o) :
+    labelPostT P host n [] [] (seqPostT P host [] (answer t g r)) s' f' o := by
+  obtain ⟨rfl, rfl, rfl⟩ := hq
+  cases r with
+  | trap | throw => exact ⟨rfl, rfl, rfl⟩
+  | values vs =>
+    change TSafe P host _ ⟨_, _, vals vs ++ []⟩
+    rw [List.append_nil]
+    exact .exit (.normal vs) rfl ⟨rfl, rfl, rfl⟩
+
+private theorem push_twp (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
+    (bound : limit ≤ maxSlots) :
+    TWP P host s (fr mi [limit, v]) (expression push.body)
+      (answer (after s ma mt B limit v) (fr mi [limit, v]) (result B limit)) := by
+  let k := bool32 (decide ((depth B).toNat < limit.toNat))
+  change TWP P host s _ (expression (check ++ [.if_ (.value i32) commit refuse])) _
+  rw [expression, List.map_append]
+  apply TWP.seq
+  refine TSafe.post_mono (check_twp (v := v) (limit := limit) hm header) ?_
+  rintro _ _ _ ⟨rfl, rfl, rfl⟩
+  apply TWP.if_ (us := []) (c := k)
+  rw [ite_not]
+  apply TWP.block (vs := []) (us := []) (bt := .value i32) rfl rfl
+  exact TSafe.post_mono (arm_twp hm header bound) (fun _ _ _ hq => arm_post hq)
 
 theorem push_body (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
     (bound : limit ≤ maxSlots) :
     let src := Config.mk s (fr mi [limit, v]) (expression push.body)
     let dst := Config.mk (after s ma mt B limit v) (fr mi [limit, v]) (result B limit).toAdmin
     Steps P host src dst ∧ AtRest P host src (fun d => d = dst) := by
-  let k := bool32 (decide ((depth B).toNat < limit.toNat))
-  obtain ⟨pre, preOnly⟩ := singleton (check_twp (P := P) (host := host) (v := v)
-    (limit := limit) hm header)
-  obtain ⟨arm, armOnly⟩ := singleton (arm_twp (P := P) (host := host) (v := v) hm header bound)
-  have guard : Guard P host s (fr mi [limit, v]) check := by
-    intro d h stop
-    exact ⟨k, congrArg Config.code (preOnly d h stop)⟩
-  constructor
-  · apply (guard_iff (yes := commit) (no := refuse) (bt := .value i32) rfl guard
-      (LabelExit.result (n := 1) (cont := []) (result B limit))).mpr
-    exact ⟨s, _, k, _, pre, arm, LabelExit.result _⟩
-  · intro d h stop
-    let dst := Config.mk (after s ma mt B limit v) (fr mi [limit, v]) (result B limit).toAdmin
-    refine (guard_atRest (yes := commit) (no := refuse) (bt := .value i32)
-      (Q := fun c => c = dst) rfl guard ?_ d h stop).2
-    intro t g j run e inner done
-    have hpre := preOnly _ run (fun _ => Step.not_vals)
-    obtain ⟨rfl, rfl, eq⟩ := Config.mk.inj hpre
-    have sel : j = k := by cases eq; rfl
-    subst j
-    have hend := armOnly e inner done
-    exact ⟨⟨result B limit, congrArg Config.code hend⟩, hend⟩
+  exact exact_of_total (push_twp hm header bound)
 
 theorem expands :
     Validation.Expand signature (.func (.cons .i32 (.cons .i32 .nil)) (.cons .i32 .nil)) :=
   Validation.Expand.iff.mpr rfl
+
+theorem total {a : Nat} (hf : s.funcs[a]? = some ⟨signature, mi, .wasm push⟩)
+    (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size) (bound : limit ≤ maxSlots) :
+    TSafe P host (fun t g o => t = after s ma mt B limit v ∧ g = {} ∧
+      o = Logic.Strategy.resultOutcome (result B limit))
+      (invoke s a [.i32 limit, .i32 v]) := by
+  apply total_invoke (fn := push) hf rfl expands rfl
+  refine TSafe.post_mono (push_twp (v := v) hm header bound) ?_
+  rintro _ _ _ ⟨rfl, rfl, rfl⟩
+  unfold result
+  split <;> (try split) <;> first | exact ⟨rfl, rfl, rfl, rfl⟩ | exact ⟨rfl, rfl, rfl⟩
+
+theorem not_diverges {a : Nat} (hf : s.funcs[a]? = some ⟨signature, mi, .wasm push⟩)
+    (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size) (bound : limit ≤ maxSlots) :
+    ¬ Diverges P host (invoke s a [.i32 limit, .i32 v]) :=
+  (total hf hm header bound).not_diverges
 
 theorem invoke_iff {a : Nat} (hf : s.funcs[a]? = some ⟨signature, mi, .wasm push⟩)
     (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
@@ -132,25 +140,8 @@ theorem invoke_iff {a : Nat} (hf : s.funcs[a]? = some ⟨signature, mi, .wasm pu
     (dest : Config H) (r : Result) :
     Entry.Finishes P host (invoke s a [.i32 limit, .i32 v]) dest r ↔
       dest = ⟨after s ma mt B limit v, {}, (result B limit).toAdmin⟩ ∧
-        r = result B limit := by
-  obtain ⟨body, only⟩ := push_body (P := P) (host := host) (v := v) hm header bound
-  have spec : ResultExits P host 1 ⟨s, fr mi [limit, v], expression push.body⟩ :=
-    resultExits_of_atRest fun d run stop => ⟨result B limit, congrArg Config.code (only d run stop)⟩
-  rw [Entry.Invocation.invoke_result_iff (fn := push) hf rfl expands rfl spec]
-  constructor
-  · rintro ⟨frame, code, _, g, run⟩
-    have e := only _ run (fun _ => Step.result_stuck r)
-    obtain ⟨store, _, eqCode⟩ := Config.mk.inj e
-    refine ⟨?_, ?_⟩
-    · change Config.mk dest.store dest.frame dest.code = _
-      rw [store, frame, code, eqCode]
-    · have h := SingleThreaded.Exec.BehaviourRefinement.codeOutcome?_toAdmin r
-      rw [eqCode, SingleThreaded.Exec.BehaviourRefinement.codeOutcome?_toAdmin] at h
-      exact Option.some.inj h.symm
-  · rintro ⟨rfl, rfl⟩
-    refine ⟨rfl, rfl, ?_, _, body⟩
-    unfold result
-    split <;> (try split) <;> rintro vs h <;> cases h <;> rfl
+        r = result B limit :=
+  finishes_iff_of_total (total hf hm header bound) dest r
 
 theorem pushed_spec (header : 8 ≤ B.size) (bound : limit ≤ maxSlots)
     (accept : (depth B).toNat < limit.toNat) (room : slot B + 4 ≤ B.size) :

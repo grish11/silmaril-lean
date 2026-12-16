@@ -1,10 +1,11 @@
 module
 
 public import Silmaril.Wasm.Execution.ForthEngine.CheckedPush.Spec
+public import Silmaril.Wasm.Execution.ForthEngine.Session.Exec
 public import Silmaril.Wasm.Binary.Core.DecodeSound
 public import Silmaril.Wasm.Validation.Check.Validate
 import Silmaril.Wasm.Verify.Kernel.Defs
-import Silmaril.Wasm.Execution.ForthEngine.Session.Thms
+import Silmaril.Wasm.Execution.ForthEngine.Session.Adequacy
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.CheckedPush.Body
 
 public section
@@ -22,6 +23,15 @@ theorem validate_eq : Validation.validate? fixture = some interface := by kernel
 theorem instantiate : Instantiate P host {} fixture [] ⟨resident initial, ⟨[], modInst⟩, []⟩ := by
   refine ⟨⟨_, [], Validation.validate?_sound validate_eq, .nil⟩, by simp [fixture], ?_⟩
   exact ⟨_, _, _, _, _, _, _, [], [], [], _, .nil, .nil, .nil, rfl, rfl⟩
+
+theorem start_eq (o : SingleThreaded.GrowOracle) :
+    Execution.ForthFunctions.start? o 16 (⟨{}, fixture, []⟩ : Entry.ModuleInput H) =
+      some ⟨resident initial, modInst⟩ := by kernel_rfl
+
+theorem loaded : Session.Loaded P host ⟨{}, fixture, []⟩ ⟨resident initial, modInst⟩ := by
+  have hs : StoreOk ({} : Store H) := by constructor <;> simp
+  have check := Session.Loaded.of_start hs (start_eq (H := H) SingleThreaded.neverFail)
+  exact ⟨hs, check.valid, ⟨_, _, instantiate, ⟨.refl, rfl⟩, rfl⟩, check.after⟩
 
 theorem initial_rep : represents initial (resident initial : Store H) :=
   ⟨by simp [initial, ByteArray.size], rfl⟩
@@ -74,5 +84,26 @@ theorem runs_iff (qs : List Query) (t : Store H) (answers : List Session.Reply) 
   · rintro ⟨B, h, rfl⟩
     obtain ⟨_, run, _, rfl⟩ := both.forward initial_rep h
     exact run
+
+theorem checked_iff (o : SingleThreaded.GrowOracle) (qs : List Query)
+    (t : Store H) (answers : List Session.Reply) :
+    (∃ fuel, Session.run? o fuel modInst (resident initial) (qs.map request) = some (t, answers)) ↔
+      ∃ B, Session.Run transition initial qs B answers ∧ t = resident B := by
+  rw [← Session.run_iff (loaded (P := SingleThreaded.profile o)
+    (host := SingleThreaded.Det.noHost)).after]
+  exact runs_iff qs t answers
+
+theorem checked_total (o : SingleThreaded.GrowOracle) (qs : List Query) :
+    ∃ (fuel : Nat) (t : Store H) (answers : List Session.Reply),
+      Session.run? o fuel modInst (resident initial) (qs.map request) = some (t, answers) := by
+  have go (B : ByteArray) : ∃ bs rs, Session.Run transition B qs bs rs := by
+    induction qs generalizing B with
+    | nil => exact ⟨_, [], .nil _⟩
+    | cons q qs ih =>
+      obtain ⟨bs, rs, run⟩ := ih (update B q)
+      exact ⟨bs, .done (result B q.1) :: rs, .cons ⟨rfl, rfl⟩ run⟩
+  obtain ⟨bs, rs, run⟩ := go initial
+  obtain ⟨fuel, done⟩ := (checked_iff o qs (resident bs : Store H) rs).mpr ⟨_, run, rfl⟩
+  exact ⟨fuel, _, rs, done⟩
 
 end Silmaril.Proofs.Wasm.Execution.ForthEngine.CheckedPush

@@ -1,7 +1,9 @@
 module
 
 public import Silmaril.Wasm.Execution.ForthEngine.CheckedPush.Spec
+public import Silmaril.Wasm.Execution.ForthEngine.Session.Exec
 public import Silmaril.Wasm.Execution.Core.Inversion.Structured.Defs
+public import Silmaril.Wasm.Logic.Strategy.Defs
 public import Silmaril.Wasm.Binary.Core.DecodeSound
 public import Silmaril.Wasm.Validation.Check.Validate
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.CheckedPush.Body
@@ -12,7 +14,7 @@ import Silmaril.Proofs.Wasm.Execution.ForthEngine.CheckedPush.Module
 public section
 namespace Silmaril.Wasm.Execution.ForthEngine.CheckedPush
 
-open Core Core.Inversion.Structured Numerics Logic.Words
+open Core Core.Inversion.Structured Numerics Logic.Words Logic.Hoare
 
 variable {H : Type} {P : Profile} {host : HostSemantics H}
   {s : Store H} {mi : ModuleInst} {ma : Nat} {mt : MemoryType} {B : ByteArray} {limit v : Cell}
@@ -30,6 +32,16 @@ theorem valid : Validation.ModuleOk fixture interface := Validation.validate?_so
 /-- The closed module allocates one memory, requires no imports and has no pending start code. -/
 theorem instantiate : Instantiate P host {} fixture [] ⟨resident initial, ⟨[], modInst⟩, []⟩ :=
   Proofs.Wasm.Execution.ForthEngine.CheckedPush.instantiate
+
+/-- The checked Core initializer also returns this instance. -/
+theorem start_eq (o : SingleThreaded.GrowOracle) :
+    Execution.ForthFunctions.start? o 16 (⟨{}, fixture, []⟩ : Entry.ModuleInput H) =
+      some ⟨resident initial, modInst⟩ :=
+  Proofs.Wasm.Execution.ForthEngine.CheckedPush.start_eq o
+
+/-- Validation, well-formed stores and readiness after empty start code. -/
+theorem loaded : Session.Loaded P host ⟨{}, fixture, []⟩ ⟨resident initial, modInst⟩ :=
+  Proofs.Wasm.Execution.ForthEngine.CheckedPush.loaded
 
 theorem initial_rep : represents initial (resident initial : Store H) :=
   Proofs.Wasm.Execution.ForthEngine.CheckedPush.initial_rep
@@ -57,6 +69,19 @@ theorem push_body (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size)
     Steps P host src dst ∧ AtRest P host src (fun d => d = dst) :=
   Proofs.Wasm.Execution.ForthEngine.CheckedPush.push_body hm header bound
 
+/-- Every run is safe and terminates at the specified outcome. -/
+theorem total {a : Nat} (hf : s.funcs[a]? = some ⟨signature, mi, .wasm push⟩)
+    (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size) (bound : limit ≤ maxSlots) :
+    TSafe P host (fun t g o => t = after s ma mt B limit v ∧ g = {} ∧
+      o = Logic.Strategy.resultOutcome (result B limit))
+      (invoke s a [.i32 limit, .i32 v]) :=
+  Proofs.Wasm.Execution.ForthEngine.CheckedPush.total hf hm header bound
+
+theorem not_diverges {a : Nat} (hf : s.funcs[a]? = some ⟨signature, mi, .wasm push⟩)
+    (hm : MemAt s mi ma mt B) (header : 8 ≤ B.size) (bound : limit ≤ maxSlots) :
+    ¬ Diverges P host (invoke s a [.i32 limit, .i32 v]) :=
+  Proofs.Wasm.Execution.ForthEngine.CheckedPush.not_diverges hf hm header bound
+
 /-- Exact entry outcomes for any installed copy. Physical exhaustion traps
 before either write. Logical refusal returns a status without attempting a write. -/
 theorem invoke_iff {a : Nat} (hf : s.funcs[a]? = some ⟨signature, mi, .wasm push⟩)
@@ -79,5 +104,19 @@ theorem runs_iff (qs : List Query) (t : Store H) (answers : List Session.Reply) 
     Session.Run (Session.Call P host modInst) (resident initial) (qs.map request) t answers ↔
       ∃ B, Session.Run transition initial qs B answers ∧ t = resident B :=
   Proofs.Wasm.Execution.ForthEngine.CheckedPush.runs_iff qs t answers
+
+/-- Equivalence with the checked runner for any oracle, with a common
+sufficient per-call fuel for the finite sequence. -/
+theorem checked_iff (o : SingleThreaded.GrowOracle) (qs : List Query)
+    (t : Store H) (answers : List Session.Reply) :
+    (∃ fuel, Session.run? o fuel modInst (resident initial) (qs.map request) = some (t, answers)) ↔
+      ∃ B, Session.Run transition initial qs B answers ∧ t = resident B :=
+  Proofs.Wasm.Execution.ForthEngine.CheckedPush.checked_iff o qs t answers
+
+/-- One instance can answer any finite list of bounded requests, even after a trap. -/
+theorem checked_total (o : SingleThreaded.GrowOracle) (qs : List Query) :
+    ∃ (fuel : Nat) (t : Store H) (answers : List Session.Reply),
+      Session.run? o fuel modInst (resident initial) (qs.map request) = some (t, answers) :=
+  Proofs.Wasm.Execution.ForthEngine.CheckedPush.checked_total o qs
 
 end Silmaril.Wasm.Execution.ForthEngine.CheckedPush
