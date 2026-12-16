@@ -24,6 +24,15 @@ theorem pair_spec (p : DataPtr Nat "void") (metadata : PtrSpec)
       a.space = b.space ∧ x.val.voidPtr = p ∧ y.val.voidPtr = atBase p metadata :=
   Proofs.Compiler.C.CLifting.Views.pair_spec p metadata x y
 
+/-- Feed these two equalities to the size and mutex rewrites. -/
+theorem pair_location {p : DataPtr Nat "void"} {metadata : PtrSpec}
+    {x : Valid d ctx a} {y : Valid e ctx b}
+    (ok : pair? d e ctx a b p metadata = some (x, y)) :
+    y.val.bits = x.val.bits ∧ y.val.origin = x.val.origin := by
+  obtain ⟨_, source, target⟩ := (pair_spec ..).mp ok
+  rw [← source] at target
+  exact ⟨congrArg DataPtr.bits target, congrArg DataPtr.origin target⟩
+
 theorem size_eq (f : Valid size ctx fileSpec) (j : Valid Nominal.fileSize.locals ctx journalSpec)
     (y : Valid Nominal.fileSize.locals ctx outputSpec)
     (bits : j.val.bits = f.val.bits) (origin : j.val.origin = f.val.origin) (g : Grants) (h : Heap) :
