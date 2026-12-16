@@ -76,22 +76,11 @@ private theorem singleton_owned :
     simp [z, v, Std.pt, Std.numT, Ref.Model.val, Ref.Model.var, Std.pop]
   exact ⟨_, z, hz, rfl⟩
 
-/-- With valid triples and no custom equations, unrestricted (S4) fails
+/-- With the standard triples and any signature equations, unrestricted (S4) fails
     even from two total typings. The result cannot be typed at any effect. -/
-theorem standard_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
-    let v : Tm Std.sig .pure [.base .loc] (.base .loc) := .var .z
-    let T := Std.thr 𝔸
-    let Sg := Std.specs 𝔸
-    let 𝓔 := Std.eff 𝔸
-    let Ax : CAx T := fun _ _ _ _ => False
-    let L := LTyR.arr (I := T.parts) .unit .top Fx.one
-    let r := readObserve (𝔸 := 𝔸) v
-    let t := CTm.lam (A := .unit) (readJump (𝔸 := 𝔸) v.wk)
-    let Q := owned (𝔸 := 𝔸) v
-    ∃ M ε, CDer Sg 𝓔 Ax (.reg .tot M r Q ε) ∧ CDer Sg 𝓔 Ax (.lab .tot L t M) ∧
-      (∀ μ δ, ¬ CDer Sg 𝓔 Ax (.reg μ L (r.ssubst t) Q δ)) ∧
-      (∀ b s, ¬ CDer Sg 𝓔 Ax (.eqReg b L (r.ssubst t) s Q)) := by
-  intro v T Sg 𝓔 Ax L r t Q
+theorem standard_fails_with (Ax : CAx (Std.thr 𝔸)) : RegionFailure Ax := by
+  unfold RegionFailure
+  intro v T Sg 𝓔 L r t Q
   have hr := observe_type (Ax := Ax) .tot v
   have hr' := CDer.roInv .tot hr trivial Q .emp Fx.one
   refine ⟨_, _, .conseq _ hr' ?_, ?_, ?_⟩
@@ -112,23 +101,10 @@ theorem standard_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     exact ⟨fun _ _ h => bad (necessary h), fun _ _ h => bad (necessary h).1⟩
 
 /-- Abstracting the first region refutes the label version as well. -/
-theorem label_standard_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
-    let v : Tm Std.sig .pure [.base .loc] (.base .loc) := .var .z
-    let T := Std.thr 𝔸
-    let Sg := Std.specs 𝔸
-    let 𝓔 := Std.eff 𝔸
-    let Ax : CAx T := fun _ _ _ _ => False
-    let L := LTyR.arr (I := T.parts) .unit .top Fx.one
-    let r := readObserve (𝔸 := 𝔸) v
-    let t := CTm.lam (A := .unit) (readJump (𝔸 := 𝔸) v.wk)
-    let Q := owned (𝔸 := 𝔸) v
-    let u := CTm.lam (A := .unit) r.wk
-    ∃ M φ, CDer Sg 𝓔 Ax (.lab .tot M u (.arr .unit Q.wk φ)) ∧ CDer Sg 𝓔 Ax (.lab .tot L t M) ∧
-      (∀ μ ψ, ¬ CDer Sg 𝓔 Ax (.lab μ L (u.ssubst t) (.arr .unit Q.wk ψ))) ∧
-      (∀ b s ψ, ¬ CDer Sg 𝓔 Ax (.eqLab b L (u.ssubst t) s (.arr .unit Q.wk ψ))) := by
-  intro v T Sg 𝓔 Ax L r t Q u
-  obtain ⟨M, ε, hr, ht, _⟩ := standard_fails 𝔸
-  have hA : CAx.SubstClosed Ax := by intro _ _ _ _ _ _ _ _ h; exact h.elim
+theorem label_standard_fails_with (hA : CAx.SubstClosed Ax) : LabelFailure Ax := by
+  unfold LabelFailure
+  intro v T Sg 𝓔 L r t Q u
+  obtain ⟨M, ε, hr, ht, _⟩ := standard_fails_with Ax
   have ha' : CLaw.SubstClosed 𝓔 Ax := CLaw.substClosed @hA
   have hw := CDer.wk_reg (Sg := Sg) (𝓔 := 𝓔) (Ax := Ax) @ha' hr .unit
   refine ⟨M, _, .lam .tot hw, ht, ?_⟩

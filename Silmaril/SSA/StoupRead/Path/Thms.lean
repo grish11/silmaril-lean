@@ -85,4 +85,16 @@ theorem subst_eq_label (pu : Path u n) (pv : Path v m) (bound : φ.le ε)
   CDerOn.ssubst_eqLab_of_noRoInv laws (fun _ h => h) dt dt'
     (eliminate_lam pu bound du) (eliminate_lam pv bound dv) et eu
 
+open RefinedConcurrent
+
+/-- The two reads share one cell and return it intact. -/
+theorem read_twice
+    (v : Tm Std.sig .pure Γ (.base .loc)) :
+    let r := readJump (𝔸 := 𝔸) v
+    let t := CTm.lam (A := .unit) (readJump (𝔸 := 𝔸) v.wk)
+    let Q := owned (𝔸 := 𝔸) v
+    let M := LTyR.arr (I := (Std.thr 𝔸).parts) .unit Q.wk Fx.one
+    CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.reg .tot M (r.ssubst t) Q Fx.one) :=
+  Proofs.read_twice laws v
+
 end Silmaril.SSA.StoupRead

@@ -110,4 +110,27 @@ theorem rebuild {r : CTm (Std.thr 𝔸) Γ (.arr A) .reg} {Z : CAssn (Std.thr �
       refine .conseq (by decide) μ (.exReg (by decide) μ (A := B) ?_) pre
       exact .subEffectReg (by decide) μ read (Fx.le_both (Fx.one_le _) (Fx.le_refl _))
 
+open RefinedConcurrent
+
+theorem read_twice (laws : CLaw.SubstClosed (Std.eff 𝔸) Ax)
+    (v : Tm Std.sig .pure Γ (.base .loc)) :
+    let r := readJump (𝔸 := 𝔸) v
+    let t := CTm.lam (A := .unit) (readJump (𝔸 := 𝔸) v.wk)
+    let Q := owned (𝔸 := 𝔸) v
+    let M := LTyR.arr (I := (Std.thr 𝔸).parts) .unit Q.wk Fx.one
+    CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.reg .tot M (r.ssubst t) Q Fx.one) := by
+  intro r t Q M
+  have path : Path r 1 := .read v (.jump .unit)
+  have reach : Reaches M r Q := by
+    intro γ w hw
+    have eq : w = stPart (Std.thr 𝔸)
+        (Heap.single ((Std.model 𝔸).val v γ) ((Std.model 𝔸).val (Std.numT 0) γ)) :=
+      Prod.ext (Prod.ext hw.1 hw.2.1) hw.2.2
+    subst w
+    exact ⟨_, emp, join_emp _, hw⟩
+  have hr := rebuild (μ := .tot) (Ax := Ax) path reach (Fx.le_refl _)
+  have ht : CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.lab .tot M t M) :=
+    .lam .tot (CDer.wk_reg laws hr.toCDer .unit)
+  exact hr.ssubst_reg_of_noRoInv laws (fun _ h => h) id ht
+
 end Silmaril.SSA.StoupRead.Proofs

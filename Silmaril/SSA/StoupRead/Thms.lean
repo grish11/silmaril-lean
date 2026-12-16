@@ -30,6 +30,12 @@ theorem admits_wk (t : CTm (Std.thr 𝔸) Γ l P) {B : Std.sig.Ty}
 theorem necessary {j : CJudg (Std.thr 𝔸) 𝓔} (d : CDer (Std.specs 𝔸) 𝓔 Ax j) : Bound j :=
   Proofs.necessary d
 
+theorem standard_fails_with (Ax : CAx (Std.thr 𝔸)) : RegionFailure Ax :=
+  Proofs.standard_fails_with Ax
+
+theorem label_standard_fails_with (hA : CAx.SubstClosed Ax) : LabelFailure Ax :=
+  Proofs.label_standard_fails_with hA
+
 theorem standard_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     let v : Tm Std.sig .pure [.base .loc] (.base .loc) := .var .z
     let T := Std.thr 𝔸
@@ -43,7 +49,7 @@ theorem standard_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     ∃ M ε, CDer Sg 𝓔 Ax (.reg .tot M r Q ε) ∧ CDer Sg 𝓔 Ax (.lab .tot L t M) ∧
       (∀ μ δ, ¬ CDer Sg 𝓔 Ax (.reg μ L (r.ssubst t) Q δ)) ∧
       (∀ b s, ¬ CDer Sg 𝓔 Ax (.eqReg b L (r.ssubst t) s Q)) :=
-  Proofs.standard_fails 𝔸
+  standard_fails_with (fun _ _ _ _ => False)
 
 theorem label_standard_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     let v : Tm Std.sig .pure [.base .loc] (.base .loc) := .var .z
@@ -59,6 +65,6 @@ theorem label_standard_fails (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     ∃ M φ, CDer Sg 𝓔 Ax (.lab .tot M u (.arr .unit Q.wk φ)) ∧ CDer Sg 𝓔 Ax (.lab .tot L t M) ∧
       (∀ μ ψ, ¬ CDer Sg 𝓔 Ax (.lab μ L (u.ssubst t) (.arr .unit Q.wk ψ))) ∧
       (∀ b s ψ, ¬ CDer Sg 𝓔 Ax (.eqLab b L (u.ssubst t) s (.arr .unit Q.wk ψ))) :=
-  Proofs.label_standard_fails 𝔸
+  label_standard_fails_with (Ax := fun _ _ _ _ => False) (fun _ h => h.elim)
 
 end Silmaril.SSA.StoupRead
