@@ -1,0 +1,88 @@
+module
+
+public import Silmaril.Prelude.CUnion.Examples
+public import Silmaril.Prelude.CReflect.Projection
+public import Silmaril.Prelude.PointerMeta.Full
+import Silmaril.Prelude.CUnion.Derive
+import Silmaril.Prelude.CReflect.Thms
+
+/-! Clients of the runtime header, with no union representation import. -/
+
+@[expose] public section
+namespace Silmaril.CUnion.Reflection.Examples
+open Silmaril.CUnion.Examples CReflect ScalarABI
+
+example : (shapeOf Cell).variants.count = 2 := rfl
+example : (shapeOf Cell).variants.type (1 : Fin 2) = (UInt32 × CUnion.Examples.Pointer) := rfl
+example : ((shapeOf Cell).fields (0 : Fin 2)).name (0 : Fin 1) = "number" := rfl
+example (n : UInt32) (p : CUnion.Examples.Pointer) :
+    (Cell.reflectedFields 1).get (n, p) (1 : Fin 2) = p := rfl
+
+theorem bytes_iff (x : Cell) (n : UInt32) (p : CUnion.Examples.Pointer) :
+    Cell.reflectedArms.get? 1 x = some (n, p) ↔ Cell.bytes n p = x :=
+  Cell.reflectedArms.get?_eq_some_iff 1 x (n, p)
+
+example (x : Number) : Cell.reflectedArms.get? 1 (.numeric x) = none := rfl
+example : (shapeOf Qualified.Message).variants.name (2 : Fin 3) = "«a.b»" := rfl
+example : ((shapeOf Binders).fields (3 : Fin 4)).name (1 : Fin 4) = "field1_2" := rfl
+example : ((shapeOf Binders).fields (3 : Fin 4)).type (1 : Fin 4) = UInt16 := rfl
+example : (shapeOf Event).variants.type (0 : Fin 2) = Unit := rfl
+example : ((shapeOf Event).fields (0 : Fin 2)).count = 0 := rfl
+example : Event.reflectedArms.put 0 () = .endOfStream := rfl
+#check_failure Cell.unionFrame
+#check_failure Cell.arms
+
+example : CTypeLike Cell CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] : CTypeLikeIn abi Cell CScalar :=
+  inferInstance
+
+theorem cell_field_fits {A : Type} (abi : A) [ABI.Aligned abi CScalar]
+    (v : (shapeOf Cell).variants.Index) (i : ((shapeOf Cell).fields v).Index) :
+    ((bindingIn abi Cell).field v i).Fits (layoutIn abi Cell) := by
+  rw [← HasLayoutTreeIn.layout_eq (abi := abi) (T := Cell)]
+  exact (bindingIn abi Cell).field_fits v i
+
+example : ((bindingOf Cell).field (1 : Fin 2) (1 : Fin 2)).path = [1, 1, 1] := rfl
+example : ((bindingOf Cell).field (1 : Fin 2) (1 : Fin 2)).offset = 16 := by decide +kernel
+example : ((bindingIn Target.i386SysV Cell).field (1 : Fin 2) (1 : Fin 2)).offset = 8 :=
+  by decide +kernel
+example : ((bindingOf Cell).tag?.map (·.offset)) = some 0 := by decide +kernel
+example : (bindingOf Number).tag? = none := rfl
+example : CTypeLike.profile (T := Event) = .explicit Target.i386SysV := rfl
+
+-- Two semantic arms. Selecting numeric still leaves an independent choice inside Number.
+example : (bindingOf Cell).flatten.layout = layoutOf Cell := HasLayoutTree.layout_eq (T := Cell)
+example : ((treeOf Cell).select? (fun p => if p = [1,0] then 1 else 0)).map
+    (fun s => s.fields.map (·.id)) = some [.unsignedShort, .double] := by decide +kernel
+
+@[c_struct packed]
+structure Token where
+  flags : UInt8
+  id : UInt32
+
+@[c_union]
+private inductive Data where
+  | token (item : Token)
+  | pointer (item : TypedPtr UInt8)
+  | nested (cell : Cell)
+
+example : CTypeLike Data CScalar := inferInstance
+example : ((bindingOf Data).field (0 : Fin 3) (0 : Fin 1)).node.layout.toPair = (5, 1) :=
+  by decide +kernel
+example : ((treeOf Data).leafAt? [0,1]).map (·.offset) = some 1 := by decide +kernel
+example : (PointerMeta.fields Data (1 : Fin 3)).direct = [(0 : Fin 1)] := rfl
+example : (PointerMeta.fields Data (2 : Fin 3)).indirect = [(0 : Fin 1)] := rfl
+example : pointerInfo Data = .indirect := rfl
+example : PointerFree Number := rfl
+example : ¬ PointerFree Cell := by decide +kernel
+example : (PointerMeta.fields Cell (1 : Fin 2)).either = [(1 : Fin 2)] := rfl
+example : (PointerMeta.fields Event (0 : Fin 2)).summary = .free := rfl
+example : PointerMeta.Full Cell CScalar := ⟨by decide +kernel⟩
+
+-- C pointer geometry in a 32-bit profile cannot certify a 64-bit address.
+example : CTypeLikeIn Target.i386SysV Data CScalar := inferInstance
+example : True := by
+  fail_if_success have : PointerIn Target.i386SysV (TypedPtr UInt8) := inferInstance
+  trivial
+
+end Silmaril.CUnion.Reflection.Examples

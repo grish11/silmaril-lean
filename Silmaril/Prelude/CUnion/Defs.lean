@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Prelude.LayoutTree.Named.Defs
+public import Silmaril.Prelude.CReflect.Typed
+public import Silmaril.Prelude.PointerMeta.Shape
 
 /-! # C union declarations
 
@@ -45,9 +47,18 @@ structure Arms (variant : T → Fin n) where
   get_put : ∀ i args, Sigma.mk (variant (put i args)) (get (put i args)) =
     (⟨i, args⟩ : Sigma Fields)
 
+/-- Ordered source fields of one constructor, projected from its typed payload. -/
+structure ArmMembers (P : Type) where
+  slots : CReflect.Slots
+  get : P → (j : slots.Index) → slots.type j
+
 namespace Arms
 
 variable (a : Arms variant)
+
+abbrev shape (names : Fin n → String) (ms : (i : Fin n) → ArmMembers (a.Fields i)) :
+    CReflect.Shape :=
+  .union (.ofFin n names a.Fields) (fun i => (ms i).slots)
 
 def split (x : T) : Sigma a.Fields := ⟨variant x, a.get x⟩
 

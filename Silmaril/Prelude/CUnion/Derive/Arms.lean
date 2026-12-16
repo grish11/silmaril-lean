@@ -21,31 +21,37 @@ def table (u : Level) (p : Expr) : List Expr → MetaM Expr
         mkLambdaFVars #[i] (mkApp p (mkApp2 (mkConst ``Fin.succ) n i))
       return mkApp4 (mkConst ``Fin.cases [u]) n p a (← table u next rest)
 
-private structure Branch where
+structure Branch where
+  members : Expr
   fields : Expr
   get : Expr
   put : Expr
   putGet : Expr
 
 -- Singleton fields stay unwrapped. Tuples associate to the right.
-private def branch (ctor : Name) : MetaM Branch := do
-  forallTelescope (← getConstInfoCtor ctor).type fun xs _ => do
-    let mut tuple := xs.back?.getD (mkConst ``Unit.unit)
-    for x in xs.pop.toList.reverse do
-      tuple ← mkAppM ``Prod.mk #[x, tuple]
-    let fields ← inferType tuple
-    let put ← withLocalDeclD `args fields fun args => do
-      let mut tail := args
-      let mut result := mkConst ctor
-      for i in [:xs.size] do
-        if i + 1 == xs.size then
-          result := mkApp result tail
-        else
-          result := mkApp result (← mkAppM ``Prod.fst #[tail])
-          tail ← mkAppM ``Prod.snd #[tail]
-      mkLambdaFVars #[args] result
-    let refl ← mkEqRefl (mkAppN (mkConst ctor) xs)
-    return ⟨fields, ← mkLambdaFVars xs tuple, put, ← mkLambdaFVars xs refl⟩
+def branch (ctor : Name) (xs : Array Expr) (labels : Array String) : MetaM Branch := do
+  let mut tuple := xs.back?.getD (mkConst ``Unit.unit)
+  for x in xs.pop.toList.reverse do
+    tuple ← mkAppM ``Prod.mk #[x, tuple]
+  let fields ← inferType tuple
+  let types ← mkAppM ``List.get #[← mkListLit (mkSort 1) (← xs.toList.mapM inferType)]
+  let names ← mkAppM ``List.get #[← mkListLit (mkConst ``String) (labels.toList.map mkStrLit)]
+  let slots := mkApp3 (mkConst ``CReflect.Slots.ofFin) (mkNatLit xs.size) names types
+  let (put, project) ← withLocalDeclD `args fields fun args => do
+    let mut tail := args
+    let mut parts := #[]
+    for i in [:xs.size] do
+      if i + 1 == xs.size then
+        parts := parts.push tail
+      else
+        parts := parts.push (← mkAppM ``Prod.fst #[tail])
+        tail ← mkAppM ``Prod.snd #[tail]
+    let put ← mkLambdaFVars #[args] (mkAppN (mkConst ctor) parts)
+    let project ← mkLambdaFVars #[args] (← table 1 types parts.toList)
+    return (put, project)
+  let members := mkApp3 (mkConst ``ArmMembers.mk) fields slots project
+  let refl ← mkEqRefl (mkAppN (mkConst ctor) xs)
+  return ⟨members, fields, ← mkLambdaFVars xs tuple, put, ← mkLambdaFVars xs refl⟩
 
 private def cases (name : Name) (u : Level) (motive : Expr) (alts : Array Expr) : MetaM Expr :=
   withLocalDeclD `x (mkConst name) fun x =>
@@ -56,9 +62,8 @@ private def motive (partialApp : Expr) : MetaM Expr := do
   let type ← whnf (← inferType partialApp)
   forallBoundedTelescope type.bindingDomain! (some 1) fun xs body => mkLambdaFVars xs body
 
-def reflectedArms (name : Name) (ctors : List Name) : MetaM Expr := do
-  let n := ctors.length
-  let bs ← ctors.toArray.mapM branch
+def reflectedArms (name : Name) (bs : Array Branch) : MetaM Expr := do
+  let n := bs.size
   let fields ← mkAppM ``List.get #[← mkListLit (mkSort 1) (bs.toList.map (·.fields))]
   let mk := mkApp4 (mkConst ``Arms.mk) (mkConst name) (mkNatLit n)
     (mkConst (name ++ `variant)) fields
@@ -73,5 +78,11 @@ def reflectedArms (name : Name) (ctors : List Name) : MetaM Expr := do
       mkLambdaFVars #[args] (← mkEqRefl rhs)
   let law ← table 0 (← motive mk) proofs
   return mkApp mk law
+
+def reflectedFields (arms : Expr) (bs : Array Branch) : MetaM Expr := do
+  let p ← withLocalDeclD `i (fin bs.size) fun i => do
+    let group ← mkAppM ``Arms.Fields #[arms, i]
+    mkLambdaFVars #[i] (mkApp (mkConst ``ArmMembers) group)
+  table 2 p (bs.toList.map (·.members))
 
 end Silmaril.CUnion.Derive
