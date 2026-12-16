@@ -14,6 +14,7 @@ identify Silmaril’s additional translations, proofs and counterexamples.
 | --- | --- |
 | Check compiler debug information | [DWARF coverage and validation](dwarf/README.md) |
 | Write a typed block or test a translation | [Block syntax (`ssa%`)](guides/ssa-block-syntax.md) · [named labels](guides/ssa-label-syntax.md) · [regions](guides/ssa-region-syntax.md) · [runnable clients](ssa-v2/clients.md) |
+| Quote a Clang getter and run its SSA translation | [Textual LLVM IR (`llvm%`)](llvm-text.md) · [checked clients](../../Silmaril/SSA/LLVMText/Examples.lean) |
 | Trace a claim to a public theorem or an open question | [Coverage at the original pin](ssa-v2/current.md) · [note and section index](ssa-v2/release.md#claims-in-the-28-notes) · [corrections](ssa-v2/corrections.md) |
 | Compare independently selected CFGs | [Algebraic simulation](algebraic-simulation.md) · [ranked certificates and progress](algebraic-simulation.md#lift-local-matches) |
 | Choose a calculus or a notion of equivalence | [Translation diagram](guides/ssa.md#the-calculi-and-translations) · [institutions](guides/ssa-institution-atlas.md) · [native and inherited equations](guides/ssa-native-equations.md) |
