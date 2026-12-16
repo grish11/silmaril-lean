@@ -32,4 +32,10 @@ theorem remove_infeasible :
     prune? (L := [bit]) 1 [.unit] [] known emptyBlocks =
       some (.wh [] (.let_ (.eop () .unit) (.br .z (.var .z))) (fun _ x => nomatch x)) := by rfl'
 
+theorem mixed_params : (detect [bit, bit, .zero] mixed).1 = [.unit, bit, .unit] := by rfl'
+
+theorem second_target (env arg : Tm sig .pure [] bit) :
+    Rgn.Eqv (targets.pass (targets.pack 1 env) arg) (.br (.s .z) (.pair env arg)) :=
+  targets.pass_pack 1 env arg
+
 end SSA.Parameters.Examples

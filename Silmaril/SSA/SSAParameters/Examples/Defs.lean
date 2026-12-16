@@ -53,4 +53,15 @@ def known : Rgn sig [] [.unit, bit] :=
 
 def emptyBlocks : Rgn.LSubst sig [] [] [.unit, bit] := fun _ x => nomatch x
 
+/-- Two continuations with different capture types and the same argument type. -/
+def targets : Table sig [.prod .unit bit, .prod bit bit] bit 2 where
+  env := Fin.cases .unit (fun _ => bit)
+  target := Fin.cases .z (fun _ => .s .z)
+
+/-- The first and third blocks drop their payloads. The second still consumes its own. -/
+def mixed : Blocks sig [] [bit] [bit, bit, .zero]
+  | _, .z => .br (.s .z) (.inr .unit)
+  | _, .s .z => .br (.s (.s (.s .z))) (.var .z)
+  | _, .s (.s .z) => .br .z (.inl .unit)
+
 end SSA.Parameters.Examples
