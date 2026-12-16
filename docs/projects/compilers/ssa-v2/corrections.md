@@ -24,6 +24,8 @@ and the [declaration index](declarations.tsv) to find the source modules.
 | Same, 11–12 | Replacement uses nonblocking. Dead-store elimination requires the premise for arbitrary cell contents under the fixed frame. |
 | `lab-assertions-par.md` §§6–11 | Single-frame agreement can fail beside other threads. A scheduler making only choices can diverge. A release/acquire read can change a view or have multiple replies. See [parallel and RA](assertions.md#parallel). |
 | `lab-assertions-fork.md` §9 and `concurrent/equations.md` §§4.12–4.14 | Preserve the old semantics for its failed laws. Recheck the laws with run tokens, fresh ids, explicit release, totality where required and the revised effect predicates. See [thread laws](concurrent.md#thread-laws). |
+| Base and concurrent (S4), (S8) | Active read-only invariance defeats stoup substitution even for standard reads. Two full typings cannot lift general λ_lab equality in the threaded calculus, even omitting pure uniformity. See [base cases](assertions.md#refinement) and [threaded cases](concurrent.md#judgements). |
+| `concurrent/theorems.md` §6.4, converse of (P6) | Open pool ends retain lock formulas erased by the closed scheduler. See the [refutations for three context grammars](concurrent.md#adequacy). |
 | `concurrent/theorems.md` (S7), (P7), (L2), (L3), (T2–T4) | The pin contains forward product η even though the root omits it. Finite pool observations and bounded-depth comparisons have proofs. For the new unbounded proof and a refutation of the original law package, see [pools](concurrent.md#pools) and [thread laws](concurrent.md#thread-laws). |
 
 ## After the pin
@@ -60,7 +62,8 @@ decision against the actual derivation family and its model instances.
 
 - [ ] Decision 34. Keep nonblocking on the right of the determinism
   rule explicitly. The revised rule drops a thread-former premise.
-  Transfer of effects and equality beside an environment still need proofs.
+  See the [determinism proofs and their restrictions](concurrent.md#laws)
+  and [the failure of unrestricted effect transfer](concurrent.md#adequacy).
 - [ ] Decisions 35–36. Check equality rules for meet and existential
   label types and the pure fix-uniformity rule. Distinguish (S8)
   for single axioms from conservativity for chains of equations.
@@ -74,25 +77,25 @@ decision against the actual derivation family and its model instances.
   The proposed general law representing every set of predicates by an
   effect is rejected. Reverse arrow η needs representation of the
   predicates of the particular label.
-- [ ] Decision 39 at `2b00f6677a6ba520683bc5420da388edf402de4a`
+- [x] Decision 39 at `2b00f6677a6ba520683bc5420da388edf402de4a`
   defers (S12) until ghost operations are atomic and noninterfering.
-  Partial erasure of syntax alone gives no semantic erasure theorem.
+  For the restricted executable language see the [closed erasure
+  theorems](#fork-preconditions-and-choice).
 
 ### Uniformity and the converse at a token-free part
 
 Revision `d1494333cdbf1412c581fc17c0801ef1df2bce21` incorporates
 two further results. The numbering is local to `notes/concurrent/`.
 
-- [ ] (G5) `2afbb80`, `e778664`. In `lean/SSA/Thread/TEqUnif.lean`,
+- [x] (G5) `2afbb80`, `e778664`. In `lean/SSA/Thread/TEqUnif.lean`,
   `SSA.Machine.TEq.unif` requires safety at both invariants and
   checks the simulation premise on entries of the first. Retain
   support, monotonicity, no invention, equivariance and (W1).
   `TEq.dagger` uses the identity map. The note distinguishes
   closure of typed thread equality from closure of pool equality
   and from an inference rule for pure label terms. For pools,
-  finite runs have a hand argument. Nonterminating runs with a
-  map dropping names remain a problem.
-- [ ] (P9b) `6e1b5fa`. `SSA.Pool.Equiv.agreeNom` gives the
+  see the [subsequent proofs and counterexample](#pool-uniformity).
+- [x] (P9b) `6e1b5fa`. `SSA.Pool.Equiv.agreeNom` gives the
   converse at a token-free part. `SSA.Pool.equiv_thrF_iff` requires
   safety of both embedded trees as well as support and the model
   hypotheses. Include `lean/SSA/Thread/PoolUnbridgeOrder.lean`
@@ -111,7 +114,7 @@ Revision `eecd29cc429be8559cd029a8b8d588ac55e7327a` includes
   `SSA.Ref.EqSem.ofTEq_unif` for the typed thread interpretation.
   Check `EqSem.DetSound` and `EqSem.Unif` when switching to another
   interpretation. Declaring these properties alone proves no law.
-- [ ] `lean/SSA/Thread/PoolLawDetachFork.lean` and
+- [x] `lean/SSA/Thread/PoolLawDetachFork.lean` and
   `Thread/PoolLawGoals.lean` give `SSA.Pool.EquivS.detach_fork`
   and `SSA.Ref.poolLaw_detachFork`. This brings the list to **11
   of 15**. `forkJoin`, `forkFork`, `forkFirst` and `forkPast`
@@ -229,18 +232,19 @@ decision 41. `SSA.Ref.CDerOn.newlock_precise` now has a
 precondition-dependent conclusion. The Lean tree is unchanged
 at `87442f40a7048075efcd17119ceab49afbf1da04`.
 
-- [ ] **Hand** At `87442f4` Krishnaswami identifies a further
-  obstruction in `notes/concurrent/theorems.md` (S7). At a fork,
-  a pure equality entailed by the parent’s frame may be absent
-  from the child's precondition. Construct the example on the
-  revised rules.
-- [ ] **Decision 43** at `d71a08891a09ff474960431bd13f169013d84ae1`.
+- [x] **Negative** At `87442f4` Krishnaswami identifies a
+  child precondition that omits a fact known to the parent.
+  Silmaril’s [`fork_separates`](../ssa-refined-concurrent.md)
+  distinguishes decisions 41 and 43 in the standard model.
+  Without sharing, replacing a constant by an equal variable
+  destroys every child typing despite effect transfer.
+- [x] **Decision 43** at `d71a08891a09ff474960431bd13f169013d84ae1`.
   The child may assume a pure assertion entailed by the full parent
   precondition. Its transferred resources are unchanged. For the
   semantic rule the proposed assertion says that some state
-  satisfies the parent precondition at this environment. Derive
-  the rule for expressible pure assertions and recheck (S7),
-  substitution, framing and soundness. At `2a270df` this change
+  satisfies the parent precondition at this environment. The
+  [companion typing proofs](#rewriting-under-the-precondition)
+  derive the rule and identify the restrictions. At `2a270df` this change
   is in `notes/concurrent/syntax.md`. The `fork` and
   `forkTotal` rules in `lean/SSA/Conc/Rules.lean` still give
   the child only its original annotated precondition.
@@ -293,7 +297,9 @@ for an arbitrary triple of trees.
 ## Proposed ghost calculus
 
 `notes/concurrent/ghost.md` first appears at `7c2ae0a`. These
-line numbers apply there only. See [decision 44](#decision-44)
+line numbers apply there only. The unchecked alternatives in this
+section are **research proposals**. For the operational proofs about
+the retained design see [executable terms](#fork-preconditions-and-choice). See [decision 44](#decision-44)
 and [decision 45](#fork-preconditions-and-choice) for later designs.
 Krishnaswami proposes replacing
 several rules. At `2a270df` he records a provisional choice of
@@ -353,8 +359,9 @@ are at `a71b579`.
 
 At `98dd29c` Krishnaswami defers havoc and atomic replacement.
 The earlier update obligations remain questions for a future
-relational calculus. The reduced proposal in
-`notes/concurrent/ghost.md` still needs the following proofs.
+relational calculus. For the reduced proposal in
+`notes/concurrent/ghost.md`, compare these historical requirements
+with the [retained design](#fork-preconditions-and-choice).
 
 - [ ] Lines 31–118. Give computations and assertions the correct
   access to each variable class. Prove functionality of
@@ -364,7 +371,7 @@ relational calculus. The reduced proposal in
 - [ ] Lines 119–159. Check the proposed choice laws, derived
   order and determinism rule. Retain real allocation and free.
   Decision 45 supersedes the choice of a term former.
-- [ ] Lines 160–171. **Open** (S12) Relate runs after erasing
+- [ ] Lines 160–171. **Comparison** (S12) Relate runs after erasing
   observations, annotations and tokens for a term with the
   `exec` effect. Account for retained forks, locks and infinite
   executions. Define the observation relation explicitly.
@@ -399,9 +406,43 @@ followed by remapping its back edges with the second body at
   name supported by the original state occurs in the parameters,
   the mapped state or the owned part. A supported left inverse
   suffices by `keepsNames_of_leftInverse`.
-- [ ] **Open** Remove or refute the name condition in the forward
-  direction. These source statements use revised safety. Check
-  transport to the pinned model.
+- [x] [Public pool comparison](../../ssa-pool-comparison.md).
+  Krishnaswami’s proofs are available for **both** safety rules.
+  `UnifHyp` includes (W1), persistence, equivariance, no
+  invention, support and invariant preservation. Compare a
+  source round followed by the state map with the target round
+  at the mapped entry. `showsFin_unif_equiv` gives agreement
+  on ends and finite coverage from equality of these rounds.
+  `Le.unif'` and `Le.unif` lift the respective one-way
+  comparisons above. See `LeRev` for precise releases and
+  `CEqLabRev.fixUnif_pool` for the revised label theorem.
+- [x] **Negative** [Name loss](../../ssa-pool-uniformity.md).
+  `notLe` and `notLeRev` separate safe loops at `DivAt`
+  although the round square commutes. The projection drops a
+  private key. The source can keep extending a chain, while
+  the target would have to descend forever in a well-founded
+  rank. The actions are persistent. `notLocal` shows that
+  they fail locality.
+- [x] [Safe pool classes](../../../../Silmaril/SSA/QuotientIteration/README.md).
+  `no_uniformity` refutes arbitrary maps even with a square
+  commuting at every input and part. `Arrow.dagger_compare`
+  recovers both finite tests and all four in reverse.
+  `dagger_of_preserved` suffices for full equality at an entry
+  whose supported invariant accounts for the discarded names.
+- [x] **Negative** [Local actions and closed labels](../../ssa-local-pool-uniformity.md).
+  `SSA.LocalPoolUniformity.Labels.counterexample` drops a name
+  by a pure map to unit. The four validity premises and full round
+  equation hold. Both feedback terms are valid. The restricted
+  machine has only local actions and the labels use real instructions.
+  `finiteAgreement`, `divAtAgreement` and `reverseLe` hold at
+  every entry. In one observer both loops reach every finite
+  checkpoint but only the source admits a single run with infinitely
+  many marks (`linkedInfs`, `rankedNoInfs`). `Labels.notUnif`
+  also excludes the revised rule. These are semantic label results.
+- [ ] **Conjecture** Under locality and the round equation alone,
+  does the forward inclusion for divergence at a position hold?
+  The first model violates locality. The second separates only
+  infinite interaction.
 
 Subsequently `3da96ed` imports the uniformity topics.
 `0d57e4e` gives Krishnaswami’s proof of
@@ -427,18 +468,21 @@ comparison map satisfying `CTm.KeepsNames`, with validity of the
 terms and the equation for the loop bodies. It uses a restricted
 `EqSem.UnifN`.
 
-- [ ] At `711cf0c` Krishnaswami implements **decision 43**.
+- [x] At `711cf0c` Krishnaswami implements **decision 43**.
   The child premise of `fork` and `forkTotal` includes
-  `(P.assn.star F).ceil`. Check `congFork` and the context
-  rules against these premises. `SSA.Ref.CDerOn.fork_pure` and
+  `(P.assn.star F).ceil`. A child context must
+  have this stronger input. `SSA.Ref.CDerOn.fork_pure` and
   `forkTotal_pure` in `lean/SSA/Conc/MetaDerived.lean` allow
-  an entailed pure fact. Check general rewrite under the
-  precondition and the η rules separately.
-- [ ] **Decision 45** in `notes/concurrent/ghost.md` at
+  an entailed pure fact. See [the companion version
+  and its limits](#rewriting-under-the-precondition).
+- [x] **Decision 45** in `notes/concurrent/ghost.md` at
   `28edfc9`. Choice is a specification action of the signature.
   Its laws are obligations on instances. `observe` is the only
   ghost former. `exec` excludes specification code. `real`
   excludes ghost operations. These predicates need not coincide.
+  In the [graph presentation](../../ssa-exec-ghost.md)
+  `erase_effect` removes just the observation generator and
+  `erase_attributes` preserves executability and gives reality.
 - [x] **Negative** [Binary choice](../../ssa-exec-ghost.md).
   In Silmaril’s `SSA.ExecGhost`, `duplicate_counterexample`
   distinguishes two independent calls from duplicating a result.
@@ -446,13 +490,29 @@ terms and the equation for the loop bodies. It uses a restricted
   excludes the concurrent read-only predicate on an equivariant
   machine. `flip_discard` holds for sequential may-observations
   with finitely supported branches.
-- [ ] Check the corresponding open-pool equations and operational
-  erasure (S12) for the proposed executable calculus.
-  The later [scheduler comparison](https://github.com/hiloopai/silmaril-lean/pull/12375)
-  gives `same_runs` for linked closed pools. Each erased
-  observation prefix must be finite, functional and preserve
-  state and names. Infinite silent recursion and contextual
-  equality beside an environment require separate arguments.
+- [x] (S12) [Closed erasure](../../ssa-exec-ghost.md).
+  `typed_erasure` compares exits, faults, blocking and divergence
+  for executable graphs with a safe source, fitting initial tokens
+  and inhabited observation sorts. `same_runs` compares scheduler
+  trees with finite functional observation prefixes preserving state
+  and names. `projects_dagger` allows unguarded iteration.
+  `closed_projection` extends the run comparison when a silent
+  spin projects to bottom. Productive heads still require progress.
+- [x] (S12) [Pinned threaded syntax](../../ssa-exec-ghost.md).
+  `erase_defined` characterizes separation of computational
+  operands from ghost variables. Exclude inhale, exhale, fresh
+  ghost names and nonexecutable actions. `executable_derivation`
+  uses a partial typing without effect transfer, locality and
+  sound specifications, a fitting initial state and the support
+  and nominal separation hypotheses. It compares all four closed
+  observations. `executable_region` starts from semantic validity.
+  `loop_unbounded` rules out finite-prefix erasure for a silent
+  observation loop. `invalid_observation_counterexample`
+  separates faults when the observation is invalid.
+- [ ] **Obligation** Supply a projection and the safety and
+  observation premises for each additional source syntax claimed.
+  **Research** Seek open-pool choice and erasure laws under
+  interference. The closed theorems do not imply these.
 
 ### Decision 46
 
@@ -488,6 +548,20 @@ and includes 36 new Lean topics.
 | `lean/SSA/Conc/{EqUnif,EqTEqUnif}.lean`, `lean/SSA/Thread/PoolUnifEq.lean` | `SSA.Ref.EqSem.UnifOn` factors out the predicate on allowed state maps. `UnifN` applies it to `SSA.Pool.KeepsNames`. The pool interpretation still requires that condition. |
 | `lean/SSA/Thread/PoolSloppyPush.lean` | (P7) `SSA.Pool.push` transports an infinite run in the system with exchanges across a typed thread link. It can enlarge the name set and change the map of known names. |
 | `lean/SSA.lean`, `notes/concurrent/{ghost,syntax,theorems}.md` | The aggregate and descriptions of the revised rules and proofs change accordingly. |
+
+[Silmaril’s revised typing fragment](../ssa-refined-concurrent.md)
+uses separate switches for sharing facts with a forked child and for
+effect transfer. `ceil_universal`, `child_subst`, `child_frame`
+and `child_hole` justify the new premise under one enclosing fork.
+With sharing, congruent thread effects and no effect transfer,
+`rewrite_typing` transports typings under a local equality.
+`prod_eta` and `sum_eta` compare both directions at the same mode
+and effect. Changes to a total inhale need availability.
+**Negative** `total_rewrite_fails` uses an unavailable inhale away
+from the precondition. Even allowing sharing and effect transfer,
+there is no total typing after the change.
+This fragment has its own `Updated` relation. Soundness for all its
+equations and arbitrary contexts would need a separate proof.
 
 These are results about the revised calculus. The original
 [(S7) counterexamples](concurrent.md#judgements) and

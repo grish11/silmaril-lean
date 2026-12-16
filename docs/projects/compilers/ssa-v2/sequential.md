@@ -23,12 +23,15 @@ of a hypothesis. Checked items refer to the stated scope only.
 - [ ] §§1.3–1.6. Freyd composition and action, central pure maps, parameter
   retention (`dagger_tilde`) and transport of iteration to the indexed
   structure. Check strength and the chosen coproducts.
-- [ ] §1.7. Recover ordinary composition and action from indexed bind, prove
-  the iteration comparison, then both inverse equalities of structures.
-  `freydEquivIndexed` and `elgotFreydEquivIndexed` use a fixed base.
-- [ ] §§1.8–1.9. Explicit strength, strong Elgot laws, Kleisli construction
-  and direct versus transported operations (`toIndexedElgotFreyd_eq`,
-  `hat_eq`). Do not impose commutativity.
+- [x] §1.7. Krishnaswami’s [inverse constructions](../../../../Silmaril/SSA/Krishnaswami/Cat/FreydEquiv/Thms.lean)
+  `freydEquivIndexed` and `elgotFreydEquivIndexed` recover
+  both structures over a **fixed** cartesian distributive base.
+  The second includes iteration.
+- [x] §§1.8–1.9. `StrongElgotMonad.toIndexedElgotFreyd_eq`
+  identifies direct and transported structures.
+  `StrongElgotMonad.hat_eq` and `ElgotFreyd.hat_eq` identify
+  the parameterized operations. Strength is explicit.
+  No commutativity premise is needed.
 
 ## Calculi
 
@@ -54,17 +57,23 @@ of a hypothesis. Checked items refer to the stated scope only.
 
 - [ ] §§4.1–4.3. Intrinsic typing of the embedding `Tm.E`, continuation
   translation `Tm.C` via `Cren`, and decoding `LTm.D` including purity.
-- [ ] §§5.1–5.4. Dispatch lemma E, decoding theorem A, continuation theorem B,
-  and both semantic round trips (`Interp.interp_D_C`, `Interp.interpL_C_D`).
+- [x] §§5.1–5.4. Krishnaswami proves both
+  [semantic round trips](../../../../Silmaril/SSA/Krishnaswami/Trans/Denot/Thms.lean)
+  (`Interp.interp_D_C`, `Interp.interpL_C_D`).
+  The [institution comparison](../ssa-freyd-institution.md)
+  retains the judgment index and dispatch for general exits.
 - [ ] §§6.1–6.4. Continuation congruence and substitution, translation of
   pure terms, and decoding of a stoup substitution as a let.
-- [ ] §§6.5–6.9. Equation preservation both ways, syntactic round trips
-  `Eqv.D_C` and `RoundTrip.C_D`, and direct label soundness
-  `Interp.sound_lab`. Track dispatch and both label and region cases.
+- [x] §§6.5–6.9. [Equation equivalences](#completeness) for
+  impure terms, regions and labels use `Eqv.D_C` and
+  `RoundTrip.C_D`. The former decodes CPS with an
+  arbitrary continuation to a let. The latter substitutes a
+  tabulated continuation for the stoup. `Interp.sound_lab` gives direct label soundness.
+  Retain the continuations and exit shape in the inverse.
 - [ ] §§7.1–7.5. EEC† duality on types, contexts and terms, substitution and
   equation preservation. Record stability under renaming of the uniformity
   side condition and the relation between the two side conditions.
-- [ ] §§7.6–7.7. `dc_dc_stoup`, `dc_dc_empty`, `dc_iff_pure`,
+- [x] §§7.6–7.7. `dc_dc_stoup`, `dc_dc_empty`, `dc_iff_pure`,
   `Tm.C_eq_E_dc` and `LEqv.toCEq_pure`. Retain transports along type
   equalities and the extra unit elimination in the empty-stoup case.
 
@@ -145,13 +154,25 @@ of a hypothesis. Checked items refer to the stated scope only.
   and [ordinary](../../../../Silmaril/SSA/Krishnaswami/Complete/Freyd/Thms.lean)
   versions quantify over models in universe zero. The result concerns the
   two fragments with their indicated equations.
-- [ ] **Open** λ_iter §7. Compare purity for uniformity with the SSA paper,
-  graded effects including loop effects, linear data and function
-  types beyond the stored procedures above. Later work on
-  [graded iteration](https://github.com/hiloopai/silmaril-lean/pull/12371)
-  distinguishes structural inference in the two fragments from
-  semantic rules for EEC† loops. No full EEC completeness follows
-  from §9.5.
+- [x] λ_iter §7. [Graded effects](../ssa-graded-iteration.md).
+  `directAt_iff_models`, `regionAt_iff_models` and
+  `labelAt_iff_models` characterize admissible bounds modulo
+  the indicated equations in filtered universe-zero models
+  respecting primitive costs. `controlAt_iff_D` and
+  `directAt_iff_C` compare bounds under decoding and CPS.
+  This classification gives no algorithm to minimize effects.
+- [x] λ_iter §7. [Function values](../ssa-higher-eec.md).
+  Over a closed base, `value_valid_iff` and `compute_valid_iff`
+  preserve and reflect validity after expanding primitive
+  instructions into closed values. The two interpretations of
+  an effectful symbol remain separate. **Negative**
+  `model_without_closure` gives an EEC† base lacking the
+  required exponential. `no_data_encoding` excludes encoding
+  all functions on ℕ by first-order data in Set with base ℕ.
+- [ ] **Research** Compare the uniformity condition with the
+  paper calculus and extend to linear data. Semantic preservation
+  of expanded terms leaves translation of derivations and full
+  EEC† completeness separate from the two fragment theorems.
 
 ## Lexical
 
@@ -172,22 +193,23 @@ of a hypothesis. Checked items refer to the stated scope only.
 - [ ] §2.7. (E3) expression and region rules separately. `Lex.Rules`,
   `Lex.RulesFix`, `Lex.RulesUni` give region equations including CFG β/η,
   codiagonal, uniformity and dinaturality. See the [rule and
-  substitution comparison](../ssa-lex-equations.md). **Open**
-  Reflection of inherited equality into the paper theory (§5.3)
-  in general.
+  substitution comparison](../ssa-lex-equations.md).
+- [ ] **Conjecture** §5.3. Does inherited equality reflect into
+  the paper theory for general lexical regions?
 - [x] §5.3. `reflection_iff` reduces that converse to two
   properties of readback in the paper theory. `finite_value_iff`
   and `PureTree.inherited_iff` prove reflection on pure terms
   and regions with no pure instruction symbols and inputs built
   from zero, one, products and sums. Exits need no such restriction.
   For an effectful fragment allowing a cyclic tail, see
-  [the word criterion](integration.md#let-family).
-- [ ] §2.8. (Flat), (B1–B3), `LTm.tr_back`, `Rgn.back_tr`. Make the
-  bijection on label leaves explicit. The later
-  [sharing translation](https://github.com/hiloopai/silmaril-lean/pull/12383)
-  binds case continuations and recursive entries once.
-  `SSA.Sharing.back_size` is linear in the term and the
-  exit interface, counting references at constant cost.
+  [words and marked decision trees](integration.md#let-family).
+- [x] §2.8. [Shared back-translation](../ssa-sharing.md).
+  `SSA.Sharing.tr_back` uses the flattened exit environment.
+  `tab_back` and `tr_enter` recover the record and each projected
+  leaf. Bind case continuations and recursive entries once.
+  `back_size` gives the bound `24 * labSize u + 6 * interfaceSize L`
+  at constant cost per reference. `strict_link_eqv` allows the
+  caller to have its own recursive blocks.
 
 ## Ordinary
 
@@ -199,8 +221,8 @@ of a hypothesis. Checked items refer to the stated scope only.
   Krishnaswami gives a hand proof. The [new nesting
   proofs](../ssa-nesting.md) supply `Flow.derives_iff_nesting`,
   `Flow.ancestry_bounds` and `Flow.hoist_nestingTree`, among others.
-  Retain reachability and local freshness. The comparison with
-  higher-order label passing remains separate.
+  Retain reachability and local freshness. See the higher-order
+  comparison below.
 - [ ] §§4.1–4.2. (R1) `reg_isStrict`, (R2) `strict_eqv`, (R4) `reg_der`,
   (R5) `reg_fv`, `reg_shrinkJ` and `exact_exact`. Match the actual
   normalization algorithm and typing to the paper's ANF and SSA algorithms,
@@ -215,9 +237,22 @@ of a hypothesis. Checked items refer to the stated scope only.
   across different nestings. `changed_eqv` and
   `changed_no_reorder` show that inherited equality alone
   does not give a reordering.
-- [ ] §4.4. (DC2) restricted derivation and unreachable blocks, (DC3) dead
-  pure bindings and thinning. **Open** Unused parameters, infeasible
-  incoming edges and higher-order label passing (§5.7–8).
+- [ ] §4.4. Compare restricted derivations, unreachable blocks
+  (DC2), dead pure bindings and thinning (DC3) to the paper.
+- [x] §§5.7–8 [Parameters and infeasible edges](../ssa-parameters.md).
+  `drop_iff` detects syntactic weakening. `eliminate_eqv` proves
+  equality for the whole recursive group. `prune_sound` allows
+  arbitrary bodies at removed labels when the syntactic cut
+  succeeds. `specialize_of_simplify` uses a checked specialization.
+- [x] §3.6 [Leißa–Griebler comparison](../ssa-parameters-lg.md).
+  `nesting_dominance` uses **literal** function references.
+  `no_static_edge` and `no_direct_layout` distinguish invoking
+  an escaped closure from a jump to its code. `Table.pass_pack`
+  validates finite tagged closures with first-order environments
+  and targets visible at the receiver.
+- [ ] **Research** Extend the finite encoding to a general typed
+  closure conversion. Static nesting alone does not account for
+  dynamic call edges.
 - [ ] §5.6. Record which choices change the comparison with flat SSA
   (nested values, payload binders, abort, exact label sets, minimal scopes
   and the distinguished entry).

@@ -42,8 +42,22 @@ a separate interpretation of that relation.
   use a valid weakened specification of read. Two successive
   reads exceed the derivable bound of one at a single cell.
   Even the substituted reflexive equation is underivable.
-- [ ] (S4) Resolve the case with the unchanged standard specifications.
-- [ ] (S6) Generation (`cDerOn_iff_gen`) and leaf inversion by former.
+- [x] (S4) **Negative** [Standard read](../../../../Silmaril/SSA/StoupRead/README.md).
+  `Standard.failures` uses the actual standard specifications, effects
+  and heap axioms. Both inputs have total typings. An observation of
+  a zero cell at some unspecified location lets `roInv` recover a
+  *named* cell. Substituting a read of that cell forces the continuation
+  to work at every location in the observation fiber. Neither the
+  region nor its abstraction then has the required typing, even
+  allowing a different effect.
+- [x] (S4) [Read paths](../../../../Silmaril/SSA/StoupRead/Path/Thms.lean).
+  In `Silmaril.SSA.StoupRead`, `subst_region`, `subst_label`,
+  `subst_eq_region` and `subst_eq_label` recover syntactic substitution
+  along standard reads ending in a jump, with the exit grade bound.
+- [x] (S6) Krishnaswami’s `cDerOn_iff_gen` characterizes typing
+  judgments when all generating rules are admitted and `roInv`
+  and both equality-based effect rules are excluded.
+- [ ] **Comparison** Check the resulting leaf inversion by former.
   One block of structural rules suffices locally. Fresh binders and
   stoup lets need the disjunction/existential tree.
 - [ ] (S7) β and stoup-β under the indicated rule restrictions.
@@ -59,10 +73,11 @@ a separate interpretation of that relation.
   `arrow_eta` and `arrow_expand` cover a partial arrow in both
   directions with `NoRoInv` on the input. The output derivations
   can use effect transfer.
-- [ ] (S7) `CTm.Sim`, `CDerOn.sim`, `CDerOn.newlock_precise`,
-  `Std.rewrite_typing` and `Std.prod_eta`. The pin adds product η
-  forward using equality in **every** environment, generator congruence
-  and derivation restrictions.
+- [x] (S7) [Pinned rewriting](../../../../Silmaril/SSA/Krishnaswami/Std/MetaRewrite/Thms.lean).
+  `Std.rewrite_typing` uses generator congruence, equality in
+  **every** environment and `NoEqEffect`. Forward `Std.prod_eta`
+  also excludes `roInv`. See `CTm.Sim`, `CDerOn.sim` and
+  `CDerOn.newlock_precise` in the declaration index.
 - [x] (S7) **Negative** `local_rewrite_fails`,
   `product_expansion_fails`, `sum_expansion_fails` and
   `sum_contraction_fails` distinguish the typings for **values**
@@ -76,7 +91,7 @@ a separate interpretation of that relation.
   `not_inhale_jump_fresh` refutes forward typing for new-inhale.
   `new_new`, `new_action`, `new_observe`, `fix_natural`
   and `fix_diagonal` give both typings from a common body or
-  compatible invariants. **Open** Invert arbitrary typings,
+  compatible invariants. **Obligation** Invert arbitrary typings,
   compare exact effects with preservation of their predicates
   and check the remaining thread laws. `fork_join_expansion_fails`
   separates one direction for a transfer of a cell.
@@ -99,9 +114,33 @@ a separate interpretation of that relation.
   of this example by impossibility of the input assertion.
   `extension_iff` permits the equation also when the extra
   uniformity rule is enabled.
-- [ ] (S8) **Open** Lift the fragment without uniformity using
-  endpoint typings alone at restrictive exits. Check the standard
-  heap and outer thread rules separately from the independence proof.
+- [x] (S8) [Restrictive exits](../ssa-restrictive-exits.md).
+  For `BasicEq` (all λ_lab rules except pure uniformity),
+  `lift_without_inv` uses one endpoint typing omitting `roInv`.
+  `lift_std` permits it if that typing omits equality-based effects.
+  `lift_unchanged` also permits those effects when every action of
+  the typed endpoint preserves the input. These give a derivation
+  at either flag with the original exit refinements.
+- [x] (S8) **Negative** [Two full typings](../ssa-restrictive-exits.md#counterexample-to-two-sided-lifting).
+  `Cell.peek_not_admitted` defeats a sufficient test for an
+  imprecise specification, but `Cell.peek_beta` still proves
+  the equation. The stronger result is `Witness.not_lifting`.
+  One stoup β under a deterministic read gives `BasicEq` and
+  identical denotation trees. Both regions have the same partial
+  typing and unit effect without equality-based effect transfer.
+  Both require `roInv`. Widening the exit gives `wide_eq`.
+- [x] At the restrictive exit `separate_inner` excludes the inner
+  equation for every thread model over this machine, with no region
+  axioms. `separate` excludes both flags in a model with inhabited
+  formulas but no equivariant formula family over an inhabited
+  context. `separate_det` also permits the determinism rule.
+  These are failures of derivability. See the
+  [public client](checks.md#testing-two-sided-lifting).
+- [ ] **Conjecture** (S8) Test two total typings, or the standard
+  heap specifications and axioms with state-changing instructions,
+  `roInv` and effect transfer. The witness uses a valid but
+  imprecise read specification and a potentially diverging branch.
+  The [base calculus](assertions.md#refinement) has additional rules.
 - [x] (S9) **Negative** `Choice.nonconservative` uses two
   interpretations of a pure choice symbol. No custom region axiom
   is required. `reflect_region` and `reflect_label` exclude
@@ -111,8 +150,8 @@ a separate interpretation of that relation.
   `probe_iff` characterizes the equation by availability on
   every heap under the stated determinacy and typing hypotheses.
   `blocked_not_equal` separates the terms despite successful
-  syntactic erasure. **Open** [Operational erasure for the proposed
-  ghost calculus](corrections.md#proposed-ghost-calculus).
+  syntactic erasure. See [the closed operational results](corrections.md#fork-preconditions-and-choice)
+  for executable graphs and separated terms.
   (S11) is (T4).
 - [ ] (S10, S13, S14) One inductive family for typing and equality,
   rule-restricted `CDerOn`, `cDer_iff_noThen` with sub-effect, derived
@@ -129,9 +168,10 @@ including (M6′), and (A1–A6) see [executions](assertions.md#executions),
 - [ ] (K1) Tokens, partial joins, cancellation, obligations, support and
   (W1) for parts. Compare `Thread.Tok`, `Thread.Obs`, `part_W1` and
   `lpart_W1` with the [existing CSL](integration.md#separation-logic).
-- [ ] (K2) Equivariant scheduler and pool agree on exits modulo fresh
-  names, fault, blocking and divergence. Cover the four `run` iff
-  theorems and a scheduler that chooses only enabled steps.
+- [x] (K2) [Scheduler and pool](../../../../Silmaril/SSA/Krishnaswami/Thread/Pool/Thms.lean).
+  Under equivariance, `exitsTo_run_iff`, `faults_run_iff`,
+  `blocked_run_iff` and `diverges_run_iff` match the four
+  possibilities separately. Exit comparison uses nominal restriction.
 - [ ] (K3a–e,g) Safety under return, bind, frame, consequence and
   invariant/variant loops. Total implies partial. Distinguish the
   greatest and least safety predicates and chosen and determined splits.
@@ -151,13 +191,31 @@ including (M6′), and (A1–A6) see [executions](assertions.md#executions),
   a sufficient test on formula choices at fork and newlock.
   `forget_total_false` refutes unrestricted forgetting even
   with a name-free formula available.
-- [ ] (K4–K5) All seven node clauses, world preservation,
-  `GoodPool.run_safe` and the postcondition with frame and residual
-  resources. Retain (W1), support and registry hypotheses.
-- [ ] (K6–K8) Waiting under a level discipline, `GoodAt.enabled_nonempty`,
-  `GoodPool.run_total` and `run_tripleTotal`. Distinguish absence of
-  deadlock and absence of infinite runs. Check the measures and
-  obligations under dynamic fork.
+- [x] (K4) Pinned [partial](../../../../Silmaril/SSA/Krishnaswami/Thread/SafeDLaws/Thms.lean)
+  and [total](../../../../Silmaril/SSA/Krishnaswami/Thread/SafeDTotLaws/Thms.lean)
+  rules for supported, annotated trees. In `SSA.Machine` append
+  `fork`, `join`, `detach`, `newlock`, `acquire`, `release` or
+  `destroy` to `safeD_` or `safeDTot_`. Fork and newlock take precise
+  inputs. Detach requires only empty parts in the child's post.
+  Destroy needs the full unheld cell. In total mode the transferred
+  parts at fork, newlock and release have no held cell. Join and
+  acquire check the level before waiting.
+- [x] (K5) [World preservation](../../../../Silmaril/SSA/Krishnaswami/Thread/World/Thms.lean).
+  `GoodAt.step_safe` and `GoodPool.run_safe` use the staged safety
+  clauses and (W1). With equivariance, inhabited formulas, a
+  supported post and initial safety, `Machine.run_triple` gives
+  a framed triple. `Machine.plus` allows resources outside the
+  main postcondition to remain at exit.
+- [x] (K6–K7) [Progress](../../../../Silmaril/SSA/Krishnaswami/Thread/Total/Thms.lean).
+  In a good total state `GoodAt.waits` gives an awaited level
+  strictly below the disabled live thread's level and every obligation
+  it holds. `GoodAt.enabled_nonempty` applies until the pool is done.
+- [x] (K8) `GoodPool.run_total` uses well-founded stages,
+  equivariance and (W1) to exclude both divergence and blocking
+  in every compatible frame. A continuing turn decreases the
+  multiset of ranks, even when a fork increases the thread count.
+  `Machine.run_tripleTotal` starts with empty tokens and obligations
+  and the total return post. It needs no fairness premise.
 
 ## Segments
 
@@ -168,7 +226,7 @@ Combining the three non-exit observations can invalidate nonblocking.
 - [ ] (G1–G2) Plain and nominal segments, waiting, monotone bind,
   iteration and the four complete Elgot laws. Compare supported maps to
   the plain-set interface and discharge strength.
-- [ ] (G3) `Machine.seg`, `agreeNom_iff_segFam` and `refNom_iff_le`.
+- [x] (G3) `Machine.seg`, `agreeNom_iff_segFam` and `refNom_iff_le`.
   Use fitting environments with names and keep the size hypothesis in
   the reverse comparison.
 - [ ] (G4) First-segment bisimulation, uniformity, quotient of supported
@@ -192,8 +250,8 @@ Combining the three non-exit observations can invalidate nonblocking.
   admissible tree lifts. See also the later
   [operations on safe classes](https://github.com/hiloopai/silmaril-lean/pull/12362).
   They admit uniformity for injections and for lifts factoring
-  through the state map. General quotient squares need a
-  separate argument.
+  through the state map. See [the bounded model and the
+  counterexample for arbitrary maps](#pools).
 - [x] (G4) **Negative** The [Silmaril counterexample](../ssa-pool-bisim.md)
   `no_divAt_on_res` excludes even a divergence test on the
   unrestricted quotient in general. Its two trees are unsafe.
@@ -233,9 +291,11 @@ the former table-only semantics does not settle a law in this model.
 - [x] (P2) `split_run`, `local_runs` and `merge_run` split
   and reassemble synchronized runs of the two pools, preserving
   the schedule and marks. Splitting uses goodness and (W1).
-- [ ] (P4) Bind, node, fork and loop congruence, `Holed.le` and
-  `Holed.equiv`. Compare the scope of the pinned grammar to
-  [semantic region fillings](#adequacy).
+- [x] (P4) [Pinned contexts](../../../../Silmaril/SSA/Krishnaswami/Thread/PoolHoles/Thms.lean).
+  `Pool.Holed.le` and `Pool.Holed.equiv` transport comparison
+  of two typed fillings with known common support. They use
+  persistence, (W1), equivariance and no invention.
+  [Representation of a context](#adequacy) is a separate question.
 - [x] (P4) [Recursive contexts](../../ssa-pool-contexts.md).
   `plug_safe`, `plug_le` and `plug_equiv` allow infinitely
   many addresses, with common finite support, known addresses,
@@ -243,20 +303,22 @@ the former table-only semantics does not settle a law in this model.
   needs persistence, (W1), equivariance of the machine and
   interpretation, and no invention. Repeated silent holes use
   the least solution, hence can diverge.
-- [ ] (P5) `exitsTo_closed_iff_ends`, `diverges_closed_iff_divAt`.
-  Keep a known main id, fresh-name renaming, silent steps, flush and
-  the child stop postcondition. A child allowed to return breaks the
-  forward comparison.
+- [x] (P5) `exitsTo_closed_iff_ends` and `diverges_closed_iff_divAt`
+  use equivariance, safety with empty main stop post, fitting
+  resources, known run tokens and a known main id. The exit
+  comparison also needs no invention and known initial world support.
+  The final pool has flushed its resources and the environment is still.
 - [x] (P6/G6) [Typed fillings](../../ssa-pool-bisim.md#contexts-and-divergence).
   `Fill.TRef.ctxLe` and `Fill.TEq.ctxEq` apply to non-stopping
   `Holed` programs with a token-free initial part, known names,
   fitting frame and nonempty formula type. They give freedom from
   faults and inclusion or equality of outcomes. `Fill.CtxEq.diverges_iff`
   compares possible divergence. Blocked runs contribute no outcome.
-- [ ] (P7 finite) Unfolding, truncation, `TEq.showsFin` and
+- [x] (P7 finite) Unfolding, truncation, `TEq.showsFin` and
   `poolBridgeTFin` give ends and covers. `TEq.equivS_of_depth` and
   `poolBridgeT_of_depth` give all four observations for bounded
-  thread-node depth. Account for frame preservation and names.
+  thread-node depth. The bounded bridge requires monotone posts,
+  (W1), persistence, equivariance and no invention.
 - [x] (P7) [New unbounded comparison](../../ssa-pool-bisim.md).
   `Machine.TEq.equivS` compares ends, covers, divergence at a
   position and infinitely many environment moves. It uses (W1),
@@ -276,8 +338,13 @@ the former table-only semantics does not settle a law in this model.
   of `TRef` without asserting strict inclusion for the pools.
 - [ ] (P8) Identify exactly which frame, replacement, congruence
   and segment rules hold for the chosen order.
-- [ ] (P9a) `Pool.EquivS.of_cut`, `Pool.Equiv.of_agreeNom`, refinement
-  and equality of first segments with identical ends.
+- [x] (P9a) [First segments](../../../../Silmaril/SSA/Krishnaswami/Thread/PoolBridgeCut/Thms.lean).
+  `Pool.LeS.of_cut` and `Pool.EquivS.of_cut` lift nominal
+  refinement and agreement on cuts of supported safe trees.
+  These tests compare the actual ends, including continuations.
+  Require equivariance of actions and formulas, no invention
+  and (W1). `Pool.Equiv.of_agreeNom` specializes the result to
+  safe embeddings of base trees when the names of the part are known.
 - [x] (P9b) [Later proof](../../ssa-krishnaswami-extensions.md).
   `Pool.Le.refNom`, `Pool.Equiv.agreeNom` and
   `Pool.equiv_thrF_iff` recover comparison along frames from
@@ -285,9 +352,31 @@ the former table-only semantics does not settle a law in this model.
   The equivalence keeps safety of both embeddings and the support
   and machine hypotheses. The
   [converse for arbitrary nodes](corrections.md#beyond-dc29232) fails.
-- [ ] **Open** Total mode with levels and obligations in the pool
-  observation model, monad structure for pool equality at a type,
-  and a deadlock-sensitive observation (decision 30).
+- [x] (G4, P8) [Safe quotient](../../../../Silmaril/SSA/QuotientIteration/README.md).
+  `Typed.seq_proj` and `Typed.dagger_proj` compute on representatives
+  of supported families with monotone intermediate assertion and
+  invariant respectively. `eval_injective` compares classes at
+  legal entries. General many-to-one uniformity fails even for safe
+  all-parts classes. See [the exact directions](corrections.md#pool-uniformity).
+- [x] (G4) `Bounded.model` gives a complete nominal Elgot monad
+  on classes admitting a representative with bounded return names.
+  An arrow must have a uniform bound relative to parameter and
+  input names. Internal allocations and loop length are unbounded.
+  `observe_injective` reflects class equality and `observe_dagger`
+  identifies iteration. `NameLoss.no_bounded_source` rules out
+  every such representative for the separating source arrow.
+- [x] Decision 30. [Deadlock outcomes](../../ssa-deadlock-outcomes.md)
+  record exits, divergence, deadlock and faults separately.
+  `Locks.swap_counterexample` gives equal legacy scheduler results
+  but different possibilities of deadlock. Without faults,
+  `eq_iff_legacy` requires precisely the extra agreement on blocking.
+  `blocked_closed_iff` extends (P5). With equivariance and no
+  invention, `pool_total_iff` requires a nonempty set of framed exits
+  and no other observations.
+- [ ] **Research** Extend the open-pool laws to an order that records
+  blocking and respects levels and obligations. A blocked action may
+  have an enabled peer. The closed observation theorem does not
+  establish congruence of the stronger order.
 
 ## Laws
 
@@ -313,7 +402,8 @@ but does not compare their observations.
   inner derivations by `Der.std_eq` at both typed and pool
   equality. `sequential_det` accepts a pool-only premise for
   embedded trees with a token-free witness for every input heap.
-  **Open** Pool-only premises at general thread nodes.
+  **Conjecture** Does a pool-only refinement premise suffice
+  at general thread nodes?
 - [ ] (L4) §§4.1–4.6, 4.11. Structural rules including disjunction and
   existence, all congruences, β, η, fix and uniqueness. Distinguish
   tree identities, derived rules and equality via `EqSem` instances.
@@ -363,21 +453,55 @@ apply even when the child blocks, diverges or forks.
 | `forkFirst` | New `Silmaril.SSA.ThreadLaws.forkFirst` requires a local child valid in total mode with the obligation token, partial validity of both sides and the machine hypotheses of `forkPast`. |
 | `forkPast` | New `Silmaril.SSA.ThreadLaws.forkPast` moves a fork past a local region valid in total mode. Require partial validity of both sides, local actions, no invention, equivariance and (W1). No fairness or determinism premise. |
 
-- [ ] Derive `commute-local` with its formula and precision premises.
-  Recover the historical join/detach counterexamples only for
-  the old semantics. The note names removed proofs absent from the pin.
+- [x] [Krishnaswami’s path condition](../../../../Silmaril/SSA/ThreadLaws/README.md).
+  `SSA.Pool.EquivS.fork_join` takes safety of both trees and
+  `ChildStops`, excluding child responses along any finite path
+  to a return. `CTm.den_childStops` discharges it on terms.
+  `ReservedName.separates` shows that this condition is weaker
+  than scoping even on the two-sided safety domain.
+- [x] §4.12 [Commuting local regions](../../../../Silmaril/SSA/ThreadLaws/Commute/Thms.lean).
+  `derive_framed` uses substitution-closed laws, two total local
+  prefixes, precise formula input for the unit-returning child,
+  formula output and a partially typed continuation. It derives the
+  outer equation by fork-first, fork-past and fork-join.
+  `pools_framed` proves it directly from validity.
+- [ ] **Historical comparison** Recover join/detach counterexamples
+  only after specifying the old semantics. The named proofs are
+  absent from the pin.
 
 ### Failed and deferred equations
 
-- [ ] **Negative** §4.13. A temporary gap in ownership can distinguish
-  exhale-inhale, write-refill, havoc-write and replacement from atomic
-  operations. Test discard with fixed-frame read-only behavior.
-- [ ] **Negative** Shared acquire-release can block. Comparable ids
-  distinguish the id law. Nontermination spoils fork-first, fork-past
-  and commute-local beside an environment.
-- [ ] **Negative** The environment can observe changed resources before
-  divergence, reordering with inhale, and havoc across free.
-- [ ] **Open** §4.14. Fix simulation preserving available resources,
+- [x] **Negative** §4.13. [Typed heap interference](../ssa-heap-interference.md).
+  `exhale_inhale`, `write_refill`, `havoc_write`, `replace` and
+  `discard` give both partial typings and refute pool equality.
+  A competitor can inhale the cell during the temporary loss of
+  ownership. Finite coverage detects the gap. `fixed_readOnly`
+  holds for the discard prefix but `not_moving_readOnly` rules out
+  the concurrent predicate. `Counterexample.not_derivable`
+  excludes both equation flags.
+- [x] **Negative** [Dropping totality](../../../../Silmaril/SSA/ThreadLaws/Commute/README.md).
+  `not_commute_child`, `not_forkFirst`, `not_commute_parent`
+  and `not_forkPast` compare a spin with freeing a cell.
+  All eight closed programs have only divergence as an outcome.
+  Beside an environment, one order can diverge after the cell
+  is claimed. The other cannot even cover that environment state.
+- [x] **Negative** [Shared acquire–release](../../ssa-thread-counterexamples.md).
+  The parent holds the lock and waits on the child, which has
+  a half share. In `shared_counterexample` keeping the pair
+  gives only deadlock, hence an empty outcome set. Removing
+  the pair permits a unit exit. The context uses a partial
+  join. The whole-lock axiom and the one-way share law stand.
+- [x] **Negative** §4.13. `ids_counterexample` separates using
+  a fresh relay to join a thread from using the original id.
+  Both closed programs have total typings. The equality of
+  the two returned ids is observable even under renaming,
+  without adding an instruction to compare ids.
+  `borrower_not_derivable` and `relay_not_derivable` exclude
+  both flags in the standard model.
+- [ ] **Comparison** Relate the earlier [two-thread inhale
+  and havoc/free examples](assertions.md#parallel) to the
+  exact equations and premises in the threaded calculus.
+- [ ] **Research** §4.14. Fix simulation preserving available resources,
   fix ignoring a stoup, commutation under independence, determinism
   across thread formers, nonlocal fork motion and general signature
   axioms. Separate equality of exits from equality including divergence.
@@ -419,7 +543,7 @@ before composing them.
   `image_toFill` characterizes them by equivariance and independence
   of the obligation token. `le_iff_contextLe` reflects refinement
   by testing open pools, including the identity context.
-- [ ] (P4/T3) `Program.of_holed` restricts the pinned `Pool.Holed`
+- [ ] **Obligation** (P4/T3) `Program.of_holed` restricts the pinned `Pool.Holed`
   to these fillings. **Gap** Representation in the pinned grammar
   on arbitrary token-dependent fillings. `not_holed_wrong_token`
   excludes fixing an arbitrary token when making a call.
@@ -431,12 +555,11 @@ before composing them.
   unrestricted pool transfer for each of read-only, determinism
   and nonblocking. `roundTrip_not_inner` separates the equation
   flags by a typed lock program in an inhabited environment.
-- [ ] (T4) Identify replacement predicates for general thread nodes.
+- [ ] **Research** (T4) Identify replacement predicates for general thread nodes.
   Compare [Krishnaswami’s later counterexamples](corrections.md#beyond-dc29232)
   and the earlier proposal of a deterministic fork effect.
-- [ ] (T5) Include the later
-  [closed-program effects theorem](https://github.com/hiloopai/silmaril-lean/pull/12378)
-  in the replay. `SSA.EffectResults.standard` takes a closed
+- [x] (T5) [Closed-program effects](../../ssa-effect-results.md).
+  `SSA.EffectResults.standard` takes a closed
   single-exit typing and starts with empty lock and thread tokens.
   In any compatible frame `nb` gives nonfaulting nonempty
   outcomes. `det` gives a singleton, possibly divergence.
@@ -450,16 +573,35 @@ before composing them.
   `standard_nonblocking` requires uniformly available inhales.
   A blocked path can coexist with a successful path, so this
   example is consistent with (T5).
-- [ ] Check `Std.prog1_returns` (cell transfer), `Std.prog2_runs`
-  (shared lock) and `Std.prog3_ctxEq` (elimination of a heap round
-  trip). Keep their derivations, schedules and observation scopes.
+- [x] [Standard programs](declarations.tsv).
+  `Std.prog1_returns` and `Std.prog2_runs` exclude faults,
+  divergence and blocking beside any initial heap. The first
+  also forces every exit to return 1. `Std.prog3_ctxEq` compares
+  the heap round trip with exit 7 in the typed filling semantics.
 - [x] [Lock program](../../ssa-typed-memory.md). With natural-number
   names, `prog2_returns` limits every source exit to 0 or 1 beside
   any heap. `locking_values` proves **both** values possible and
   no others on completed schedules from the empty heap, for each
   whole-cell memory model and race policy.
-- [ ] **Open** §6.4. [Completeness and theory morphisms](assertions.md#morphisms)
-  for this calculus, including reflection of contextual equivalence.
+- [x] **Negative** §6.4. [Converse of (P6)](../../../../Silmaril/SSA/ConcurrentCompleteness/README.md).
+  In `tree_counterexample` two standard allocations return a
+  lock with an empty invariant at levels 0 and 1. Both have the
+  same typing. `forget_plug` and `forget_context` preserve
+  identity of the erased trees in explicit recursive and
+  syntactic contexts respectively. Even a stationary open end
+  sees the formula in the final table. `poolEqAt_iff` requires
+  equal levels.
+- [x] **Negative** [Original observer](https://github.com/hiloopai/silmaril-lean/pull/12471).
+  `SSA.ConcurrentCompleteness.not_complete` refutes the converse
+  with both validity premises and the unchanged `Pool.Fill.CtxEq`.
+  `ctxEq_of_marker` uses two equivariant formula maps agreeing
+  with the identity on satisfiable invariants. This handles the
+  pinned `Pool.Holed` continuations even where erasure alone
+  does not justify them. `region_returns` witnesses a scheduler
+  exit from the empty heap. The allocated lock remains live.
+- [ ] **Research** Decide which converse to seek if open ends
+  hide formulas or all locks must be destroyed. See also
+  [theory morphisms and completeness](assertions.md#morphisms).
 
 ## Fairness
 
@@ -483,6 +625,11 @@ schedules of totally safe programs. It does not implement fairness.
   **Negative** `ageing_starvation` refutes strong fairness of
   ageing only enabled competitors on a growing availability trace.
   `Ageing.weak` proves weak fairness.
+- [x] On **actual blocking pools** the proposed integer rule
+  realizes exactly strong fairness (`Path.aged_iff`). Only a rival
+  acquisition can disable a waiting live thread without selecting
+  it. All contenders then age together. `runAged_eq` compares
+  outcomes even for unbounded pool growth.
 - [x] `History.extend` extends every finite record to a possible
   finite finish, fault, block, bottom or a strongly fair infinite
   path. In an equivariant machine `runFair_eq` preserves exits
@@ -493,12 +640,26 @@ schedules of totally safe programs. It does not implement fairness.
 - [x] `Weak.discharge` and `Strong.discharge` prove eventual
   discharge given eligibility and a nonincreasing natural rank
   that drops on transfer or an owner turn while pending.
-- [ ] **Open** Obligations for waiting loops, starvation under lock
-  contention, and propagation fairness in a memory without silent
-  propagation steps. Derive the stage 8 progress condition from
-  independent hypotheses on scheduling and memory. See the
-  later [fair spin proof](https://github.com/hiloopai/silmaril-lean/pull/12394).
-  `FairDiverges.project` also requires `Unblocked`. A total
-  table triple supplies it. `fork_starvation` exhibits a
-  closed lock program whose child never acquires the lock
-  even with strong thread fairness and propagation.
+- [x] [Resource duties](../../ssa-fair-pools.md#obligations-in-concurrent-separation-logic).
+  `Owed.eventual` uses weak fairness and a natural rank.
+  `Execution.acquire_strong` assumes publication or a duty to
+  publish while the waiter occupies its slot. For weak fairness
+  `acquire_weak` also needs publication to persist while waiting.
+  These are legal resource-annotated turns.
+- [x] [Private CAS words](../../ssa-fair-pools.md#cas-and-propagation).
+  `FairDiverges.project` needs weak thread fairness, propagation
+  and `Unblocked`. It yields possible abstract divergence.
+  A total table triple supplies the last premise and excludes fair
+  implementation divergence. **Negative** `fork_starvation`
+  gives a strongly fair propagating spin trace on which the child
+  never acquires the lock.
+- [x] [Polling a shared flag](../../ssa-fair-pools.md).
+  `flag_returns` proves eventual return of the parent with
+  weak scheduling fairness and propagation. The child keeps
+  running. `stale_forever` and `starved_reader` separate the
+  two premises. `flag_delay` excludes a uniform bound even with
+  strong fairness. The general reader theorem requires a stable
+  signal. This program uses unannotated RA trees.
+- [ ] **Research** Relate physical CAS fairness to fairness of
+  legal resource transfers and the propagation test to fairness
+  of execution graphs. Compare cyclic duties with ranked discharge.
