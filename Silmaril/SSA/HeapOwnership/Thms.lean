@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.HeapOwnership.Defs
 import Silmaril.Proofs.SSA.HeapOwnership.Write
+import Silmaril.Proofs.SSA.HeapOwnership.Release
 
 /-!
 # When A5 needs ownership
@@ -37,5 +38,66 @@ is necessary and sufficient under its original name bounds. -/
 theorem write_agreeNom_iff (hne : v ≠ w) {n : Finset A} (hh : supp h ⊆ n) (hw : supp w ⊆ n) :
     (model A).Mt.AgreeNom n (writes l v w) (writeT l w) h ↔ l ∈ h.dom :=
   Proofs.write_agreeNom_iff hne hh hw
+
+variable {m : A} {g : Heap A} {X : Type} [Nominal A X]
+
+/-- The exact cell fixes both the reply and the residual heap. -/
+theorem ptF_determinate (l : A) (v : Val A) : (ptF l v).Determinate :=
+  Proofs.ptF_determinate l v
+
+/-- The exact cell entails the arbitrary-contents cell on the same footprint. -/
+theorem ptF_entails_any (l : A) (v : Val A) :
+    ∀ a p, p ∈ (ptF l v).sat a → ∃ b, p ∈ (ptAnyF l).sat b :=
+  Proofs.ptF_entails_any l v
+
+/-- The original separating precondition for an exact cell reduces to a lookup. -/
+theorem exact_owned_iff (h : Heap A) (l : A) (v : Val A) :
+    h ∈ star ((ptF l v).sat PUnit.unit) Set.univ ↔ h.val l = some v :=
+  Proofs.exact_owned_iff h l v
+
+/-- The moving observer is named once the names of its target heap are known. -/
+theorem takeFrame_named {D : Finset A} (hg : supp g ⊆ D) : (takeFrame g).Named D :=
+  Proofs.takeFrame_named hg
+
+/-- Only the order starting with the owned cell can reach the new frame. -/
+theorem exhales_cover (hm : h.val m = some w) (hl : h.val l ≠ some v) (D : Finset A) :
+    let E := takeFrame (Heap.single m w)
+    (model A).Mt.ACovers E D (exhalesRev l v m w) h false true ∧
+      ¬ (model A).Mt.ACovers E D (exhales l v m w) h false true :=
+  Proofs.exhales_cover hm hl D
+
+/-- Exchanging the exhales adds a finite cover when only the second cell matches. -/
+theorem exhales_not_refNom (hm : h.val m = some w) (hl : h.val l ≠ some v) (n : Finset A) :
+    ¬ (model A).Mt.RefNom n (exhalesRev l v m w) (exhales l v m w) h :=
+  Proofs.exhales_not_refNom hm hl n
+
+/-- For distinct keys with the second exact cell available, process agreement
+is equivalent to the joint ownership required by `Machine.agreeNom_exhale_exhale`. -/
+theorem exhales_agreeNom_iff (hlm : l ≠ m) (hm : h.val m = some w) {n : Finset A}
+    (hp : supp (ptF l v) ⊆ n) (hq : supp (ptF m w) ⊆ n) (hh : supp h ⊆ n) :
+    (model A).Mt.AgreeNom n (exhales l v m w) (exhalesRev l v m w) h ↔
+      h ∈ star ((ptF l v).sat PUnit.unit) (star ((ptF m w).sat PUnit.unit) Set.univ) :=
+  Proofs.exhales_agreeNom_iff hlm hm hp hq hh
+
+/-- With the wrong contents for the stronger predicate, only the bare exhale
+can reach the new frame. The result `u` is the same in both trees. -/
+theorem havoc_cover (hw : h.val l = some w) (hne : w ≠ v) (u : X) (D : Finset A) :
+    let E := takeFrame (Heap.single l w)
+    (model A).Mt.ACovers E D (weakExhale l u) h false true ∧
+      ¬ (model A).Mt.ACovers E D (havocExhale l v u) h false true :=
+  Proofs.havoc_cover hw hne u D
+
+/-- Removing havoc adds a finite cover if the part has the cell with different contents. -/
+theorem havoc_not_refNom (hw : h.val l = some w) (hne : w ≠ v) (u : X) (n : Finset A) :
+    ¬ (model A).Mt.RefNom n (weakExhale l u) (havocExhale l v u) h :=
+  Proofs.havoc_not_refNom hw hne u n
+
+/-- Once the weaker predicate is available, the ownership premise of
+`Machine.agreeNom_havoc_exhale` is necessary and sufficient for these families. -/
+theorem havoc_agreeNom_iff (hl : l ∈ h.dom) {u : X} {n : Finset A}
+    (hp : supp (ptF l v) ⊆ n) (hq : supp (ptAnyF l) ⊆ n) (hh : supp h ⊆ n) (hu : supp u ⊆ n) :
+    (model A).Mt.AgreeNom n (havocExhale l v u) (weakExhale l u) h ↔
+      h ∈ star ((ptF l v).sat PUnit.unit) Set.univ :=
+  Proofs.havoc_agreeNom_iff hl hp hq hh hu
 
 end SSA.HeapOwnership
