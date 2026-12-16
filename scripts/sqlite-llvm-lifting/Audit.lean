@@ -8,6 +8,7 @@ import all Silmaril.SSA.SQLite.LLVMLifting.Iter.Defs
 import all Silmaril.SSA.SQLite.LLVMLifting.Examples.Checks
 import all Silmaril.SSA.SQLite.LLVMLifting.Tagged.Thms
 import all Silmaril.SSA.SQLite.LLVMLifting.Tagged.Checks
+import all Silmaril.SSA.SQLite.LLVMLifting.Tagged.MLIR
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 

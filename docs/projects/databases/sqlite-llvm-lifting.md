@@ -91,8 +91,8 @@ arguments and checks the per-input guards. `Binding.compile?` yields the
 existing typed scalar-ABI target. `catalog_checked` and `catalog_compilation`
 check all 19 interfaces and identify the sole compilation failure.
 
-- `length_of_live` derives the offset-24 guard from a live 32-byte,
-  eight-aligned `sqlite3_str`. `ready_of_within` generalizes the argument
+- `length_of_live` derives the offset-24 guard from a live 32-byte
+  `sqlite3_str` with eight-byte alignment. `ready_of_within` generalizes the argument
   to aligned, contained accesses in a live allocation.
 - `fileSize_of_live` uses the 80-byte `MemJournal` behind a
   `sqlite3_file` handle and an eight-byte `sqlite_int64` output.
@@ -106,6 +106,15 @@ inputs. A matching pointer tag alone cannot prove a cast valid, authorize
 a dereference or establish a lock invariant. The [negative tests](../../../Silmaril/SSA/SQLite/LLVMLifting/Tagged/Checks.lean)
 include well-formed interfaces that have identical ABI erasures but use
 the wrong pointee type.
+
+[`Tagged.MLIR`](../../../Silmaril/SSA/SQLite/LLVMLifting/Tagged/MLIR.lean)
+compares the four functions directly with the
+[native SQLite MLIR programs](../../../Silmaril/SSA/MLIR/SQLite/Thms.lean).
+`length_mlir` uses at least three blocks of fuel and `fileSize_mlir` at
+least one. A denied access remains denied. A successful LLVM return packs
+the same bits and heap into a completed MLIR result. `version_mlir`
+compares the closed scalar results. `enter_mlir` compares one block and
+the entire finite trace and post-state for the same handler.
 
 ## Defined executions
 
@@ -185,6 +194,7 @@ and compares the generated fixture file byte for byte.
 python3 scripts/sqlite-llvm-lifting/replay.py
 lake build --wfail +Silmaril.SSA.SQLite.LLVMLifting.Examples.Checks \
   +Silmaril.SSA.SQLite.LLVMLifting.Tagged.Checks \
+  +Silmaril.SSA.SQLite.LLVMLifting.Tagged.MLIR \
   +Silmaril.Elf.Corpus.SqliteNativeCompilers.LLVMLifting.Thms
 lake env lean -DwarningAsError=true scripts/sqlite-llvm-lifting/Audit.lean
 ```
