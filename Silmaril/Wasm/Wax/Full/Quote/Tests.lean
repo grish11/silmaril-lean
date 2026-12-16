@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Quote.Elab
 public import Silmaril.Wasm.Wat.Quote.Elab
 public import Silmaril.Wasm.Wat
+import Silmaril.Wasm.Validation.Check.Validate
 meta import Silmaril.Wasm.Wax.Full.Fragment.Defs
 meta import Silmaril.Wasm.Binaryen.Exe.CoreInputCheck
 meta import Silmaril.Wasm.Validation.Check.Validate
@@ -21,6 +22,17 @@ example : core = wax%[core] "fn f() -> i32 { 1; }" := rfl
 example : tree = (wax%[ast] "fn f() -> i32 { 1; }" : List _) := rfl
 example : core = wat% "(func (result i32) i32.const 1)" := rfl
 #guard (Fragment.retractModule tree).isSome
+
+-- The raw module is the same for both frontends. The validator supplies the typing proof.
+def yieldTag := wax%[core] "tag yield(i32);"
+example : yieldTag = wat% "(tag $yield (param i32))" := rfl
+example : Wasm.Validation.ModuleOk yieldTag ⟨[], []⟩ :=
+  Wasm.Validation.validate?_sound (by decide +kernel)
+
+-- Add a result to the tag's signature without requiring either frontend to accept it.
+example : Wasm.Validation.validate?
+    { yieldTag with types := (wat% "(type (func (param i32) (result i32)))").types } = none := by
+  decide +kernel
 
 example : (wax%[ast] "\nfn λ() {}").map (·.loc) = [⟨1, 11⟩] := rfl
 example : wax%[ast] "\nfn λ() {}" = wax%[ast] r#"

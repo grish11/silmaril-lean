@@ -175,6 +175,43 @@ inlining in the ambient label vocabulary. `Inlined.sat_program` and
 with premises. This uses the supplied dominance evidence without having
 to rename it. It does not give a substitution operation on raw programs.
 
+## Ordered presentations
+
+The optional [Presented](../../../Silmaril/SSA/CalculusInstitution/Presented.lean)
+header combines an equation action `Q` with an existing split term
+presentation `P`. `Q.present P` expands a whole equation, applies
+the signature map, then quotes the result. `Action.map_eq_iff` shows
+this is the unique image with the required expansion. `expand_inline`
+and `presentedIso` compare the ordered and expanded ambient equations,
+naturally in signature maps. The isomorphism fixes the model category.
+
+Import [IndexedAmbient](../../../Silmaril/SSA/CalculusInstitution/IndexedAmbient.lean)
+for [ordered calculi](ssa-indexed-krishnaswami.md) and
+[SSA programs](ssa-indexed-regions.md). It reuses their profiles, term
+classes and compiler. The common ordered family is indexed by `Fin n`.
+Product and sum types at zero are unit and zero. At one the type is
+unchanged. From two onward the fold associates to the right without
+padding. No theorem here changes the padded SSA exit record.
+
+* `IndexedAmbient.iter`, `pure` and `lab` take a dialect and a family
+  of backgrounds. `ambient` and `expansionIso` work with any compatible
+  semantics. `entails_inline` compares consequence with the linked
+  institution of `SSA.Indexed`.
+* `compile` translates a linked indexed program equation into an
+  equation on ambient control classes. `expand_compile` gives its exact
+  binary image. `compile_map` proves that profile change commutes with
+  compilation. `sat_compile` and `entails_compile` allow arbitrary
+  links and premises. `sat_compile_iso` also allows an isomorphism
+  between the model testing the program and the one testing the controls.
+  `compileIsos` bundles this translation as an institution comorphism
+  over the raw profiles. It retains all arrows of the model groupoids.
+
+Term classes here identify identical expansions. A separate quotient,
+`Action.quotientEquiv`, can identify linked sentences with identical
+inlined equations. Neither quotient identifies operands merely because
+they agree in every model. No action on the original mixed spellings
+or the coarser graph quotient is required.
+
 ## Translation and provability
 
 * [Inlining](../../../Silmaril/SSA/CalculusInstitution/InlineThms.lean)
@@ -273,4 +310,6 @@ lake build --wfail +Silmaril.SSA.CalculusInstitution.Native +Silmaril.SSA.Calcul
 lake env leanchecker --fresh Silmaril.SSA.CalculusInstitution.Native
 lake env leanchecker --fresh Silmaril.SSA.CalculusInstitution.Examples
 lake env leanchecker --fresh Silmaril.SSA.CalculusInstitution.Diagram
+lake build --wfail +Silmaril.SSA.CalculusInstitution.IndexedAmbient
+lake env leanchecker --fresh Silmaril.SSA.CalculusInstitution.IndexedAmbient
 ```

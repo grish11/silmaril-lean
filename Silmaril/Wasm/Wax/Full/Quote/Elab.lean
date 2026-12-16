@@ -16,11 +16,16 @@ result type. An incompatible concrete expectation is an error before parsing.
 
 * `Full.Module Loc` is exactly `Full.parseString`'s unspecialized AST, including identifier
   and instruction spans, attributes, hints and literal spellings where the parser keeps them.
-* `Wasm.Module` requires no open conditions. `Pipeline.toOutput {}` lowers, resolves and
-  validates the target. There are no command-line defines or feature overrides. Source
-  feature declarations apply. `Bridge.toCoreModule` projects the payload. Its layout,
-  output encoding, debug names, hints and other side metadata are discarded. There is no
+* `Wasm.Module` is raw Core 3 syntax. `Pipeline.toOutput {}` lowers, resolves and checks
+  the WAX target. Conditions must be closed. There are no command-line defines or feature
+  overrides. Source feature declarations apply. `Bridge.toCoreModule` projects the payload.
+  Layout, output encoding, debug names, hints and other side metadata are discarded. There is no
   binary emission or decoding, configuration enumeration or intrinsic typing witness.
+
+The WAX target check can admit a tag declaration such as `tag yield(i32) -> i32;`.
+Core 3 requires tag signatures to have no results. Projection does not run the Core
+validator. To prove `Validation.ModuleOk m mt`, import `Silmaril.Wasm.Validation.Check.Validate`
+and apply `Validation.validate?_sound` to a proof of `Validation.validate? m = some mt`.
 
 Only a Lean string literal is accepted. Raw multiline strings keep indentation and newlines.
 Lean highlights the literal. Inner spans index its decoded UTF-8 bytes, starting at zero with
@@ -67,7 +72,8 @@ private def lowerCore (ast : Full.Module Loc) : TermElabM Lean.Expr := do
   | .error (.feature name) => throwError "wax%: outside Core 3 projection: {name}"
   | .error e => throwError "wax%: Core 3 projection failed: {repr e}"
 
-/-- Quote a full WAX literal. Use a concrete expected type or an explicit selector. -/
+/-- Quote a full WAX literal. Use a concrete expected type or an explicit selector.
+The Core target returns raw `Wasm.Module` syntax. Check it separately with `Validation.validate?`. -/
 syntax (name := waxLiteral) "wax%" ("[" (&"ast" <|> &"core") "]")? term:max : term
 
 @[term_elab waxLiteral]
