@@ -20,15 +20,15 @@ open scoped Silmaril.SSA.PoolBisimCounter
 /-- The instruction takes an amount and returns the amount added. -/
 abbrev sig : ActSig := ⟨Unit, fun _ => ℕ, fun _ => ℕ⟩
 
-def add (n : ℕ) : sig.Act := ⟨(), n⟩
+def inc (n : ℕ) : sig.Act := ⟨(), n⟩
 
 def machine : Machine ℤ sig ℕ where
   step a w := some {Res.mk ∅ (a.arg, w + a.arg)}
 
 /-- Split the argument into two amounts and add the two returned values. -/
 noncomputable def code : Code sig sig := fun a =>
-  Tree.bind (Tree.op (add (a.arg / 2))) fun x =>
-  Tree.bind (Tree.op (add (a.arg - a.arg / 2))) fun y =>
+  Tree.bind (Tree.op (inc (a.arg / 2))) fun x =>
+  Tree.bind (Tree.op (inc (a.arg - a.arg / 2))) fun y =>
   Tree.ret (x + y)
 
 /-- The client chooses the starting resources for each argument. -/

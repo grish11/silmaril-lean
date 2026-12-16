@@ -31,8 +31,8 @@ theorem noInvent : machine.NoInvent := by
   exact supp_subset (fun _ _ => rfl)
 
 private theorem fixed_tail (π : FinPerm ℤ) (n x : ℕ) :
-    π • (Tree.bind (Tree.op (R := sig.R) (add n)) fun y => Tree.ret (x + y)) =
-      Tree.bind (Tree.op (R := sig.R) (add n)) fun y => Tree.ret (x + y) := by
+    π • (Tree.bind (Tree.op (R := sig.R) (inc n)) fun y => Tree.ret (x + y)) =
+      Tree.bind (Tree.op (R := sig.R) (inc n)) fun y => Tree.ret (x + y) := by
   rw [Tree.smul_bind, Tree.smul_op]
   simp only [Tree.smul_ret]
   rfl
@@ -41,7 +41,7 @@ theorem natural : Natural (𝔸 := ℤ) code := by
   intro π a
   unfold code
   rw [Tree.smul_bind, Tree.smul_op]
-  exact congrArg (Tree.bind (Tree.op (R := sig.R) (add (a.arg / 2))))
+  exact congrArg (Tree.bind (Tree.op (R := sig.R) (inc (a.arg / 2))))
     (funext fun x => (fixed_tail π (a.arg - a.arg / 2) x).symm)
 
 theorem path (a : sig.Act) (h : ℕ) (D : Finset ℤ) :
@@ -51,11 +51,11 @@ theorem path (a : sig.Act) (h : ℕ) (D : Finset ℤ) :
   let j := a.arg - i
   have sum : i + j = a.arg := Nat.add_sub_of_le (Nat.div_le_self _ _)
   unfold code
-  refine .more (known h) (fun π _ z => fixed_tail π j z) (updates (add i) h)
+  refine .more (known h) (fun π _ z => fixed_tail π j z) (updates (inc i) h)
     (.inr (known _)) ?_
-  have st : Updates machine (add j) (h + i) j (h + a.arg) := by
+  have st : Updates machine (inc j) (h + i) j (h + a.arg) := by
     rw [← sum, ← Nat.add_assoc]
-    exact updates (add j) (h + i)
+    exact updates (inc j) (h + i)
   exact .last (known _) (fun π _ y => Tree.smul_ret π _) st (congrArg Tree.ret sum)
 
 theorem post_support (P : sig.Act → Set ℕ) (a : sig.Act) :
