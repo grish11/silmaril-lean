@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FixIgnores.Defs
 import Silmaril.Proofs.SSA.FixIgnores.Deterministic
+import Silmaril.Proofs.SSA.FixIgnores.General
 
 /-! # Neel Krishnaswami’s fix-ignores rule, theory §5.5 (M9) -/
 
@@ -31,6 +32,14 @@ theorem den_onBack (Q : Assn I (A :: Γ)) (t : RTm I Γ (.prod k (.arr A)) (.lab
     (γ : I.env Γ) :
     (onBack Q t).den γ = fun x => Tree.bind (t.den γ x) (Machine.hat ((entry Q).den γ)) :=
   Proofs.den_onBack Q t γ
+
+/-- A successful refill preserves the label argument and replaces a Q-part
+without changing the remainder of the state. -/
+theorem entry_remainder {Q : Assn I (A :: Γ)} (hW1 : NomSepAlg.W1 𝔸 W) (hd : Precise Q)
+    {γ : I.env Γ} {x z : I.ty A} {w v : W} {B : Finset 𝔸}
+    (hex : I.M.Exits ((entry Q).den γ x) w B z v) :
+    z = x ∧ ∃ u p q, Join u p w ∧ Join u q v ∧ p ∈ Q.sat (γ, x) ∧ q ∈ Q.sat (γ, x) :=
+  Proofs.entry_remainder hW1 hd hex
 
 /-- The effect supplied by the exhale and inhale rules lacks nb. -/
 theorem havoc_effect_not_nb (ε : Fx) : ¬ (Fx.detNb.both (Fx.none.both ε)).nb :=
@@ -87,5 +96,28 @@ theorem fix_ignores_det {m : Mode} {φ : Fx}
     (det : φ.det) (eq : AgreeLab (onBack Q t) (hv Q (onBack Q t)) (inv P Q)) :
     EqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q) :=
   Proofs.fix_ignores_det hE hI hW1 hW2 hd hs ht det eq
+
+omit hW2 in
+/-- Havoc followed by any label has the same outcomes at the source and
+at each of the concrete successors of the havoc. -/
+theorem out_reset (t : RTm I Γ l (.lab (.arr A))) {γ : I.env Γ}
+    {x z : I.ty A} {w v : W} {B : Finset 𝔸} (ex : I.M.Exits ((entry Q).den γ x) w B z v) :
+    I.M.out ((hv Q t).den γ x) w = I.M.out ((hv Q t).den γ z) v :=
+  Proofs.out_reset hE hI hW1 hd t ex
+
+/-- New simulation for precise havoc. Neither loop needs to be deterministic. -/
+theorem simulate (ht : TypLab (.prod K (inv P Q)) t (inv P Q))
+    (eq : AgreeLab (onBack Q t) (hv Q (onBack Q t)) (inv P Q))
+    (γ : I.env Γ) (x : I.ty A) :
+    I.M.Agree (Tree.dagger (t.den γ) x)
+      (Tree.bind ((entry Q).den γ x) (Tree.dagger ((onBack Q t).den γ))) ((inv P Q).at γ x) :=
+  Proofs.simulate hE hI hW1 hW2 hd ht eq γ x
+
+/-- Semantic fix-ignores for partial, possibly nondeterministic loops.
+There is no effect, progress, termination or syntactic derivability premise. -/
+theorem fix_ignores (hs : TypLab L s K) (ht : TypLab (.prod K (inv P Q)) t (inv P Q))
+    (eq : AgreeLab (onBack Q t) (hv Q (onBack Q t)) (inv P Q)) :
+    EqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q) :=
+  Proofs.fix_ignores hE hI hW1 hW2 hd hs ht eq
 
 end Silmaril.SSA.FixIgnores
