@@ -1,6 +1,7 @@
 module
 
 import Silmaril.SSA.IndexedParallel.Lower.Thms
+import Mathlib.Algebra.BigOperators.Fin
 
 /-! # A lower-tier observation can distinguish both branch order and bracketing. -/
 
@@ -106,6 +107,64 @@ theorem selected_log :
 example (z : Term .case .indexed sig Γ .nil empty) :
     (Term.switch LetParCase.hasCase Profile.indexed.nil Fin.elim0 z (fun i => i.elim0)
       (B := number)).expand = z.expand.abort (h := LetParCase.hasCase) := rfl
+
+namespace Comparisons
+
+/-- The identity monad supplies no iteration on arbitrary loops. -/
+def pairing : Elgot.ParallelPairing Id where
+  pair a b := (a, b)
+  natural _ _ _ _ := rfl
+  swap _ _ := rfl
+  assoc _ _ _ := rfl
+  rightUnit _ := rfl
+
+abbrev total : Model D sig where
+  M := Id
+  par := pairing.pair
+  instr := @InstructionModel.mk _ _ _ _ sig.hasTy fun i _ => i
+
+abbrev optional : Model D sig where
+  M := Option
+  par a b := do return (← a, ← b)
+  instr := @InstructionModel.mk _ _ _ _ sig.hasTy fun i _ => some i
+
+/-- A non-identity strict model arrow. -/
+def embed : total ⟶ optional where
+  app x := some x
+  monadHom := .mk' (fun _ => rfl) (fun _ _ => rfl)
+  map_par _ _ := rfl
+  map_instr _ _ := rfl
+
+example : some (selected.eval (Control.case D Id) total γ ρ) =
+    selected.eval (Control.case D Id) optional γ ρ :=
+  Term.eval_hom (by decide) (Control.case D Id) embed selected γ ρ
+
+example : (selected.eval (Control.case D Id) logModel γ ρ).run [] =
+    (((3 : Nat), (2 : Nat)), [3, 0, 1, 0, 2]) := by
+  rw [Term.eval_expand (by decide)]
+  exact selected_log
+
+example : (first.eval (Control.seq D Id) (logModel.reduct merge) γ ρ).run [] =
+    ((7 : Nat), [0, 7, 0, 7]) := by
+  rw [← Term.eval_reduct (by decide), Term.eval_expand (by decide)]
+  rfl
+
+def widths : Fin 3 → Nat := ![2, 0, 1]
+def layout : (Σ i, Fin (widths i)) ≃ Fin 3 :=
+  finSigmaFinEquiv.trans (finCongr (by decide))
+
+abbrev rows (i : Fin 3) := result (block types layout i)
+abbrev branches : Branches .seq sig Γ .nil types := fun i => (args i).expand
+
+/-- Each of the three possible shapes of a row occurs, including a missing
+middle field. The body may look at all three rows in the grouped scope. -/
+theorem regroup_total (b : Expr .seq sig Γ (scope .nil rows).2 number) :
+    ((LetPar.observation Γ D).obj sig).Sat total
+      ((letPar rows (fun i => gather (block types layout i)
+        (fun j => branches (layout ⟨i, j⟩))) b).equate (letPar types branches (groupBody .nil types layout b))) :=
+  sat_regroup (by decide) (Control.seq D Id) total pairing rfl types branches layout b
+
+end Comparisons
 
 namespace Interfaces
 
