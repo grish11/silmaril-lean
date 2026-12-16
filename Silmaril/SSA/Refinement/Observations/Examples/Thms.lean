@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Refinement.Observations.Examples.Defs
 import Silmaril.Proofs.SSA.Refinement.Observations.Blocked
+import Silmaril.Proofs.SSA.Refinement.Observations.Obstruction
 
 /-!
 # Testing open-pool refinement in Neel Krishnaswami's token machine
@@ -35,5 +36,22 @@ theorem strict :
     ¬ LeRev (mach ℕ) sem ∅ (Tree.ret PUnit.unit) (wait (Tree.ret PUnit.unit)) owned ∧
     ¬ Order (mach ℕ) sem {dead} (fun _ => ∅) ∅ (wait (Tree.ret PUnit.unit)) (Tree.ret PUnit.unit) owned :=
   Proofs.strict
+
+/-- With either test, no singleton observer can distinguish these continuations. -/
+theorem wait_order (hd : Supports (↑D : Set ℕ) d) (hf : Supports (↑D : Set ℕ) f) :
+    Order (mach ℕ) sem {dead, outTest} (fun _ => ∅) D (wait d) (wait f) owned :=
+  Proofs.wait_order hd hf
+
+/-- Even a separating family of dead-state tests can fail P3.
+The finished sibling has no resources but makes the outbox nonempty. -/
+theorem obstruction :
+    Separates {dead, outTest} ∧ ¬ Factors {dead, outTest} ∧
+    Order (mach ℕ) sem {dead, outTest} (fun _ => ∅) ∅ (wait ⊥) (wait (Tree.ret PUnit.unit)) owned ∧
+    Known idle {0, 1} (withResult (wait ⊥)) PUnit.unit ∧
+    GoodRev (mach ℕ) sem {0, 1} (withResult (wait ⊥)) (idle.part PUnit.unit) ∧
+    (withResult (wait ⊥)).pool.val 0 = some (wait ⊥, owned) ∧
+    ¬ PoolOrder (mach ℕ) sem {dead, outTest} idle {0, 1} (withResult (wait ⊥))
+      ((withResult (wait ⊥)).setThr 0 (wait (Tree.ret PUnit.unit)) owned) .unit :=
+  Proofs.obstruction
 
 end SSA.Refinement.Observations.Examples

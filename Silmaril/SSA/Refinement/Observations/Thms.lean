@@ -42,6 +42,13 @@ theorem Order.trans {c'' : Tree (thrSigF A F S).R X}
     Order M sem tests Sp s c c'' p :=
   Proofs.trans h k
 
+/-- Comparisons persist on dropping tests. -/
+theorem Order.restrict {smaller : Set (Test A S W F X)}
+    (h : Order M sem tests Sp s c c' p) (sub : smaller ⊆ tests) :
+    Order M sem smaller Sp s c c' p :=
+  ⟨h.base, fun E _ D q t T o hd hk ho hf P hp =>
+    h.extra E D q t T o hd hk ho hf P (sub hp)⟩
+
 /-- With no tests the order is exactly the original four observations on the revised domain. -/
 theorem empty_iff : Order M sem ∅ Sp s c c' p ↔ LeSRev M sem Sp s c c' p :=
   ⟨Order.base, fun h => ⟨h, fun _ _ _ _ _ _ _ _ _ _ _ _ hp => False.elim hp⟩⟩
