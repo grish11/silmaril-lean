@@ -74,7 +74,7 @@ inductive Entails (A : Sequents D) : {Δ : List D.Kind} → Form D Δ → Form D
       Entails A (U.ex.star F) (U.star F.up).ex
   | value {Δ : _} {Γ B} {v w : Tm S .pure Γ B}
       (args : ∀ {T}, Var Γ T → Expr D Δ (.inl T)) :
-      VEqv v w → Entails A .top (.eq (.value v args) (.value w args))
+      VEqv v w → Entails A .top (.eq (.pure v args) (.pure w args))
   | cell {Δ : _} (l : Expr D Δ (.inl D.loc)) (v w : Expr D Δ (.inl D.val)) (F : Form D Δ) :
       Entails A (((Form.cell l v).star .top).meet ((Form.cell l w).star F))
         (((Form.eq v w).meet (.cell l w)).star F)

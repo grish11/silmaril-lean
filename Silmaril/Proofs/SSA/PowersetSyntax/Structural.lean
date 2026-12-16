@@ -145,7 +145,7 @@ private theorem frame_clause (h : Clause A H Δ ρ U Q) (F : Form D Δ) :
     rw [← frame_up] at b
     exact strengthen (quantify b) (frame_hide _ _)
 
-private theorem frame_block (h : Block A H Δ ρ U Q) (F : Form D Δ) :
+theorem frame_block (h : Block A H Δ ρ U Q) (F : Form D Δ) :
     Block A H Δ ρ (frame P U F) (frame (.lab L) Q F) := by
   obtain ⟨V, k, c⟩ := h
   refine strengthen ?_ (frame_mono k F)

@@ -50,7 +50,7 @@ def Names.extend (ρ : Names D Γ Δ) : Names D (B :: Γ) (.inl B :: Δ) where
     | .s x => .next (ρ.get x)
 
 def Names.value (ρ : Names D Γ Δ) (v : Tm S .pure Γ B) : Expr D Δ (.inl B) :=
-  .value v (fun x => .var (ρ.get x))
+  .pure v (fun x => .var (ρ.get x))
 
 /-- A path to an arrow in a label record. The empty record has no paths. -/
 inductive Path {β : Type} : LTy β → Type

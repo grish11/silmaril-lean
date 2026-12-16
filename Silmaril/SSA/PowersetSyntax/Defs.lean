@@ -55,6 +55,14 @@ inductive Expr (D : Language S) (Δ : List D.Kind) : D.Kind → Type
       Expr D Δ (.inl A)
   | call {Ξ : List D.Kind} {a : D.Kind} (f : D.Func Ξ a) (args : ∀ {b}, Slot Ξ b → Expr D Δ b) : Expr D Δ a
 
+/-- In particular a program variable *is* its argument, not a second
+copy of the corresponding logical variable. -/
+def Expr.pure (v : Tm S .pure Γ A) (args : ∀ {B}, Var Γ B → Expr D Δ (.inl B)) :
+    Expr D Δ (.inl A) :=
+  match v with
+  | .var x => args x
+  | _ => .value v args
+
 abbrev Sub (D : Language S) (Δ Ξ : List D.Kind) := ∀ {a}, Slot Δ a → Expr D Ξ a
 
 def Expr.sub {a : D.Kind} (σ : Sub D Δ Ξ) : Expr D Δ a → Expr D Ξ a
@@ -69,6 +77,8 @@ def Expr.up (e : Expr D Δ a) : Expr D (b :: Δ) a := e.sub (Rename.sub Slot.nex
 def Sub.lift (σ : Sub D Δ Ξ) : Sub D (a :: Δ) (a :: Ξ)
   | _, .here => .var .here
   | _, .next x => (σ x).up
+
+def Sub.nil : Sub D [] Δ := fun x => nomatch x
 
 def Sub.cons (e : Expr D Ξ a) (σ : Sub D Δ Ξ) : Sub D (a :: Δ) Ξ
   | _, .here => e
