@@ -38,10 +38,9 @@ theorem plain (hp : P.Entails (ready I Γ)) (L : LTyR I Γ Exit) :
     rw [show (realize I silent).den γ = ⊥ from spin_den γ]
     exact outset γ inv hw
 
-private theorem by_right
-    (hp : (P.wk.and (.inrTop (.pop () .unit))).Entails (ready I (.unit :: Γ))) :
-    EqReg (.arr .unit .top .none) (realize I (tested active)) (realize I (tested silent)) P := by
-  let t : Tm sig .pure Γ (.sum .unit .unit) := .pop () .unit
+theorem by_right (t : Tm sig .pure Γ (.sum .unit .unit))
+    (hp : (P.wk.and (.inrTop t)).Entails (ready I (.unit :: Γ))) :
+    EqReg (.arr .unit .top .none) (realize I (branch t active)) (realize I (branch t silent)) P := by
   have a := plain (I := I) (P := P.wk.and (.inrTop t))
     hp (.arr .unit .top .none)
   have b : EqReg (I := I) (.arr .unit .top .none) (.app .stoup .unit) (.app .stoup .unit)
@@ -51,7 +50,7 @@ private theorem by_right
 
 theorem tested_eq (hp : P.Entails (ready I Γ)) :
     EqReg (.arr .unit .top .none) (realize I (tested active)) (realize I (tested silent)) P :=
-  by_right (fun δ _ h => hp δ.1 h.1)
+  by_right (Tm.pop (S := sig) () .unit) (fun δ _ h => hp δ.1 h.1)
 
 /-- A fault or an empty outcome set on entry cannot simulate bottom. -/
 private theorem necessary {γ : I.env Γ} {w : W}
@@ -76,7 +75,7 @@ theorem tested_iff :
       right
       intro w
       have hh := (eqReg_iff.mp h).2.2 .unit w trivial emp w (join_emp w)
-      simp only [tested, realize, RTm.den, Model.val, he] at hh
+      simp only [tested, branch, realize, RTm.den, Model.val, he] at hh
       rw [show (realize I (silent (Γ := [.unit]))).den (.unit, x) = ⊥ from spin_den (Γ := [.unit]) (.unit, x)] at hh
       exact necessary hh
   · rintro (he | h)
@@ -86,7 +85,7 @@ theorem tested_iff :
         have ee : I.val t γ.1 = Sum.inr γ.2 := hy
         simp only [t, Model.val, he] at ee
         cases ee
-      exact by_right hp
+      exact by_right t hp
     · exact tested_eq (ready_all h)
 
 end Silmaril.SSA.AssertionFlowcharts.ActiveLoop.Proofs

@@ -39,16 +39,13 @@ theorem different (γ : model.env Γ) (i : ℕ) :
   rw [show (realize I ActiveLoop.silent).den γ = ⊥ from spin_den γ]
   exact ⟨_, .bot ..⟩
 
-private theorem test_right (γ : model.env Γ) (r : Reg sig (.unit :: Γ) Exit) :
-    (realize I (tested r)).den γ = (realize I r).den (γ, .unit) := by
-  simp only [tested, realize, RTm.den, Model.val]
-
-theorem separates (e : EffAlg I) {L : LTyR I Γ Exit} {P : Assn I Γ}
-    (hp : ∃ γ, (P.sat γ).Nonempty) :
-    ¬ ∃ d : Der (specs I) e (.eqReg L (realize I (tested active)) (realize I (tested ActiveLoop.silent)) P),
+theorem branch_separates (e : EffAlg I) {L : LTyR I Γ Exit} {P : Assn I Γ}
+    (t : Tm sig .pure Γ (.sum .unit .unit))
+    (hp : ∃ γ, (P.sat γ).Nonempty ∧ model.val t γ = .inr .unit) :
+    ¬ ∃ d : Der (specs I) e (.eqReg L (realize I (branch t active)) (realize I (branch t ActiveLoop.silent)) P),
       ControlEq d := by
   rintro ⟨_, h⟩
-  obtain ⟨γ, w, hw⟩ := hp
+  obtain ⟨γ, ⟨w, hw⟩, ht⟩ := hp
   obtain ⟨b, pass⟩ := invariant h
   let i := b + (supp (𝔸 := ℕ) γ).sup id + 1
   have large : b ≤ i := by dsimp [i]; omega
@@ -57,8 +54,42 @@ theorem separates (e : EffAlg I) {L : LTyR I Γ Exit} {P : Assn I Γ}
     have le : a ≤ (supp (𝔸 := ℕ) γ).sup id := Finset.le_sup (f := id) ha
     exact Finset.mem_range.mpr (by dsimp [i]; omega)
   have eq := pass b le_rfl γ w hw i large small
-  rw [test_right, test_right] at eq
+  simp only [branch, realize, RTm.den, ht] at eq
   exact different (Γ := .unit :: Γ) (γ, .unit) i eq
+
+/-- In the changing model the control equation exists exactly when
+the test never enters the loop on admissible inputs. -/
+theorem branch_control_iff (e : EffAlg model) (v : Tm sig .pure Γ (.sum .unit .unit))
+    (P : Assn model Γ) (φ : Fx) :
+    (∃ d : Der (specs model) e (.eqReg (.arr .unit .top φ)
+      (realize model (branch v active)) (realize model (branch v ActiveLoop.silent)) P), ControlEq d) ↔
+    ∀ γ, (P.sat γ).Nonempty → model.val v γ = .inl .unit := by
+  constructor
+  · intro d γ hw
+    cases ht : model.val v γ with
+    | inl _ => rfl
+    | inr _ => exact (branch_separates e v ⟨γ, hw, ht⟩ d).elim
+  · intro h
+    have hp : (P.wk.and (.inrTop v)).Entails .bot := by
+      rintro ⟨γ, x⟩ w ⟨hw, he⟩
+      exact Sum.inl_ne_inr ((h γ ⟨w, hw⟩).symm.trans he)
+    let L : LTyR model Γ Exit := .arr .unit .top .one
+    have j : Der (specs model) e (.reg .part L.wk (.app .stoup .unit)
+        (P.wk.and (.inlTop v)) e.one) :=
+      (Der.app .stoup .unit (Fx.one_le _)).conseq (fun _ _ _ => trivial)
+    have d : ∃ d : Der (specs model) e (.eqReg L
+        (realize model (branch v active)) (realize model (branch v ActiveLoop.silent)) P), ControlEq d :=
+      ⟨_, (ControlEq.reflReg (d1 := j)).congCase
+        (ControlEq.botEq.conseqEq (h2 := hp)) (h1 := fun _ => rfl)⟩
+    obtain ⟨d₁, q⟩ := d
+    exact ⟨_, q.effEq (d1 := d₁) (L' := .arr .unit .top φ) (h2 := rfl)⟩
+
+theorem separates (e : EffAlg I) {L : LTyR I Γ Exit} {P : Assn I Γ}
+    (hp : ∃ γ, (P.sat γ).Nonempty) :
+    ¬ ∃ d : Der (specs I) e (.eqReg L (realize I (tested active)) (realize I (tested ActiveLoop.silent)) P),
+      ControlEq d := by
+  obtain ⟨γ, hw⟩ := hp
+  exact branch_separates e (Tm.pop (S := sig) () .unit) ⟨γ, hw, by simp only [Model.val]⟩
 
 theorem active_units : unitActions (tested (Γ := []) active) :=
   ⟨trivial, trivial, trivial, ⟨rfl, rfl⟩, trivial⟩
