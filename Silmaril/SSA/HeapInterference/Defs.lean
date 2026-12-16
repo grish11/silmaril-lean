@@ -48,6 +48,24 @@ def write (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (n : ℕ) : Region �
 def refill (p q : Option ℕ) (r : Region 𝔸) : Region 𝔸 :=
   .exhale .unit (cell 𝔸 p).wk (.inhale .unit (cell 𝔸 q).wk.wk r.wk.wk)
 
+/-- Replacement with one fresh name and a bound unit result. The name does not
+occur in the final heap predicate. -/
+def specification (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (m n : ℕ) : Region 𝔸 :=
+  .exhale .unit (cell 𝔸 (some m)).wk
+    (.new (.inhale .unit (cell 𝔸 (some n)).wk.wk.wk (.app .stoup (.var .z))))
+
+/-- The competitor as a region of the same language. -/
+def competitor (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] : Region 𝔸 :=
+  .inhale .unit (cell 𝔸 (some 0)).wk (.app .stoup (.var .z))
+
+/-- A typed failure of a region equation at the indicated input and exact exit. -/
+structure Counterexample (p : Option ℕ) (n : ℕ) (r s : Region 𝔸) : Prop where
+  left : ∃ ε, CDer (specs 𝔸) (eff 𝔸) (ax 𝔸)
+    (.reg .part (target 𝔸 n) r (liftA (thr 𝔸) (cell 𝔸 p)) ε)
+  right : ∃ ε, CDer (specs 𝔸) (eff 𝔸) (ax 𝔸)
+    (.reg .part (target 𝔸 n) s (liftA (thr 𝔸) (cell 𝔸 p)) ε)
+  separated : ¬ PoolEqAt r s (liftA (thr 𝔸) (cell 𝔸 p))
+
 /-- The unit-indexed heap predicate at the actual address. -/
 def family (l : 𝔸) : Option ℕ → Fam 𝔸 PUnit (Heap 𝔸)
   | none => ptAnyF l
