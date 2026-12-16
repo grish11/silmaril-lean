@@ -112,7 +112,7 @@ private theorem writes (h : FairPools.Spin.Tick root (queued root a x) (.inl a) 
 
 theorem flag_publishes (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak) :
     ∃ a t b, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
-      0 < b ∧ p.state (t+1) = afterWrite root a x b := by
+      0 < b ∧ p.state (t + 1) = afterWrite root a x b := by
   have hi := p.tick 0
   rw [h0] at hi
   obtain ⟨a, ha, hx, hn, hs⟩ := first hi

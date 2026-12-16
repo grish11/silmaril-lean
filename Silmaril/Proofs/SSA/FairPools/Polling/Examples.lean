@@ -33,11 +33,11 @@ private def alternating (x : A) (h : root ≠ a) : Trace root PUnit where
 theorem stale_forever (h : root ≠ a) :
     ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x 1) ∧
       p.fair .strong ∧ p.latest ∧ Signalled p x ∧
-      (∀ k, p.pick (2*k) = Thr.main ∧ p.pick (2*k+1) = .inl a) ∧
+      (∀ k, p.pick (2 * k) = Thr.main ∧ p.pick (2 * k + 1) = .inl a) ∧
       ∀ f, Samples p Thr.main x f → ¬ Propagates p x f := by
   let p := alternating x h
   have ho : Signalled p x := signalled h (fun _ => ⟨false, rfl⟩)
-  have hp (k : ℕ) : p.pick (2*k) = Thr.main ∧ p.pick (2*k+1) = .inl a := by
+  have hp (k : ℕ) : p.pick (2 * k) = Thr.main ∧ p.pick (2 * k + 1) = .inl a := by
     simp [p, alternating]
   have hf : p.fair .strong := by
     intro i he k
@@ -48,7 +48,7 @@ theorem stale_forever (h : root ≠ a) :
   refine ⟨p, fun _ => start_post, hf, fun _ _ _ _ e _ => (nomatch e), ho, hp, fun f hs hm => ?_⟩
   obtain ⟨k, _, _, _, _, _, _, ht⟩ :=
     returns (n := 0) pending (alternatives h).1 (Strong.weak hf) hs hm ho
-  have hn : (p.state (k+1)).pool.tree Thr.main = some (loop x) := pending
+  have hn : (p.state (k + 1)).pool.tree Thr.main = some (loop x) := pending
   rw [unfold_loop] at hn
   exact Tree.ret_ne_node _ _ _ (Option.some.inj (ht.symm.trans hn))
 
@@ -92,7 +92,7 @@ theorem arbitrary_delay (h : root ≠ a) (n : ℕ) :
       (∀ k, k ≤ n → p.state k = afterWrite root a x 1 ∧ p.pick k = Thr.main) ∧
       (∀ k, k < n → f k = some 0) ∧ f n = some 1 ∧
       (∀ k, n < k → (p.state k).pool.tree Thr.main = some (Tree.ret PUnit.unit) ∧
-        p.pick k = .inl a ∧ Sample root (p.state k) (.inl a) x 1 (p.state (k+1))) := by
+        p.pick k = .inl a ∧ Sample root (p.state k) (.inl a) x 1 (p.state (k + 1))) := by
   let p := delayed x h n
   let f k := if k < n then some 0 else if k = n then some 1 else none
   have before (k) (hk : k ≤ n) : p.state k = post root a x false ∧ p.pick k = Thr.main :=
@@ -101,7 +101,7 @@ theorem arbitrary_delay (h : root ≠ a) (n : ℕ) :
     ⟨ite_eq_right hk.not_ge, ite_eq_right hk.not_ge⟩
   have hf : p.fair .strong := by
     intro i hi k
-    obtain ⟨t, ht, he⟩ := hi (max k (n+1))
+    obtain ⟨t, ht, he⟩ := hi (max k (n + 1))
     obtain ⟨hd, hp⟩ := after t (by omega)
     change Eligible root (p.state t) i at he
     rw [hd] at he
@@ -117,9 +117,9 @@ theorem arbitrary_delay (h : root ≠ a) (n : ℕ) :
   have hs : Samples p Thr.main x f := by
     intro k
     rcases lt_trichotomy k n with hk | rfl | hk
-    · rw [show f k = some 0 from ite_eq_left hk, (before k hk.le).1, (before (k+1) hk).1]
+    · rw [show f k = some 0 from ite_eq_left hk, (before k hk.le).1, (before (k + 1) hk).1]
       exact ⟨(before k hk.le).2, old h⟩
-    · rw [last, (before k le_rfl).1, (after (k+1) (by omega)).1]
+    · rw [last, (before k le_rfl).1, (after (k + 1) (by omega)).1]
       exact ⟨(before k le_rfl).2, new h⟩
     · rw [stop k hk, (after k hk).2]
       exact fun he => nomatch he.1
@@ -130,7 +130,7 @@ theorem arbitrary_delay (h : root ≠ a) (n : ℕ) :
     cases he
   refine ⟨p, f, hf, ho, hs, hm, fun k hk => ⟨(before k hk).1.trans start_post, (before k hk).2⟩,
     fun _ hk => ite_eq_left hk, last, fun k hk => ?_⟩
-  rw [(after k hk).1, (after (k+1) (by omega)).1]
+  rw [(after k hk).1, (after (k + 1) (by omega)).1]
   exact ⟨finished, (after k hk).2, child h true⟩
 
 end

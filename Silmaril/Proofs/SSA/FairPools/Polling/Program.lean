@@ -72,9 +72,9 @@ private theorem preserves (hs : Stable a x b c) (h : FairPools.Spin.Tick root c 
 theorem flag_returns (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak)
     (hs : Samples p Thr.main x obs) (hm : Propagates p x obs) :
     ∃ a t b k, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
-      0 < b ∧ p.state (t+1) = afterWrite root a x b ∧ t < k ∧
+      0 < b ∧ p.state (t + 1) = afterWrite root a x b ∧ t < k ∧
       p.pick k = Thr.main ∧ obs k = some b ∧
-      (p.state (k+1)).pool.tree Thr.main = some (Tree.ret PUnit.unit) := by
+      (p.state (k + 1)).pool.tree Thr.main = some (Tree.ret PUnit.unit) := by
   obtain ⟨a, t, b, ha, hx, hn, ht, hp, hb, hd⟩ := flag_publishes h0 hf
   have stays (k) (hk : t+1 ≤ k) : Stable a x b (p.state k) := by
     induction k, hk using Nat.le_induction with
@@ -88,7 +88,7 @@ theorem flag_returns (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak)
     · omega
     · exact heq
   have hw : (p.state 0).mem.WF := by rw [h0]; exact initial_wf _
-  have hu : (p.state (t+1)).pool.tree Thr.main = some (loop x) := by
+  have hu : (p.state (t + 1)).pool.tree Thr.main = some (loop x) := by
     rw [hd]
     exact St.tree_init_main (supported x)
   obtain ⟨k, r, U, hk, hi, hr, hv, he⟩ := returns hu hw hf hs hm ho

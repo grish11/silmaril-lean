@@ -81,10 +81,10 @@ theorem returns {n : ℕ} (ht : (p.state n).pool.tree i = some (loop x))
     (hm : Propagates p x obs) (ho : Signalled p x) :
     ∃ k r U, n ≤ k ∧ p.pick k = i ∧ obs k = some r ∧
       ((p.state k).mem.log x).msg r = some (.num 1, U) ∧
-      (p.state (k+1)).pool.tree i = some (Tree.ret PUnit.unit) := by
+      (p.state (k + 1)).pool.tree i = some (Tree.ret PUnit.unit) := by
   by_contra h
   have loses (k : ℕ) (hk : n ≤ k) (hl : (p.state k).pool.tree i = some (loop x))
-      (hi : p.pick k = i) : (p.state (k+1)).pool.tree i = some (loop x) ∧
+      (hi : p.pick k = i) : (p.state (k + 1)).pool.tree i = some (loop x) ∧
         ∃ r v U, obs k = some r ∧ ((p.state k).mem.log x).msg r = some (v, U) ∧ v ≠ .num 1 := by
     have hx := hs k
     cases e : obs k with

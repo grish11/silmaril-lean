@@ -42,7 +42,7 @@ theorem observes {κ} (ht : c.pool.tree i = some (Tree.node (load x) κ))
 theorem samples (p : Trace root X) (i : Thr A) (x : A) : ∃ f, Samples p i x f := by
   have each (k : ℕ) : ∃ o : Option ℕ, match o with
       | none => ¬ (p.pick k = i ∧ ∃ κ, (p.state k).pool.tree i = some (Tree.node (load x) κ))
-      | some r => p.pick k = i ∧ Sample root (p.state k) i x r (p.state (k+1)) := by
+      | some r => p.pick k = i ∧ Sample root (p.state k) i x r (p.state (k + 1)) := by
     by_cases h : p.pick k = i ∧ ∃ κ, (p.state k).pool.tree i = some (Tree.node (load x) κ)
     · obtain ⟨he, _, ht⟩ := h
       obtain ⟨_, _, r, hr⟩ := observes ht (he ▸ p.tick k)

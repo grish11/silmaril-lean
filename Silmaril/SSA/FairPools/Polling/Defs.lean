@@ -39,7 +39,7 @@ def Sample (root : A) (c : State A X) (i : Thr A) (x : A) (r : ℕ) (d : State A
 def Samples (p : Trace root X) (i : Thr A) (x : A) (obs : ℕ → Option ℕ) : Prop :=
   ∀ k, match obs k with
   | none => ¬ (p.pick k = i ∧ ∃ κ, (p.state k).pool.tree i = some (Tree.node (load x) κ))
-  | some r => p.pick k = i ∧ Sample root (p.state k) i x r (p.state (k+1))
+  | some r => p.pick k = i ∧ Sample root (p.state k) i x r (p.state (k + 1))
 
 /-- Each recorded data read takes the newest message. -/
 def Latest (p : Trace root X) (x : A) (obs : ℕ → Option ℕ) : Prop :=

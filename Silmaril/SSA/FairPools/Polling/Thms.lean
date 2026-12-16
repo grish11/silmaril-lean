@@ -2,12 +2,13 @@ module
 
 public import Silmaril.SSA.FairPools.Polling.Defs
 import Silmaril.Proofs.SSA.FairPools.Polling.Samples
-import Silmaril.Proofs.SSA.FairPools.Polling.Program
-import Silmaril.Proofs.SSA.FairPools.Polling.Publication
-import Silmaril.Proofs.SSA.FairPools.Polling.Examples
-import Silmaril.Proofs.SSA.FairPools.Polling.Steps
-import Silmaril.Proofs.SSA.FairPools.Polling.Flag
 import Silmaril.Proofs.SSA.FairPools.Polling.Loop
+import Silmaril.Proofs.SSA.FairPools.Polling.Flag
+import Silmaril.Proofs.SSA.FairPools.Polling.Publication
+import Silmaril.Proofs.SSA.FairPools.Polling.Program
+import Silmaril.Proofs.SSA.FairPools.Polling.Steps
+import Silmaril.Proofs.SSA.FairPools.Polling.Examples
+import Silmaril.Proofs.SSA.FairPools.Polling.Prefix
 
 /-! # Fair polling of ordinary data in Neel Krishnaswami's release/acquire memory -/
 
@@ -44,8 +45,29 @@ theorem returns {n : ℕ} (ht : (p.state n).pool.tree i = some (loop x))
     (hm : Propagates p x obs) (ho : Signalled p x) :
     ∃ k r U, n ≤ k ∧ p.pick k = i ∧ obs k = some r ∧
       ((p.state k).mem.log x).msg r = some (.num 1, U) ∧
-      (p.state (k+1)).pool.tree i = some (Tree.ret PUnit.unit) :=
+      (p.state (k + 1)).pool.tree i = some (Tree.ret PUnit.unit) :=
   Proofs.returns ht hw hf hs hm ho
+
+/-! ## Every weakly fair execution of the forked program -/
+
+/-- Weak scheduling forces the fresh child to publish, even without read propagation.
+The write may use any positive timestamp. -/
+theorem flag_publishes (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak) :
+    ∃ a t b, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
+      0 < b ∧ p.state (t + 1) = afterWrite root a x b :=
+  Proofs.flag_publishes h0 hf
+
+/-- The parent eventually reads the exact timestamp written by the fresh child.
+No separate hypotheses about publication, memory validity or the child’s reads are needed. -/
+theorem flag_returns (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak)
+    (hs : Samples p Thr.main x obs) (hm : Propagates p x obs) :
+    ∃ a t b k, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
+      0 < b ∧ p.state (t + 1) = afterWrite root a x b ∧ t < k ∧
+      p.pick k = Thr.main ∧ obs k = some b ∧
+      (p.state (k + 1)).pool.tree Thr.main = some (Tree.ret PUnit.unit) :=
+  Proofs.flag_returns h0 hf hs hm
+
+/-! ## Independent counterexamples and arbitrarily delayed success -/
 
 /-- Reach the example state using an actual fresh fork and one child write. -/
 theorem fork_write (root x : A) :
@@ -68,7 +90,7 @@ of its reads, even though scheduling is strongly fair and there are no CAS misse
 theorem stale_forever (h : root ≠ a) :
     ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x 1) ∧
       p.fair .strong ∧ p.latest ∧ Signalled p x ∧
-      (∀ k, p.pick (2*k) = Thr.main ∧ p.pick (2*k+1) = .inl a) ∧
+      (∀ k, p.pick (2 * k) = Thr.main ∧ p.pick (2 * k + 1) = .inl a) ∧
       ∀ f, Samples p Thr.main x f → ¬ Propagates p x f :=
   Proofs.stale_forever h
 
@@ -89,25 +111,17 @@ theorem arbitrary_delay (h : root ≠ a) (n : ℕ) :
       (∀ k, k ≤ n → p.state k = afterWrite root a x 1 ∧ p.pick k = Thr.main) ∧
       (∀ k, k < n → f k = some 0) ∧ f n = some 1 ∧
       (∀ k, n < k → (p.state k).pool.tree Thr.main = some (Tree.ret PUnit.unit) ∧
-        p.pick k = .inl a ∧ Sample root (p.state k) (.inl a) x 1 (p.state (k+1))) :=
+        p.pick k = .inl a ∧ Sample root (p.state k) (.inl a) x 1 (p.state (k + 1))) :=
   Proofs.arbitrary_delay h n
 
-/-- Weak scheduling forces the fresh child to publish, even without read propagation.
-The write may use any positive timestamp. -/
-theorem flag_publishes (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak) :
-    ∃ a t b, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
-      0 < b ∧ p.state (t+1) = afterWrite root a x b :=
-  Proofs.flag_publishes h0 hf
-
-/-- The parent eventually reads the exact timestamp written by the fresh child.
-No separate hypotheses about publication, memory validity or the child’s reads are needed. -/
-theorem flag_returns (h0 : p.state 0 = startFlag root x) (hf : p.fair .weak)
-    (hs : Samples p Thr.main x obs) (hm : Propagates p x obs) :
-    ∃ a t b k, root ≠ a ∧ x ≠ a ∧ p.names 0 = {a} ∧ 0 < t ∧ p.pick t = .inl a ∧
-      0 < b ∧ p.state (t+1) = afterWrite root a x b ∧ t < k ∧
-      p.pick k = Thr.main ∧ obs k = some b ∧
-      (p.state (k+1)).pool.tree Thr.main = some (Tree.ret PUnit.unit) :=
-  Proofs.flag_returns h0 hf hs hm
+/-- The initial forked program admits a fair infinite execution with exactly
+`n` stale parent reads after publication, for every natural `n`. -/
+theorem flag_delay (root x : A) (n : ℕ) :
+    ∃ (p : Trace root PUnit) (f : ℕ → Option ℕ), p.state 0 = startFlag root x ∧
+      p.fair .strong ∧ Samples p Thr.main x f ∧ Propagates p x f ∧
+      (∀ k, k < n → f (k + 2) = some 0) ∧ f (n + 2) = some 1 ∧
+      (p.state (n + 3)).pool.tree Thr.main = some (Tree.ret PUnit.unit) :=
+  Proofs.flag_delay root x n
 
 end
 end SSA.FairPools.Polling
