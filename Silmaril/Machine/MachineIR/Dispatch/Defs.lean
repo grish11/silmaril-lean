@@ -3,6 +3,7 @@ module
 public import Silmaril.Machine.MachineIR.Plan.Integer.Defs
 public import Silmaril.Machine.MachineIR.Plan.Vector.Defs
 public import Silmaril.Machine.MachineIR.Plan.Scalar.Defs
+public import Silmaril.Machine.MachineIR.Rewrite.Defs
 
 /-! Combined symbolic translation for the MachineIR instruction set.
 The successful result carries an executable summary in the selected lane. -/

@@ -26,7 +26,7 @@ namespace AllocationHistory
 theorem lookup_insert_of_ne (history : AllocationHistory AllocId Live Tombstone) {id query : AllocId}
     (other : query ≠ id) (entry : AllocationEntry Live Tombstone) :
     AllocationHistory.lookup (history.insert id entry) query = history.lookup query :=
-  (Std.ExtHashMap.getElem?_insert (m := history)).trans (ite_eq_right (by simpa using Ne.symm other))
+  Proofs.Machine.Allocation.lookup_insert_of_ne history other entry
 
 end AllocationHistory
 

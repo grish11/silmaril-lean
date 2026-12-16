@@ -14,11 +14,11 @@ variable {ceiling : Nat} {Frame : Type v} {Id : Type u} [BEq Id] [Hashable Id] [
   {Family : Type f} {Owner : Type o} {scope : Scope ceiling Family Owner}
   {before after : State Frame Id Family Owner} {reply : Reply Id}
 
-private theorem lookup_write_of_ne (state : State Frame Id Family Owner)
-    {key other : Id} (different : other ≠ key) (entry : AllocationEntry (Block Family Owner) Unit) :
-    (state.writeAllocation key entry).lookupAllocation other = state.lookupAllocation other :=
-  (Std.ExtHashMap.getElem?_insert (m := state.allocationHistory)).trans
-    (ite_eq_right (by simpa using Ne.symm different))
+theorem lookup_insert_of_ne {AllocId : Type v} [BEq AllocId] [Hashable AllocId] [LawfulBEq AllocId]
+    {Live : Type f} {Tombstone : Type o} (history : AllocationHistory AllocId Live Tombstone) {id query : AllocId}
+    (other : query ≠ id) (entry : AllocationEntry Live Tombstone) :
+    AllocationHistory.lookup (history.insert id entry) query = history.lookup query :=
+  (Std.ExtHashMap.getElem?_insert (m := history)).trans (ite_eq_right (by simpa using Ne.symm other))
 
 theorem lookup_preserved {input : Call Id} (step : Step scope input before reply after) :
     ∀ key, key ∉ writes input reply → after.lookupAllocation key = before.lookupAllocation key := by
@@ -26,21 +26,21 @@ theorem lookup_preserved {input : Call Id} (step : Step scope input before reply
   | mallocNonpositive | mallocFailure | freeNull | reallocFailure => intros; rfl
   | mallocSuccess =>
     intro key outside
-    exact lookup_write_of_ne _ (by simpa [writes] using outside) _
+    exact lookup_insert_of_ne _ (by simpa [writes] using outside) _
   | freeLive =>
     intro key outside
-    exact lookup_write_of_ne _ (by simpa [writes] using outside) _
+    exact lookup_insert_of_ne _ (by simpa [writes] using outside) _
   | reallocNull _ ih => exact ih
   | reallocNonpositive nonpositive =>
     intro key outside
-    exact lookup_write_of_ne _ (by simpa [writes, nonpositive] using outside) _
+    exact lookup_insert_of_ne _ (by simpa [writes, nonpositive] using outside) _
   | reallocInPlace =>
     intro key outside
-    exact lookup_write_of_ne _ (by simpa [writes] using outside) _
+    exact lookup_insert_of_ne _ (by simpa [writes] using outside) _
   | reallocMoved =>
     intro key outside
     simp only [writes, List.mem_cons, List.not_mem_nil, or_false, not_or] at outside
-    exact (lookup_write_of_ne _ outside.2 _).trans (lookup_write_of_ne _ outside.1 _)
+    exact (lookup_insert_of_ne _ outside.2 _).trans (lookup_insert_of_ne _ outside.1 _)
 
 theorem reframe {input : Call Id} (step : Step scope input before reply after) {Other : Type w}
     (objects : Other) :
