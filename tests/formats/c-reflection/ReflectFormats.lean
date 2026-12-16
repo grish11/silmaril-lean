@@ -1,7 +1,6 @@
 module
 
 import Silmaril.Prelude.LibC.Reflection.Thms
-import Silmaril.Prelude.PointerMeta.Bytes
 import Silmaril.Formats.Sqlite.ABI.Reflection.Thms
 import Silmaril.Formats.Sqlite.ExtensionABI.Reflection.Thms
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Pointers
@@ -61,8 +60,9 @@ theorem compression :
     PointerMeta.Full Zlib.Native.gz_header CScalar ∧
     PointerMeta.direct Zlib.Native.gz_header (0 : Fin 1) =
       [Zlib.Native.gz_header.field.extra, Zlib.Native.gz_header.field.name, Zlib.Native.gz_header.field.comment] ∧
-    PointerFree Formats.Zip.LocalHeader ∧ PointerFree Formats.Tar.Wire.Ustar :=
-  ⟨inferInstance, inferInstance, rfl, inferInstance, inferInstance⟩
+    PointerFree Formats.Zip.LocalHeader ∧ PointerFree Formats.Tar.Wire.Block ∧
+    PointerMeta.Full Formats.Tar.Wire.Block CScalar :=
+  ⟨inferInstance, inferInstance, rfl, inferInstance, inferInstance, inferInstance⟩
 
 theorem records :
     (layoutOf Gzip.Wire.FixedHeader).toPair = (10, 1) ∧

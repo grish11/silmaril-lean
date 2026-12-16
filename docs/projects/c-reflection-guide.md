@@ -69,7 +69,8 @@ uses the exported declarations.
   right-associated products. A tagged layout stores a separate discriminant.
 - `CEnum.variant x` gives a declaration ordinal. `CEnum.codeAt T i` gives
   its integer code. For payload-bearing enums, `T.Tag` and `CEnum.Closed T`
-  describe the stored discriminant. Erasure cannot recover a source payload.
+  describe the stored discriminant. Import `Prelude.CEnum.Reflection.Pointer`
+  for its shape and pointer metadata. Erasure cannot recover a source payload.
 
 ## Pointer queries
 

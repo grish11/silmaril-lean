@@ -8,7 +8,7 @@ fi
 
 lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum,LibC}.Axioms \
   +Silmaril.Prelude.{ByteStruct.Array.Defs,LayoutTree.Normal.Family,CReflect.Axioms,Pointer.Representation} \
-  +Silmaril.Prelude.PointerMeta.{Full,Bytes} \
+  +Silmaril.Prelude.CEnum.Reflection.Pointer \
   +Silmaril.Formats.Sqlite.{ABI.Reflection.Thms,ExtensionABI.Reflection.Thms,File.Header.Reflect.Pointers} \
   +Silmaril.Elf.CAbi.Header.Reflect.Pointers \
   +Silmaril.Formats.{Compression.Gzip.Wire.Defs,Compression.Zlib.Native.Defs,Tar.Wire.Defs,Zip.Defs}

@@ -1,7 +1,7 @@
 module
 
 import ReflectFixture
-import Silmaril.Prelude.PointerMeta.Full
+import Silmaril.Prelude.CEnum.Reflection.Pointer
 import Silmaril.Prelude.CReflect.Thms
 import Silmaril.Prelude.Pointer.Representation
 import Silmaril.Prelude.LayoutTree.Normal.Family
@@ -91,7 +91,9 @@ theorem selected :
     PointerMeta.Full (Slot Payload) CScalar := ⟨rfl, inferInstance⟩
 
 theorem agreement {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
-    PointerMeta.FullIn abi (Slot Payload) CScalar := inferInstance
+    PointerMeta.FullIn abi (Slot Payload) CScalar ∧
+    PointerMeta.FullIn abi Packet CScalar :=
+  ⟨inferInstance, inferInstance⟩
 
 section
 local instance : HasPointerInfo Payload := ⟨.free⟩
@@ -115,5 +117,12 @@ theorem erased (p : Ref) :
     CEnum.index? Status (0 : UInt8) = none := by
   fail_if_success have := layoutOf Status
   exact ⟨rfl, rfl, rfl⟩
+
+theorem stored :
+    ((shapeOf Status.Tag).fields Status.Tag.ready).count = 0 ∧
+    (bindingOf Status.Tag).variant? Status.Tag.ready = none ∧
+    PointerFree (CEnum.Closed Status) ∧ PointerMeta.Full Status.Tag CScalar := by
+  fail_if_success have := pointerInfo Status
+  exact ⟨rfl, rfl, inferInstance, inferInstance⟩
 
 end ReflectImports
