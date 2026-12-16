@@ -65,6 +65,8 @@ end Silmaril.SSA.SpawnLaws
 
 namespace Silmaril.SSA.SpawnLaws
 
+universe u
+
 open _root_.SSA Nom SepAlg Machine
 open scoped ProdAlg
 
