@@ -182,4 +182,15 @@ def Downward (w : Store A V) : Prop :=
   ∀ a c U, w.val a = some c → c.HasView U → ∀ x H v M,
     w.val x = some (.hist H) → H.msg (U.ts x) = some (v, M) → ∀ y, M.ts y ≤ U.ts y
 
+/-- Messages carry their own timestamp at their publishing key. -/
+def Stamped (w : Store A V) : Prop :=
+  ∀ x H t b M, w.val x = some (.hist H) → H.msg t = some (b, M) → M.ts x = t
+
+/-- A condition on an allocation at the root of a tree. No other action
+requires all existing views to dominate the issuer. -/
+def AllocReady (c : Tree (raSig A V).R X) (h : WStore A V) : Prop :=
+  ∀ τ v κ, c = Tree.node (⟨.alloc, (τ, v)⟩ : (raSig A V).Act) κ →
+    ∀ U, h.val.val τ = some (.view U) →
+      ∀ a d M, h.val.val a = some d → d.HasView M → ∀ y, U.ts y ≤ M.ts y
+
 end Silmaril.SSA.RAMovingFrame

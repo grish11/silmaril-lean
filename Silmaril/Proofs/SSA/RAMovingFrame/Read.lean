@@ -19,7 +19,7 @@ variable {A V X : Type} [DecidableEq A] [Infinite A] [Nominal A V] [Nominal A X]
 variable {U : View A} {H : Hist A V}
 
 omit [Infinite A] [Nominal A V] in
-private theorem same {w : Store A V} {a : Cell A V} (key : w.val x = some a) :
+theorem sameCell {w : Store A V} {a : Cell A V} (key : w.val x = some a) :
     w.put x (some a) = w := by
   apply Store.ext_val
   funext y
@@ -33,7 +33,7 @@ private theorem readInv (st : (raW A V).Step (ignoreRead τ x c) h B d k) :
   obtain ⟨O, z, s, m, sub, _, _, eq⟩ := (Step.of_sub st).node_inv
   obtain ⟨rfl, _, _, _, _, _, a, b, ⟨U, H, t, M, rfl, rfl, le, hit, rfl, rfl⟩, out⟩ :=
     relStep_mem s m sub
-  rw [same b] at out
+  rw [sameCell b] at out
   exact ⟨rfl, eq, U, H, t, z, M, a, b, le, hit, out⟩
 
 private theorem advances (st : (raW A V).Step (ignoreRead τ x c) h B d k) :
@@ -43,7 +43,7 @@ private theorem advances (st : (raW A V).Step (ignoreRead τ x c) h B d k) :
   have b : Behind (unshifted (fun _ => True)) (U ⊔ M) U :=
     fun _ => ⟨le_max_left .., fun n => (n trivial).elim⟩
   have e := tracks_put (x := τ) (tracks_refl (fun _ => True) h.val) (.view (fun _ => rfl) b)
-  rwa [same a, ← eq] at e
+  rwa [sameCell a, ← eq] at e
 
 /-- Introduce an unused read before any continuation, up to movement of views alone. -/
 theorem introduce_read (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H)) :
@@ -85,7 +85,7 @@ private theorem quietStep (q : QuietRead h.val τ x) (hc : Tree.FinSupp A c) :
   have ne : τ ≠ x := by rintro rfl; rw [a] at b; cases b
   have id : U ⊔ M = U := View.ext_ts (funext fun y => max_eq_left (dom y))
   have out : Out τ x (readF x) h.val v h.val :=
-    ⟨ne, _, _, _, _, a, b, ⟨U, H, t, M, rfl, rfl, le, m, rfl, rfl⟩, by rw [same b, id, same a]⟩
+    ⟨ne, _, _, _, _, a, b, ⟨U, H, t, M, rfl, rfl, le, m, rfl, rfl⟩, by rw [sameCell b, id, sameCell a]⟩
   let act : (raSig A V).Act := ⟨.read, (τ, x)⟩
   have st : (raMachine A V).Step (ignoreRead τ x c) h.val ∅ c h.val :=
     Step.node_fin (Tree.finSupp_node_const act hc) (b := v) (relStep_some ⟨v, _, out⟩)

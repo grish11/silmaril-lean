@@ -75,7 +75,7 @@ private theorem allocates (key : h.val.val τ = some (.view U)) (v : V) :
 
 omit [Infinite A] in
 private theorem twoViews (τ σ x : A) (ht : τ ≠ x) (hs : σ ≠ x) (ne : σ ≠ τ) (v : V) :
-    ∃ h : WStore A V, Downward h.val ∧ h.val.val τ = some (.view (View.zero.set x 1)) ∧
+    ∃ h : WStore A V, Downward h.val ∧ Stamped h.val ∧ h.val.val τ = some (.view (View.zero.set x 1)) ∧
       h.val.val σ = some (.view View.zero) ∧ ∃ H, h.val.val x = some (.hist H) := by
   let Z : View A := View.zero
   let U := Z.set x 1
@@ -114,7 +114,18 @@ private theorem twoViews (τ σ x : A) (ht : τ ≠ x) (hs : σ ≠ x) (ne : σ 
   have wf : WF w := by
     intro a c M e hv z K k
     rw [points a c M e hv z K k]; exact Option.some_ne_none _
-  refine ⟨⟨w, wf⟩, ?_, key, reader, H, hist⟩
+  have stamp : Stamped w := by
+    intro z K t b M kz msg
+    rcases cells z _ kz with bad | bad | ⟨eq, he⟩
+    · cases bad
+    · cases bad
+    subst z
+    cases he
+    rcases t with _ | _ | t
+    · cases msg; rfl
+    · cases msg; simp [U]
+    · simp [H, Hist.add_msg, Hist.empty] at msg
+  refine ⟨⟨w, wf⟩, ?_, stamp, key, reader, H, hist⟩
   intro a c M e hv z K b T k m
   cases (points a c M e hv z K k).symm.trans m
   exact fun _ => le_rfl
@@ -122,11 +133,11 @@ private theorem twoViews (τ σ x : A) (ht : τ ≠ x) (hs : σ ≠ x) (ne : σ 
 /-- A successful fresh allocation on the ordinary well-formed machine can
 destroy downward closure and invalidate unused-read elimination. -/
 theorem allocation_counterexample (τ σ x : A) (ht : τ ≠ x) (hs : σ ≠ x) (ne : σ ≠ τ) (v : V) :
-    ∃ (h k : WStore A V) (y : A), Downward h.val ∧ (∃ H, h.val.val x = some (.hist H)) ∧
+    ∃ (h k : WStore A V) (y : A), Downward h.val ∧ Stamped h.val ∧ (∃ H, h.val.val x = some (.hist H)) ∧
       y ∉ supp h.val ∧ (raW A V).Step (Tree.op (⟨.alloc, (τ, v)⟩ : (raSig A V).Act))
         h {y} (Tree.ret y) k ∧
       ¬ Downward k.val ∧ ¬ LogRefAt false (Tree.ret ()) (ignoreRead σ y (Tree.ret ())) k := by
-  obtain ⟨h, down, key, reader, hx⟩ := twoViews τ σ x ht hs ne v
+  obtain ⟨h, down, stamp, key, reader, hx⟩ := twoViews τ σ x ht hs ne v
   obtain ⟨y, k, fresh, step, eq⟩ := allocates key v
   have diff : σ ≠ y := fun e => fresh (e ▸ Store.mem_supp_of_val reader)
   have read : k.val.val σ = some (.view View.zero) := by rw [eq, Store.put_val_ne _ _ diff, reader]
@@ -142,7 +153,7 @@ theorem allocation_counterexample (τ σ x : A) (ht : τ ≠ x) (hs : σ ≠ x) 
       cases m
       have bad := le x
       simp [View.zero] at bad
-  exact ⟨h, k, y, down, hx, fresh, step, fun after => notQuiet (downward_quiet after read hist),
+  exact ⟨h, k, y, down, stamp, hx, fresh, step, fun after => notQuiet (downward_quiet after read hist),
     fun r => notQuiet ((eliminate_read_iff read hist).mp r)⟩
 
 end Silmaril.Proofs.SSA.RAMovingFrame
