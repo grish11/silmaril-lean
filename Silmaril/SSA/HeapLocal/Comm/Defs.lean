@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.HeapLocal.Laws.Thms
-public import Silmaril.SSA.HeapSlice.Names
 
 /-! # The two evaluation orders of Neel Krishnaswami's heap note §4.4 -/
 

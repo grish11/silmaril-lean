@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.HeapLocal.Monad.Thms
-public import Silmaril.SSA.HeapSlice.Monoidal
 
 /-! # Pairing a footprint with restricted results, heap note §4.3 -/
 

@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.HeapLocal.Restriction.Thms
-public import Silmaril.SSA.HeapSlice.Defs
+public import Silmaril.SSA.HeapSlice.Thms
 public import Silmaril.SSA.Krishnaswami.Model.HeapMachine.Thms
 
 /-! # Outcomes in Neel Krishnaswami's heap slice, §4.1 and §4.5 -/
@@ -26,6 +26,6 @@ inductive Outcome (b : Bool) (X : Obj A) (h : Heap A) : Out A X → Prop
   valid : Outcome b X heap run
 
 theorem dom_support (X : Obj A) (x : X) : (X.fp x).dom ⊆ supp (𝔸 := A) x :=
-  (Heap.dom_subset_supp _).trans (supp_map_subset X.fp X.fp_smul x)
+  (Heap.dom_subset_supp _).trans (fp_support x)
 
 end Silmaril.SSA.HeapLocal

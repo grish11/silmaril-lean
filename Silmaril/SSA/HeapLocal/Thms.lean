@@ -1,13 +1,13 @@
 module
 
-public import Silmaril.SSA.HeapLocal.Comm.Thms
+public import Silmaril.SSA.HeapLocal.Sequence.Thms
 public import Silmaril.SSA.Krishnaswami.Cat.ElgotMonad.Thms
 
 /-!
 # The commutative state monads over heaps
 
 New proofs for Neel Krishnaswami, *A commutative state monad over heaps*,
-`notes/heap-monad.md` §4, revision `80df7eaef18731316a51ccf036a32b6eb662b033`.
+`notes/heap-monad.md` §§4–6, revision `80df7eaef18731316a51ccf036a32b6eb662b033`.
 See `NOTICES/KrishnaswamiSSA` and `docs/projects/compilers/ssa-heap-local.md`.
 -/
 

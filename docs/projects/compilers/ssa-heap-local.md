@@ -30,6 +30,35 @@ All local morphisms are equivariant, so their continuations meet this
 requirement. The helper `attach` fails on overlaps. `fresh_sep` proves
 the successful representatives used by strength never overlap.
 
+## Global state and frames
+
+[Global](../../../Silmaril/SSA/HeapLocal/Global/Defs.lean) implements §5.1
+as finitely supported partial functions from heaps to restricted heap–value
+pairs. A `StateK` continuation takes both a new heap and a returned value.
+Support is joint in those two arguments. `StateK.ret_comp`, `comp_ret`,
+`comp_assoc` and the corresponding `Global` laws prove substitution in
+state-passing form.
+
+* **§5.2.** [`frame_ok`](../../../Silmaril/SSA/HeapLocal/Frame/Defs.lean)
+  evaluates using any binder fresh for the frame. `Realises` requires the
+  same outcome for all frames. [`unframe`, `realises_unique`, `wp_iff`
+  and `realises_realise`](../../../Silmaril/SSA/HeapLocal/Frame/Thms.lean)
+  show that a global function local at a given heap determines exactly
+  one outcome, and that every local computation has a global realiser.
+* **§5.3.** [`seq_ok`, `separate` and `separate_total`](../../../Silmaril/SSA/HeapLocal/Sequence/Thms.lean)
+  identify the two global orders on **all extensions** of the combined
+  footprint. `framePair` explicitly projects the local separating pair to
+  the ordinary result pair used by global state. Total inputs also give
+  definedness.
+* **§6.** `realises_pure` and `realises_extend` prove the relational
+  unit and substitution laws. The global continuation must realise the
+  local Kleisli arrow at each argument. With canonical realisers,
+  `realise_bind` and `realiseK_comp` give equality everywhere.
+  `realiseK_injective` shows no local arrow is lost. The canonical
+  identity checks that the input heap extends the argument’s footprint.
+  Global return accepts every heap. The unit claim therefore concerns
+  realisation on the prescribed extensions.
+
 ## Background and checks
 
 Krishnaswami credits Pitts, *Nominal Sets* (2013), O’Hearn and Pym on
