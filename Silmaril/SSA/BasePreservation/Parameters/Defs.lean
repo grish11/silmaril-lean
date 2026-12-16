@@ -62,4 +62,18 @@ inductive Checked : Site.J N → Prop
       Checked p.typing → Checked (a.site δ δ').left → Checked (a.site δ δ').right →
       Checked (a.site δ δ').equation
 
+/-- A concrete final application with an original producer proof. The
+two caller proofs may already have used parameterized replacement. -/
+structure Last (N : Type) [DecidableEq N] [Infinite N] (j : Site.J N) where
+  Γ : Ctx sig
+  Δ : Ctx sig
+  p : Code N Γ
+  call : Call p Δ
+  δ : Fx
+  δ' : Fx
+  producer : Proven p.typing
+  left : Checked (call.site δ δ').left
+  right : Checked (call.site δ δ').right
+  conclusion : (call.site δ δ').equation = j
+
 end SSA.BasePreservation.Parameters
