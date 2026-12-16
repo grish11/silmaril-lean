@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.HeapLocal.Copower.Thms
+public import Silmaril.SSA.HigherEEC.HeapModel
 
 import Silmaril.Proofs.SSA.HeapLocal.Structural
 
@@ -45,34 +46,49 @@ variable (X : Family A H) (b : Bool) (B : Type) (P : Alg A H b)
 
 /-- Compare the actual HigherEEC copower, for any choice of resource interface. -/
 noncomputable def structuralCopower :
-    Iso (C := Alg A H b) ((resourceModel X (monadOver A H b)).cop B P) (tensorAlg (values A H b B) P) :=
+    Iso (C := Alg A H b) ((heapBase X b).cop B P) (tensorAlg (values A H b B) P) :=
   copowerIso B P
 
 /-- Compare the structural power with the closed separating construction. -/
 noncomputable def structuralPower :
-    Iso (C := Alg A H b) ((resourceModel X (monadOver A H b)).pow B P) (homAlg (values A H b B) P) :=
+    Iso (C := Alg A H b) ((heapBase X b).pow B P) (homAlg (values A H b B) P) :=
   powerIso B P
 
 theorem structural_inn (i : B) :
-    (resourceModel X (monadOver A H b)).inn B P i ≫ (structuralCopower X b B P).hom = inject P i :=
+    (heapBase X b).inn B P i ≫ (structuralCopower X b B P).hom = inject P i :=
   copowerIso_inject P i
 
 theorem structural_ev (i : B) :
-    (structuralPower X b B P).hom ≫ project P i = (resourceModel X (monadOver A H b)).ev B P i :=
+    (structuralPower X b B P).hom ≫ project P i = (heapBase X b).ev B P i :=
   tabulate_project P i
 
 variable (Q : Alg A H b) {Γ : Type} (f : Γ × B → (P ⟶ Q)) (γ : Γ)
 
 theorem structural_cocur :
     (structuralCopower X b B P).inv ≫
-      (resourceModel X (monadOver A H b)).cocur (Γ := Γ) (A := B) (P := P) (Q := Q) (↾f) γ =
+      (heapBase X b).cocur (Γ := Γ) (A := B) (P := P) (Q := Q) (↾f) γ =
     (indexed B P Q).symm (fun i => f (γ, i)) := rfl
 
 theorem structural_cur :
-    (resourceModel X (monadOver A H b)).cur (Γ := Γ) (A := B) (P := P) (Q := Q) (↾f) γ ≫
+    (heapBase X b).cur (Γ := Γ) (A := B) (P := P) (Q := Q) (↾f) γ ≫
       (structuralPower X b B Q).hom = (sections B P Q).symm (fun i => f (γ, i)) := by
   apply (sections B P Q).injective
   funext i
   erw [sections_project, Category.assoc, structural_ev, Equiv.apply_symm_apply]; exact Pi.lift_comp_π _ i
+
+/-- In the partial feedback model the second component is opposite.
+Its copower uses the internal hom. -/
+noncomputable def feedbackCopower (X : Family A H) (B : Type) (P Q : Alg A H true) :
+    let C := (heapModel X).toModel.cop B (P, Q)
+    let V := values A H true B
+    Iso (C := Alg A H true) C.1 (tensorAlg V P) × Iso (C := Alg A H true) (homAlg V Q) C.2 :=
+  (structuralCopower X true B P, (structuralPower X true B Q).symm)
+
+/-- The power of a pair uses the internal hom directly and the tensor dually. -/
+noncomputable def feedbackPower (X : Family A H) (B : Type) (P Q : Alg A H true) :
+    let C := (heapModel X).toModel.pow B (P, Q)
+    let V := values A H true B
+    Iso (C := Alg A H true) C.1 (homAlg V P) × Iso (C := Alg A H true) (tensorAlg V Q) C.2 :=
+  (structuralPower X true B P, (structuralCopower X true B Q).symm)
 
 end Silmaril.SSA.HeapLocal.Algebra
