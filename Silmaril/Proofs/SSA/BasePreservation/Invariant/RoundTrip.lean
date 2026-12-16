@@ -29,7 +29,7 @@ private theorem available : (cell N (Γ := Γ)).Avail := by
   obtain ⟨a, ha⟩ := Infinite.exists_notMem_finset w.dom
   exact ⟨a, _, (cell_at γ a _).mpr rfl, _, Heap.join_single ha _⟩
 
-private theorem unique : HeapTypicality.Exact (cell N (Γ := Γ)) := by
+theorem unique : HeapTypicality.Exact (cell N (Γ := Γ)) := by
   rintro ⟨γ, x⟩ w h u g
   exact ((cell_at γ x w).mp h).trans ((cell_at γ x u).mp g).symm
 
@@ -48,9 +48,9 @@ private theorem stop (Q : Assn (model N) Γ) :
     Der (specs N) (HeapTypicality.effects N) (.reg .tot anyExit done Q Fx.one) :=
   .conseq (.app .stoup .unit (Fx.one_le _)) (fun _ _ _ => trivial)
 
-private theorem drop_type {P : Assn (model N) Γ} (h : HeapTypicality.Exact P) :
+theorem drop_type {P : Assn (model N) Γ} (h : HeapTypicality.Exact P) :
     Der (specs N) (HeapTypicality.effects N)
-      (.reg .tot anyExit (drop P) (P.star .top) (Fx.detNb.both Fx.one)) := by
+      (.reg .tot (.arr .unit .top .one) (.exhale .unit P.wk (.app .stoup .unit)) (P.star .top) (Fx.detNb.both Fx.one)) := by
   exact .exhale (𝓔 := HeapTypicality.effects N) (L := anyExit) (F := .top) (ε := Fx.one) .unit (determinate h) (stop _)
 
 private theorem see_type {P : Assn (model N) Γ} (h : HeapTypicality.Exact P) :
@@ -72,11 +72,12 @@ private theorem see_drop {P : Assn (model N) Γ} (h : HeapTypicality.Exact P) :
     simp only [Assn.substS, Assn.map]
     rw [Model.substEnv_lift, Model.substEnv_cons, Model.substEnv_id]
     rfl
+  change Der (specs N) (HeapTypicality.effects N) (.reg .tot anyExit (drop P) P _) at hd
   rw [← he] at hd ⊢
   exact .observeLaw .unit _ functional (fun _ w _ => ⟨w, emp, trivial, trivial, join_emp w⟩)
     (.forgetReg (see_type h)) (.forgetReg hd)
 
-private theorem dispose_wk {A : sig.Ty} :
+theorem dispose_wk {A : sig.Ty} :
     (dispose N (Γ := Γ)).wk (A := A) = dispose N := by
   simp only [dispose, RTm.wk, RTm.ren, Tm.ren]
   congr 3
@@ -166,5 +167,21 @@ theorem substituted_label :
       (.lab .tot (emptyExit N) ((entry N (Γ := Γ)).ssubst (dispose N)) (.arr loc (cell N) Fx.detNb)) := by
   simp only [entry, RTm.ssubst, dispose_wk]
   exact .lam (𝓔 := HeapTypicality.effects N) (ε := Fx.detNb) substituted
+
+theorem receiver_type :
+    Der (specs N) (HeapTypicality.effects N)
+      (.reg .tot (.arr loc (cell N) .one) (receiver N (Γ := Γ)) (cell N) .none) := by
+  refine .subEffectReg (𝓔 := HeapTypicality.effects N) (ε := Fx.detNb.both (Fx.none.both Fx.one)) ?_
+    ⟨False.elim, False.elim, False.elim⟩
+  refine .conseq (.exhale (𝓔 := HeapTypicality.effects N) (F := .emp) (ε := Fx.none.both Fx.one)
+    .unit (determinate unique) ?_) (fun _ w hw => ⟨w, emp, hw, rfl, join_emp w⟩)
+  refine .inhaleTotal (𝓔 := HeapTypicality.effects N) (ε := Fx.one) available ?_
+  refine .conseq (.app .stoup (.var .z) (Fx.one_le _)) ?_
+  rintro ⟨⟨γ, b⟩, a⟩ w ⟨p, q, hp, ⟨rfl, _⟩, hj⟩
+  rw [join_func hj (join_emp p)]
+  change p ∈ (cell N (Γ := loc :: Γ)).sat (γ,
+    (model N).val (Γ := loc :: .unit :: loc :: Γ) (.var .z) ((γ, b), a))
+  simp only [Model.val, Model.var]
+  exact (cell_at γ a p).mpr ((cell_at (Γ := .unit :: loc :: Γ) (γ, b) a p).mp hp)
 
 end SSA.BasePreservation.Invariant.Proofs
