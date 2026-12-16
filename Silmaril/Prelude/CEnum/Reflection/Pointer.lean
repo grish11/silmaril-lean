@@ -24,13 +24,14 @@ theorem stored_paths (p : Info → Bool) : paths T p = [] := rfl
 
 theorem stored_pointerInfo : pointerInfo T = c.evidence.info := rfl
 
-/-- The erased arms contribute no fields. Full agreement depends exactly
-on whether the code metadata matches the selected code tree. -/
+/-- The declared policy uses the same code metadata as the children.
+There are no independent arm providers or fields to check. -/
 theorem stored_fullIn_iff {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
     FullIn abi T CScalar ↔ c.evidence.info = ofTree scalar (treeIn abi (Code T)) :=
   ⟨fun h => Policy.tagOnly.inj (Check.proof h).1,
     fun h => FullIn.ofAgrees abi T CScalar ⟨congrArg Policy.tagOnly h, rfl,
-      h.trans (congrArg (ofTree scalar) (stored_treeIn T abi).symm), fun _ i => Fin.elim0 i⟩⟩
+      h.trans (congrArg (ofTree scalar) (stored_treeIn T abi).symm),
+      rfl, fun _ => ⟨.inl rfl, fun i => Fin.elim0 i⟩⟩⟩
 
 theorem stored_full_iff : Full T CScalar ↔ c.evidence.info = ofTree scalar (treeOf (Code T)) :=
   stored_fullIn_iff T Target.x86_64SysV

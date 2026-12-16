@@ -88,6 +88,19 @@ example : pointerInfo (Closed CodeWord) = .unknown := rfl
 example : ¬PointerFree (Closed CodeWord) := by decide
 example : pointerInfo (Open CodeWord) = .unknown := rfl
 
+section
+-- Even an override matching the unsigned integer tree must pass the
+-- independent check against the declared code type.
+open PointerMeta
+local instance : Children (Closed CodeWord) :=
+  ⟨fun _ i => Fin.elim0 i, treePolicy (bindingOf (Closed CodeWord)) CTypeLike.providers⟩
+example : PointerFree (Closed CodeWord) := inferInstance
+example : policyOf (bindingOf (Closed CodeWord)) CTypeLike.providers = .tagOnly .unknown := rfl
+example : ¬Full (Closed CodeWord) CScalar := by decide +kernel
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
+    ¬FullIn abi (Closed CodeWord) CScalar := of_decide_eq_false rfl
+end
+
 -- The union stores both a discriminant and a payload. Its geometry and
 -- variant function belong to c_union. c_enum supplies the projection.
 @[c_enum UInt16 (buffer = 31, count = 7), c_union tagged UInt16 [31, 7]]

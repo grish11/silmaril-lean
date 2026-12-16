@@ -141,9 +141,13 @@ payload path query is empty, including `PointerMeta.unknownPaths`. To check
 the code itself, use `pointerInfo` or require `PointerFree`. With the enum bridge's
 providers, `stored_full_iff` and `stored_fullIn_iff` characterize
 `PointerMeta.Full` and `PointerMeta.FullIn` by agreement of code metadata
-with the code tree. The shared metadata check can infer these certificates
-for the supported integers. Open words and bitflag collections inherit
-just the code metadata.
+with the code tree. Full agreement checks the declared code type
+(`PointerMeta.policyOf`) and its selected tree (`PointerMeta.treePolicy`).
+If a local override classifies a tag as free using only its integer tree,
+`PointerFree` can succeed even when the declared code lacks metadata.
+In that case `Full` and `FullIn` fail. The standard providers infer both
+certificates for the supported integers. Open words and bitflag collections
+inherit just the code metadata.
 
 The enum attribute assigns no storage or pointer classification to a
 payload source. A separate `@[c_union]` can describe the stored payload.
