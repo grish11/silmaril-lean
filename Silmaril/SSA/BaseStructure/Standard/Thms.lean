@@ -4,6 +4,7 @@ public import Silmaril.SSA.BaseStructure.Standard.Defs
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Erase
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Beta
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Cut
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Fresh
 
 /-!
 # Structural rules for the standard heap
@@ -123,6 +124,45 @@ theorem ssubst_eqLab {u u' : RTm (Std.model 𝔸) Γ k (.lab j)}
     (eu : Der Sg (HeapTypicality.effects 𝔸) (.eqLab M u u' K)) :
     Der Sg (HeapTypicality.effects 𝔸) (.eqLab L (u.ssubst t) (u'.ssubst t') K) :=
   Proofs.ssubst_eqLab ht ht' hu hu' et eu
+
+end
+
+/-! ## Fresh exits for substituted allocation blocks -/
+
+section
+
+variable {Δ : Ctx Std.sig} {A : Std.sig.Ty} {P : Assn (Std.model 𝔸) Γ}
+  {Q : Assn (Std.model 𝔸) (A :: .base .loc :: Γ)} {c : RTm (Std.model 𝔸) Γ (.arr A) .reg}
+
+theorem freshExit_iff (γ : (Std.model 𝔸).env Γ) (a : (Std.model 𝔸).ty A) (u : Heap 𝔸) :
+    u ∈ (freshExit Q).sat (γ, a) ↔ ∃ y : 𝔸, y ∉ supp γ ∧ u ∈ Q.sat ((γ, y), a) :=
+  Proofs.freshExit_iff γ a u
+
+/-- A witness can be moved out of a larger context if no newly visible name
+occurs in the result or heap. This adapts the swap in Ref.Replace. -/
+theorem freshExit_move (σ : Subst Γ Δ) (δ : (Std.model 𝔸).env Δ)
+    (a : (Std.model 𝔸).ty A) (u : Heap 𝔸)
+    (hs : supp (a, u) ∩ supp δ ⊆ supp (𝔸 := 𝔸) ((Std.model 𝔸).substEnv σ δ))
+    (hu : u ∈ (freshExit Q).sat ((Std.model 𝔸).substEnv σ δ, a)) :
+    u ∈ (freshExit (Q.substS σ.lift.lift)).sat (δ, a) :=
+  Proofs.freshExit_move σ δ a u hs hu
+
+/-- On any unframed run, exactness and the bound names justify the stronger fresh exit.
+There is no restriction on the producer's syntax, run length or number of allocations. -/
+theorem fresh_post {ε : Fx} {m : Mode} (σ : Subst Γ Δ) (hp : HeapTypicality.Exact P)
+    (h : Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (.reg m (.arr A (freshExit Q) .one) c P ε))
+    (n : ℕ) :
+    HeapTypicality.LocalPost n (c.subst σ) (P.substS σ) (freshExit (Q.substS σ.lift.lift)) :=
+  Proofs.fresh_post σ hp h n
+
+/-- Retype a substituted heap block at the fresh exit required by replacement.
+The original derivation can use all 123 rules and need only be partial. -/
+theorem block_producer {m : Mode} {ε : Fx} {d n : ℕ} (σ : Subst Γ Δ)
+    (hb : HeapTypicality.Block A d n c) (hp : HeapTypicality.Exact P)
+    (h : Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (.reg m (.arr A (freshExit Q) .one) c P ε)) :
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)
+      (.reg .tot (.arr A (freshExit (Q.substS σ.lift.lift)) .one) (c.subst σ) (P.substS σ) Fx.detNb) :=
+  Proofs.block_producer σ hb hp h
 
 end
 
