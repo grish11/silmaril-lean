@@ -381,7 +381,15 @@ It introduces one slot per field into the continuation. At zero it
 runs just the continuation, at one it binds once, and at two it uses
 the binary fork. `gather_serial` needs purity of every branch.
 
-For actual forks, joins and residual threads use the [parallel and spawn translations](../ssa-krishnaswami-bridge.md#spawning-and-residual-threads).
+[`Forks.replace`][forks] needs **no purity assumption**.
+Keep the branches fixed and check the two continuations on every
+environment extended by the result slots. The monadic bind then
+preserves equality. `Forks.link` proves the same optimization
+under premises after relabelling every opcode. This argument has no
+general converse. A blocked fork can leave the continuation untested.
+
+For actual forks, joins and residual threads use the
+[parallel and spawn translations](../ssa-krishnaswami-bridge.md#spawning-and-residual-threads).
 
 ## Validate an MLIR lowering
 
@@ -508,6 +516,7 @@ on EEC. For the satisfaction condition see
 [layout]: ../../../Silmaril/SSA/InstitutionAtlas/Layout.lean
 [nest]: ../../../Silmaril/SSA/InstitutionAtlas/Nesting.lean
 [models]: ../../../Silmaril/SSA/InstitutionAtlas/Models.lean
+[forks]: ../../../Silmaril/SSA/InstitutionAtlas/Forks.lean
 [independent]: ../../../Silmaril/SSA/InstitutionAtlas/Independent.lean
 [effects]: ../../../Silmaril/SSA/InstitutionAtlas/Effects.lean
 [loops]: ../../../Silmaril/SSA/InstitutionAtlas/SCF.lean
