@@ -40,12 +40,27 @@ end the test. The subset allows external framing. -/
 def Admits : {Γ : Ctx Std.sig} → {l : Std.sig.LTy} → {P : Std.sig.CTy} →
     CTm (Std.thr 𝔸) Γ l P → (Std.model 𝔸).env Γ → Arg 𝔸 P → Finset 𝔸 → Prop
   | _, _, _, .lam r, γ, x, D => Admits r (γ, x) () D
-  | _, _, _, .app t v, γ, _, D => Admits t γ ((Std.thr 𝔸).parts.val v γ) D
+  | _, _, _, .app t v, γ, _, D => Admits t γ ((Std.model 𝔸).val v γ) D
   | _, _, _, .op .read v r, γ, _, D =>
       (show 𝔸 from (Std.model 𝔸).val v γ) ∈ D ∧ ∃ b, Admits r (γ,b) () D
   | _, _, _, .observe _ P r, γ, _, D =>
       ∃ x h F, h ∈ P.sat (γ,x) ∧ Disjoint h.dom F ∧ h.dom ∪ F ⊆ D ∧
         ∀ h' ∈ P.sat (γ,x), Disjoint h'.dom F → Admits r (γ,x) () (h'.dom ∪ F)
   | _, _, _, _, _, _, _ => True
+
+variable {l k : Std.sig.LTy} {𝓔 : CEffAlg (Std.thr 𝔸)}
+
+def RegBound (r : CTm (Std.thr 𝔸) Γ l .reg) (Q : CAssn (Std.thr 𝔸) Γ) :=
+  ∀ γ w, w ∈ Q.sat γ → Admits r γ () w.1.1.dom
+
+def LabBound (t : CTm (Std.thr 𝔸) Γ l (.lab k)) (M : LTyR (Std.thr 𝔸).parts Γ k) :=
+  ∀ γ a w, w ∈ M.at γ a → Admits t γ a w.1.1.dom
+
+/-- Apply the domain test to both sides of each equation. -/
+def Bound : CJudg (Std.thr 𝔸) 𝓔 → Prop
+  | .reg _ _ r Q _ => RegBound r Q
+  | .lab _ _ t M => LabBound t M
+  | .eqReg _ _ r s Q => RegBound r Q ∧ RegBound s Q
+  | .eqLab _ _ t u M => LabBound t M ∧ LabBound u M
 
 end Silmaril.SSA.StoupRead
