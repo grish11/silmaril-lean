@@ -9,7 +9,6 @@ namespace Silmaril.SSA.IndexedParallel
 open CategoryTheory Silmaril.Isotope
 open Silmaril.Isotope.Institution (InstrSig)
 open Silmaril.Isotope.LetParIter.Institution
-open IndexedProducts (Profile Spelling)
 
 universe u v w
 

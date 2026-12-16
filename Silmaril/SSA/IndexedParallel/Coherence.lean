@@ -1,11 +1,7 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Semantics
-
 public import Silmaril.Semantics.Elgot.Parallel.Thms
-public import Mathlib.Algebra.BigOperators.Fin
-public import Mathlib.Algebra.BigOperators.Group.Finset.Sigma
-
 import Silmaril.Proofs.SSA.IndexedParallel.Coherence
 
 /-! # Flat, reindexed and grouped parallel computations -/
@@ -40,7 +36,7 @@ theorem fork_natural (Y Z : Fin k → Type v) (f : ∀ i, Y i → Z i) (a : ∀ 
 
 open Silmaril.Isotope LetIter.ProofRelevant.Semantics
 universe u
-variable {τ : Type u} [TypeFormers τ] [Subtyping τ] [TypeModel.{u,v} τ]
+variable {τ : Type u} [TypeFormers τ] [Subtyping τ] [TypeModel.{u, v} τ]
 
 abbrev block (X : Fin k → τ) {d : Fin l → Nat} (p : (Σ i, Fin (d i)) ≃ Fin k) (i : Fin l)
     (j : Fin (d i)) := X (p ⟨i, j⟩)
@@ -51,5 +47,12 @@ def regroup (X : Fin k → τ) {d : Fin l → Nat} (p : (Σ i, Fin (d i)) ≃ Fi
   (fields X).trans ((Equiv.piCongrLeft (fun i => TyDen (X i)) p).symm.trans
     ((Equiv.piCurry (fun i j => TyDen (block X p i j))).trans
       ((Equiv.piCongrRight (fun i => (fields (block X p i)).symm)).trans (fields _).symm)))
+
+theorem fields_regroup (X : Fin k → τ) {d : Fin l → Nat} (p : (Σ i, Fin (d i)) ≃ Fin k)
+    (x : TyDen (result X)) (i : Fin l) (j : Fin (d i)) :
+    fields (block X p i) (fields (fun i => result (block X p i)) (regroup X p x) i) j =
+      fields X x (p ⟨i, j⟩) := by
+  simp only [regroup, Equiv.trans_apply, Equiv.apply_symm_apply, Equiv.piCongrRight_apply, Pi.map_apply]
+  rfl
 
 end Silmaril.SSA.IndexedParallel

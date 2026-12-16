@@ -1,9 +1,7 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Coherence
-
 public import Silmaril.SSA.IndexedParallel.Renaming
-
 import Silmaril.Proofs.SSA.IndexedParallel.Scope
 
 /-! # Slot access, scope permutation and both continuation conversions -/
@@ -15,7 +13,6 @@ namespace Silmaril.SSA.IndexedParallel
 open CategoryTheory Silmaril.Isotope
 open Silmaril.Isotope.Institution (InstrSig)
 open Silmaril.Isotope.LetParIter.Institution
-open IndexedProducts (Profile Spelling)
 
 universe u v w
 
@@ -33,6 +30,10 @@ theorem map_field (σ : P ⟶ Q) (X : Fin k → τ) (i : Fin k) :
 theorem map_pack (σ : P ⟶ Q) (X : Fin k → τ) (b : Expr P Γ (.snoc β (result X)) B) :
     (pack β X b).map σ = pack β X (b.map σ) :=
   Proofs.map_pack σ X b
+
+theorem pack_congr [Subtyping τ] (z : ε) (X : Fin k → τ) (b c : Expr P Γ (.snoc β (result X)) B)
+    (h : Related z b c) : Related z (pack β X b) (pack β X c) :=
+  .let₁ (.refl _) (.rename _ h)
 
 open LetIter.ProofRelevant.Semantics
 open LetParIter (pullBound)

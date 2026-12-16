@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Coherence
-
 public import Silmaril.SSA.IndexedParallel.Renaming
 
 @[expose] public section
@@ -11,7 +10,6 @@ namespace Silmaril.SSA.IndexedParallel
 open CategoryTheory Silmaril.Isotope
 open Silmaril.Isotope.Institution (InstrSig)
 open Silmaril.Isotope.LetParIter.Institution
-open IndexedProducts (Profile Spelling)
 
 universe u v w
 
@@ -94,7 +92,7 @@ theorem eval_letPar_reindex (M : Model P) (X : Fin k → τ) (e : Branches P Γ 
   rfl
 
 set_option backward.isDefEq.respectTransparency false in
-private theorem eval_serial_pure (M : Model P) (X : Fin k → τ) (e : Branches P Γ β X)
+theorem eval_serial_pure (M : Model P) (X : Fin k → τ) (e : Branches P Γ β X)
     (γ : CtxDen Γ) (ρ : BoundDen β) (xs : Values X)
     (h : ∀ i, M.eval (e i) γ ρ = M.pure (xs i)) :
     M.eval (serial X e) γ ρ = M.pure ((fields X).symm xs) := by

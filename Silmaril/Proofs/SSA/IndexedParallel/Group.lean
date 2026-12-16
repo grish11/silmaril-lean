@@ -9,7 +9,6 @@ namespace Silmaril.SSA.IndexedParallel
 open CategoryTheory Silmaril.Isotope
 open Silmaril.Isotope.Institution (InstrSig)
 open Silmaril.Isotope.LetParIter.Institution
-open IndexedProducts (Profile Spelling)
 
 universe u v w
 
@@ -50,9 +49,9 @@ theorem eval_gather_group (M : Model P) (X : Fin k → τ) (e : Branches P Γ β
   let a i := M.eval (e i) γ ρ
   let R i := result (block X p i)
   let pack i := (fields (block X p i)).symm
-  let inner i := fork M.pairing (fun j => Y (p ⟨i,j⟩)) (fun j => a (p ⟨i,j⟩))
+  let inner i := fork M.pairing (fun j => Y (p ⟨i, j⟩)) (fun j => a (p ⟨i, j⟩))
   rw [eval_gather_pack M R]
-  have h (i : Fin l) : M.eval (gather (block X p i) (fun j => e (p ⟨i,j⟩))) γ ρ = pack i <$> inner i :=
+  have h (i : Fin l) : M.eval (gather (block X p i) (fun j => e (p ⟨i, j⟩))) γ ρ = pack i <$> inner i :=
     eval_gather_pack M _ _ _ _
   simp only [h]
   rw [← fork_natural M.pairing (fun i => Values (block X p i)) (fun i => TyDen (R i))

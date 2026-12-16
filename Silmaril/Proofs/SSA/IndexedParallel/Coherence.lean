@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Semantics
-
 public import Silmaril.Semantics.Elgot.Parallel.Thms
 public import Mathlib.Algebra.BigOperators.Fin
 public import Mathlib.Algebra.BigOperators.Group.Finset.Sigma

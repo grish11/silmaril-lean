@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Coherence
-
 import Silmaril.Proofs.SSA.IndexedParallel.Group
 
 /-! # Evaluation of regrouped and permuted native forks -/
@@ -13,7 +12,6 @@ namespace Silmaril.SSA.IndexedParallel
 open CategoryTheory Silmaril.Isotope
 open Silmaril.Isotope.Institution (InstrSig)
 open Silmaril.Isotope.LetParIter.Institution
-open IndexedProducts (Profile Spelling)
 
 universe u v w
 
