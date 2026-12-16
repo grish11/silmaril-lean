@@ -93,3 +93,25 @@ def CSemStops (T : ThrModel I) (l : S.LTy) : (m : S.CTy) → CSem T l m → Prop
   | .reg, c => Tree.ChildStops c
 
 end SSA.Ref
+
+namespace Silmaril.SSA.ThreadLaws.ReservedName
+
+open _root_.SSA Nested
+
+/-- Raw fork with an extra stop on the parent edge for name zero.
+At a starting set containing zero the fork can only choose other names. -/
+noncomputable def guarded (k : T.Tr Unit) : T.Tr Unit :=
+  _root_.SSA.Tree.node ⟨.inr .fork, (emptyF, emptyF)⟩
+    (Sum.elim (fun a => if a = 0 then Tree.stopT else Ref.joinT T a k) fun _ => Tree.stopT)
+
+/-- The reachable parent joins its child and returns. -/
+noncomputable def body : T.Tr Unit := guarded (Tree.ret ())
+
+/-- Run the body as a child and join it immediately. -/
+noncomputable def parallel : T.Tr Unit :=
+  Ref.forkT T emptyF emptyF body fun a => Ref.joinT T a (Tree.ret ())
+
+/-- Run the body in the parent. -/
+noncomputable def serial : T.Tr Unit := Tree.bind body fun _ => Tree.ret ()
+
+end Silmaril.SSA.ThreadLaws.ReservedName

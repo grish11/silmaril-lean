@@ -5,6 +5,7 @@ public import Silmaril.SSA.ThreadLaws.ForkJoin.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PoolClosed6.Thms
 import Silmaril.Proofs.SSA.ThreadLaws.ChildJoin
 import Silmaril.Proofs.SSA.ThreadLaws.Nested
+import Silmaril.Proofs.SSA.ThreadLaws.ReservedName
 import Silmaril.Proofs.SSA.ThreadLaws.Exchange
 import Silmaril.Proofs.SSA.ThreadLaws.PastTerm
 import Silmaril.Proofs.SSA.ThreadLaws.FirstTerm
@@ -222,3 +223,27 @@ theorem forkPast (hE : I.mach.Equivariant) (hI : I.mach.NoInvent)
   Ref.ThreadLaws.past_term hE hI hW hL P Q c r hl hv hlhs hrhs
 
 end Silmaril.SSA.ThreadLaws
+
+namespace Silmaril.SSA.ThreadLaws.ReservedName
+
+open _root_.SSA Nom SepAlg
+open Nested (T emptyF)
+open scoped ProdAlg
+
+local instance : SepAlg (Part ℤ (Heap ℤ) T.Fml) :=
+  (inferInstance : NomSepAlg ℤ (Part ℤ (Heap ℤ) T.Fml)).toSepAlg
+
+/-- Structural scoping rejects the unreachable parent edge for name zero. -/
+theorem separates : Tree.ChildStops body ∧ ¬ Scoped body :=
+  ⟨Silmaril.Proofs.SSA.ThreadLaws.ReservedName.stops,
+   Silmaril.Proofs.SSA.ThreadLaws.ReservedName.not_scoped⟩
+
+/-- A comparison on an actual part. Both safety proofs are in the conclusion,
+as well as both directions of all four pool observations. -/
+theorem equiv {D : Finset ℤ} (hD : 0 ∈ D) :
+    Pool.Equiv (Std.model ℤ).Mt T.sem D parallel serial emp :=
+  forkJoin_childStops (T := T) Std.equivariant Heap.w1 emptyF emptyF body (Tree.ret ()) separates.1
+    D emp (by simp [NomSepAlg.supp_emp]) (Silmaril.Proofs.SSA.ThreadLaws.ReservedName.safe_parallel hD)
+    (Silmaril.Proofs.SSA.ThreadLaws.ReservedName.safe_serial hD)
+
+end Silmaril.SSA.ThreadLaws.ReservedName
