@@ -159,5 +159,11 @@ def race : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
 def startRace (root : A) : State A PUnit :=
   snap (St.init race) FMap.empty (Memory.initial Heap.empty) {root}
 
+open Classical in
+/-- Integer scheduling of the actual physical threads, with spinners eligible. -/
+def Trace.aged (p : Trace root X) : Prop :=
+  ∃ z, Ageing (fun k => (p.state k).pool.threads)
+    (fun k => (p.state k).pool.threads.filter (Eligible root (p.state k))) p.pick z
+
 end
 end SSA.FairPools.Spin

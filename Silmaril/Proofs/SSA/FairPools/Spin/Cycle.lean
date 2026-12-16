@@ -14,7 +14,7 @@ variable {A : Type} [DecidableEq A] [Infinite A] {root ℓ a : A} {r : ℕ}
 
 abbrev again (ℓ : A) := Tree.node (acq ℓ) fun _ => contender ℓ
 
-private theorem roll (ℓ : A) : contender ℓ = Tree.node (rel ℓ) fun _ => again ℓ := by
+theorem roll (ℓ : A) : contender ℓ = Tree.node (rel ℓ) fun _ => again ℓ := by
   unfold contender
   rw [Tree.dagger_fix]
   simp only [Tree.bind_node, Tree.ret_bind, Sum.elim_inr, again, contender, rel, acq]
@@ -32,7 +32,7 @@ theorem support_loop (ℓ : A) : HasSupp (contender ℓ) := by
   rw [hr, ha]
   rfl
 
-private theorem support_again (ℓ : A) : HasSupp (again ℓ) := by
+theorem support_again (ℓ : A) : HasSupp (again ℓ) := by
   obtain ⟨s,h⟩ := support_loop ℓ
   refine ⟨supp (acq ℓ) ∪ s, fun π hπ => ?_⟩
   have ha := supp_supports (acq ℓ) π (fun x hx => hπ x (Finset.mem_union_left _ hx))
