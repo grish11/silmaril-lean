@@ -1,0 +1,67 @@
+module
+
+public import Silmaril.Formats.Sqlite.File.Image.Blob.Defs
+public import Silmaril.Formats.Sqlite.File.Thms
+public import Silmaril.Formats.Sqlite.File.Header.Blob.Thms
+
+/-! Source identity and exact reads of detached SQLite bytes. -/
+
+public section
+namespace Silmaril.Formats.Sqlite
+namespace WireBytes
+
+variable {α : Type} {n : Nat} {read : ByteArray → Option α}
+
+@[simp] theorem decode?_encode (x : WireBytes n read) :
+    decode? n read x.encode = some x := by
+  rw [encode, decode?, dite_eq_left x.size_eq, Option.pbind_eq_some_iff]
+  exact ⟨x.value, x.decoded, rfl⟩
+
+instance : Blob.Decoder (codec n read) := ⟨decode? n read, decode?_encode⟩
+
+@[simp] theorem decode?_eq_some {b : ByteArray} {x : WireBytes n read} :
+    decode? n read b = some x ↔ b = x.encode := by
+  refine ⟨?_, fun h => h ▸ decode?_encode x⟩
+  unfold decode?; split <;> simp [Option.pbind_eq_some_iff]
+  rintro v hv rfl; rfl
+
+theorem readAt?_iff {S : Type _} [Blob.Image S] [Blob.Bytes S] (s : S) (i : Nat)
+    (x : WireBytes n read) :
+    readAt? n read s i = some x ↔ Blob.ReadBoth (Blob.segment ⟨i, n⟩) s x := by
+  rw [Blob.readBoth_segment_iff]
+  simp only [readAt?, Option.bind_eq_some_iff, decode?_eq_some, exists_eq_right]
+  rfl
+
+end WireBytes
+
+namespace File.Image
+
+theorem page?_readBoth {i : Image} {n : Nat} {p : View} (h : i.page? n = some p) :
+    Blob.ReadBoth (Blob.segment ⟨(n - 1) * i.header.pageSize, i.header.pageSize⟩) i p := by
+  obtain ⟨_, _, source, start, len⟩ := page?_spec _ _ _ h
+  rw [Blob.readBoth_segment_iff, ← start, ← len, show Blob.bytes i = Blob.bytes p.source from congrArg Bytes.data source.symm]
+  exact (Blob.readBoth_segment_iff _ _ _).mp p.readBoth_source
+
+namespace Checked
+
+theorem physical_size (x : Checked) :
+    Blob.byteLength x = x.image.physicalPageCount * x.image.header.pageSize :=
+  ((parse?_counts_iff _ _).mp x.parsed).2.2.2.1
+
+theorem header (x : Checked) :
+    ∃ h : Header.Raw.Validated, Blob.SQLiteHeader x h ∧ h.header = x.image.header :=
+  (Blob.SQLiteHeader.parseHeader?_iff _ _).mp ((parse?_counts_iff _ _).mp x.parsed).2.1
+
+@[simp] theorem decode?_encode (x : Checked) : decode? x.encode = some x :=
+  Option.pbind_eq_some_iff.mpr ⟨x.image, x.parsed, rfl⟩
+
+instance : Blob.Decoder codec := ⟨decode?, decode?_encode⟩
+
+theorem decode?_iff (b : ByteArray) (x : Checked) :
+    decode? b = some x ↔ parse? ⟨b⟩ = some x.image := by
+  rw [decode?, Option.pbind_eq_some_iff]
+  exact ⟨fun ⟨_, h, e⟩ => (Option.some.inj e) ▸ h, fun h => ⟨x.image, h, rfl⟩⟩
+
+end Checked
+end File.Image
+end Silmaril.Formats.Sqlite
