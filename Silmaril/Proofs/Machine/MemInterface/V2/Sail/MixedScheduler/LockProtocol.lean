@@ -6,13 +6,7 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler.Proofs
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
-
-private theorem chain {S : Type} {st : S → Action Nat → S → Prop} {s t u : S}
-    {xs ys : List (Action Nat)} (h : Execution st s xs t) (g : Execution st t ys u) :
-    Execution st s (xs ++ ys) u := by
-  induction h with
-  | nil => exact g
-  | cons a _ ih => exact .cons a (ih g)
+open Silmaril.Memory.Execution (append)
 
 private theorem takes (k : Nat) (e : XEvent Nat) :
     Execution Transfer (deposit k) (critical k e) (deposit k) := by
@@ -23,10 +17,10 @@ private theorem takes (k : Nat) (e : XEvent Nat) :
 theorem word_permissions (k j : Nat) (first : Bool) :
     Execution Transfer (deposit k) (word k j first) (deposit k) := by
   have mid : Execution Transfer (deposit k) (sections k j first) (deposit k) := by
-    cases first <;> exact chain (takes _ _) (takes _ _)
+    cases first <;> exact append (takes _ _) (takes _ _)
   have stay (t : Nat) (op : Sync Nat) : Transfer (deposit k) (.sync t op) (deposit k) :=
     fun _ => .inl rfl
-  exact .cons (stay _ _) (chain mid (.cons (stay _ _) (.cons (stay _ _) (.nil _))))
+  exact .cons (stay _ _) (append mid (.cons (stay _ _) (.cons (stay _ _) (.nil _))))
 
 private theorem mutex {w : Protocol.World Nat} (k : Nat) (e : XEvent Nat)
     (live : w.status e.thread = .active) (free : w.owner k = none)
@@ -50,11 +44,11 @@ theorem word_lifecycle (k j : Nat) (first : Bool) (fresh : j ≠ 0) :
   have wr := mutex (w := w) k (.store j 1 [1]) hc rfl ⟨1, rfl⟩
   have mid : Execution Ready w (sections k j first) w := by
     cases first
-    · exact chain (rd 0) wr
-    · exact chain wr (rd 1)
+    · exact append (rd 0) wr
+    · exact append wr (rd 1)
   have finish : Ready w (.sync j .finish) x := by simp [Ready, Protocol.next, x, hc]
   have join : Ready x (.sync 0 (.join j)) y := by simp [Ready, Protocol.next, x, y, fresh.symm, hm]
-  exact ⟨y, .cons spawn (chain mid (.cons finish (.cons join (.nil _)))),
+  exact ⟨y, .cons spawn (append mid (.cons finish (.cons join (.nil _)))),
     by simp [y, x, fresh.symm, hm], by simp [y]⟩
 
 private theorem serial {m u : Mem} {e : XEvent Nat} (k : Nat) (h : SCStep m e u) :
@@ -66,8 +60,8 @@ theorem word_bytes (k j : Nat) (first : Bool) :
   have wr := serial k (SCStep.store zeroByte j 1 [1])
   have mid : Execution Protocol.step zeroByte (sections k j first) oneByte := by
     cases first
-    · exact chain (serial k (.load zeroByte 0 1 [0] rfl)) wr
-    · exact chain wr (serial k (.load oneByte 0 1 [1] rfl))
-  exact .cons rfl (chain mid (.cons rfl (.cons rfl (.nil _))))
+    · exact append (serial k (.load zeroByte 0 1 [0] rfl)) wr
+    · exact append wr (serial k (.load oneByte 0 1 [1] rfl))
+  exact .cons rfl (append mid (.cons rfl (.cons rfl (.nil _))))
 
 end Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler.Proofs

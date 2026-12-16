@@ -8,6 +8,7 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler.Proofs
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
+open Silmaril.Memory.Execution (append)
 open SSA.RAModelBridge (Step Run Exits)
 
 open _root_.SSA _root_.SSA.Ref _root_.SSA.Nom
@@ -37,7 +38,6 @@ private theorem den_op {Γ : Ctx SSA.Std.sig} {l : SSA.Std.sig.LTy}
   refine congrArg (SSA.Tree.node _) ?_
   funext b
   erw [SSA.Tree.thrF_ret, SSA.Tree.ret_bind]
-
 
 private def afterRead (a l j : Nat) (v : Value) : Code Value :=
   SSA.Tree.node ⟨.inr .release, l⟩ fun _ =>
@@ -194,13 +194,6 @@ private theorem LockPair.write (ok : LockPair σ l j .free m (locked 1 l (.inr .
     (.cons (.mem (.write (i := .inl j) (b := 1) x.child))
       (.cons (.release (i := .inl j) y.child y.lock) (.nil _)))
 
-private theorem chain {q r s : Site Value} {xs ys : List (Action Nat)}
-    (h : Execution (Issue 0) q xs r) (g : Execution (Issue 0) r ys s) :
-    Execution (Issue 0) q (xs ++ ys) s := by
-  induction h with
-  | nil => exact g
-  | cons a _ ih => exact .cons a (ih g)
-
 private theorem LockPair.middle (ok : LockPair σ l j .free (locked 1 l (.inl j)) (locked 1 l (.inr .unit)))
     (first : Bool) :
     ∃ τ, Execution (Issue 0) ⟨σ, N⟩ (sections l j first) ⟨τ, N⟩ ∧
@@ -208,10 +201,10 @@ private theorem LockPair.middle (ok : LockPair σ l j .free (locked 1 l (.inl j)
   cases first
   · obtain ⟨_, r, mid⟩ := ok.read (N := N) 0
     obtain ⟨_, w, out⟩ := mid.write (N := N)
-    exact ⟨_, chain r w, out⟩
+    exact ⟨_, append r w, out⟩
   · obtain ⟨_, w, mid⟩ := ok.write (N := N)
     obtain ⟨_, r, out⟩ := mid.read (N := N) 1
-    exact ⟨_, chain w r, out⟩
+    exact ⟨_, append w r, out⟩
 
 private theorem LockPair.finish (v : Nat) (ok : LockPair σ l j .free (joining 1 l j v) stop) :
     ∃ q r, Execution (Issue 0) ⟨σ, N⟩ [.sync j .finish, .sync 0 (.join j)] q ∧
@@ -227,7 +220,8 @@ private theorem LockPair.finish (v : Nat) (ok : LockPair σ l j .free (joining 1
     exact resume ok.main .unit
   unfold d at t₁
   have free : σ₁.lk.val l = some .free := by simp only [σ₁, St.lk_dropThr, St.lk_setTree, ok.lock]
-  refine ⟨⟨σ₁, N⟩, ⟨σ₂, N⟩, ?_, Local.destroy (root := 0) (q := ⟨σ₁, N⟩) (i := Thr.main) t₁ free, resume t₁ .unit, ?_⟩
+  refine ⟨⟨σ₁, N⟩, ⟨σ₂, N⟩, ?_,
+    Local.destroy (root := 0) (q := ⟨σ₁, N⟩) (i := Thr.main) t₁ free, resume t₁ .unit, ?_⟩
   · exact .cons (.finish (i := .inl j) ok.child (ended_stop _))
       (.cons (.join (i := Thr.main) ok.main ready) (.nil _))
   · simp [σ₂, σ₁, St.thr_dom_setTree, St.thr_dropLock, St.thr_dom_dropThr, ok.dom]
@@ -261,7 +255,7 @@ private theorem mixed (c : Source Value) (first : Bool)
     · simp only [σ₃, σ₂, St.lk_addThr, St.lk_setTree, St.lk_setLock, FMap.val_insert_self]
   obtain ⟨_, mid, both⟩ := pair.middle (N := D ∪ {j}) first
   obtain ⟨q, z, last, destroy, free, noKids⟩ := both.finish (N := D ∪ {j}) first.toNat
-  have ctrl : Execution (Issue 0) ⟨σ₂, D⟩ (word l j first) q := .cons fork (chain mid last)
+  have ctrl : Execution (Issue 0) ⟨σ₂, D⟩ (word l j first) q := .cons fork (append mid last)
   obtain ⟨y, prot, active, joined⟩ := word_lifecycle l j first hj.1
   let r := ((z, deposit l), y)
   have tail : Scheduled 0 ((q, deposit l), y) [] r :=

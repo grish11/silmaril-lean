@@ -16,7 +16,6 @@ variable {Q : Type} {P : Control.Program (Protocol.extended Nat) Nat Q}
   {lock : Nat → Nat} {w v : Protocol.World Nat} {a : Action Nat}
   {q r : Q × Protocol.World Nat} {es : List (Action Nat)} {inv : Q × Protocol.World Nat → Prop}
 
-
 /-- Use the actual protocol world to discharge the permission condition of `prepend`. -/
 theorem mutex_transfer (ok : protectedBy lock w a) (go : Ready w a v) :
     Transfer (ownerRights lock w) a (ownerRights lock v) :=

@@ -14,7 +14,6 @@ namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler
 open Silmaril.X86.MemoryModel.Tso RaceUB
 open SSA.RAModelBridge (Step Run Exits)
 
-
 /-- The parent reads zero if it enters first and one if the child enters first.
 Allocation and free are source steps around a checked mixed Sail execution. -/
 theorem locking_runs (first : Bool) :

@@ -12,7 +12,6 @@ namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
 
-
 /-- The byte permission returns to the mutex after each critical section. -/
 theorem word_permissions (k j : Nat) (first : Bool) :
     Execution Transfer (deposit k) (word k j first) (deposit k) :=

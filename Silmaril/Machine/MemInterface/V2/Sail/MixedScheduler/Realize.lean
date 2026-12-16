@@ -18,7 +18,6 @@ variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat} {q r : State X}
 
 variable {l z : Site X} {w y : Protocol.World Nat} {o n : Rights}
 
-
 /-- Hide a private lock creation or destruction by a live thread. -/
 theorem prepend_local {t : Nat} (st : Local root l t z) (live : w.status t = .active)
     (tail : Scheduled root ((z, o), w) es r) : Scheduled root ((l, o), w) es r :=

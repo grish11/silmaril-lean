@@ -6,7 +6,7 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler.Proofs
 
 open RaceUB
-open SSA (St Thr)
+open _root_.SSA (St Thr)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
   {c d : Source X} {B : Finset Nat} {es : List (Action Nat)}
   {i : Thr Nat} {k : Nat} {f : PUnit → SchedulerRA.Tree X}

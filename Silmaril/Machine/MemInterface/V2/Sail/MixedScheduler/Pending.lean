@@ -11,11 +11,10 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler
 
 open RaceUB
-open SSA (St Thr)
+open _root_.SSA (St Thr)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
   {c d : Source X} {B : Finset Nat} {es : List (Action Nat)}
   {i : Thr Nat} {k : Nat} {f : PUnit → SchedulerRA.Tree X}
-
 
 /-- A held lock disables this thread. -/
 theorem acquire_wait (here : d.pool.tree i = some (SSA.Tree.node ⟨.inr .acquire, k⟩ f))

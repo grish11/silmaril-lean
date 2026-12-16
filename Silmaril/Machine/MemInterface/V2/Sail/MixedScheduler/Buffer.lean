@@ -19,7 +19,6 @@ variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat} {q r : State X}
 
 variable {u v : Mem}
 
-
 /-- The unique byte owner sees any uncommitted write. At drainage its overlay is global memory. -/
 theorem tso_replay (sched : Scheduled root q es r)
     (exec : Execution buffered (xembed u) es (xembed v)) : Execution Protocol.step u es v :=

@@ -23,7 +23,6 @@ open scoped Pointwise
 variable {c : Source X} {u v : Mem} {b : RaceLadder.Model} {p : Policy}
   {g : SSA.Heap Nat} {Q : Set (X × SSA.Heap Nat)}
 
-
 /-- Every checked prefix of a correct client preserves the source invariant and residual outcomes. -/
 theorem checked_prefix (ch : Checked b p root q r u es v) (start : site c = q.1.1)
     (hc : Correct root c g Q) (eq : agrees u c.mem.heap) :

@@ -16,7 +16,6 @@ open Silmaril.X86.MemoryModel.Tso RaceUB
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat} {q r : State X}
   {es : List (Action Nat)}
 
-
 /-- A successful protocol request follows the actual pool and routes the permissions. -/
 theorem effect {a : Action Nat} {t : Nat}
     (h : (Protocol.schedule (program root)).Tr q (.effect t a) r) :

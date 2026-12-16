@@ -14,7 +14,6 @@ namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler
 open RaceUB
 open _root_.SSA (St Thr)
 
-
 /-- Both regions execute one checked acquisition. Reacquiring deadlocks this pool.
 Destroying the held lock instead faults the source and overrides its RA observations. -/
 theorem bad_lock (destroy : Bool) :

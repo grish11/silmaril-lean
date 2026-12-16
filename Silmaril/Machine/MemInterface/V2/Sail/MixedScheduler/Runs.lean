@@ -20,7 +20,6 @@ variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat} {q r : State X}
 open SchedulerRA (agrees)
 variable {c d : Source X} {u v : Mem} {b : RaceLadder.Model} {p : Policy} {B : Finset Nat}
 
-
 /-- Neither race policy can reach a first racing offer. -/
 theorem race_free : ¬ Race b p root q u :=
   Proofs.race_free

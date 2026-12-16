@@ -13,14 +13,12 @@ namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
 
-variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat} {q r : State X}
-  {es : List (Action Nat)}
+variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
 
 open SSA.RAModelBridge (Access)
 open SchedulerRA (value agrees mapped)
 
 variable {c : Source X} {e : XEvent Nat} {σ : SSA.RAModelBridge.Scheduler Nat X} {u v : Mem}
-
 
 /-- An unmapped pending access would fault in the source pool. -/
 theorem mapped_of_safe (node : SchedulerRA.Issue root c.pool e σ)

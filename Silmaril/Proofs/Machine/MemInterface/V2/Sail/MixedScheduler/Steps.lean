@@ -8,8 +8,7 @@ namespace Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler.Proofs
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
 
-variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat} {q r : State X}
-  {es : List (Action Nat)}
+variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat} {es : List (Action Nat)}
 
 variable {c d : Source X} {B : Finset Nat} {a : Action Nat} {op : Sync Nat} {t : Nat} {z : Site X}
 

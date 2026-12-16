@@ -23,7 +23,6 @@ open SSA.RAModelBridge (Faults)
 
 variable {c d : Source X} {B : Finset Nat} {u v : Mem}
 
-
 /-- Replay the entire SC protocol word, including private lock steps, with the same pool and heap. -/
 theorem replay (sched : Scheduled root q es r) (sc : Execution Protocol.step u es v)
     (start : site c = q.1.1) (wf : c.mem.WF) (res : SSA.Nom.supp c.mem.heap ⊆ c.known)
