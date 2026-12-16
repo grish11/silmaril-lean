@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.LexicalComparison.Thms
+public import Silmaril.SSA.NativeEquations.Entry
 
 /-! Public clients of the comparison with Neel Krishnaswami's `notes/ssa.md` §§2.4–2.7. -/
 
@@ -48,5 +49,11 @@ theorem hiddenJump_rejected : ¬ Targets (hiddenJump S) (Ren.appR [.unit] (K := 
 /-- (E3) into structured iteration code. No reflection premise. -/
 example {r s : Rgn S Γ L} (h : RegionEq r s) : Eqv (lower r) (lower s) :=
   inherited_iff_lower.mp h.sound
+
+/-- This witness against native LambdaSSA's historical relation satisfies
+the independent lexical relation, so it does not refute §5 point 3. -/
+theorem entry_paper : RegionEq NativeEquations.Entry.flat NativeEquations.Entry.moved :=
+  paper_wh_let _ _ _ ⟨⟨⟨(by intro h; cases h), trivial⟩, trivial⟩,
+    fun _ x => match x with | .z => trivial | .s .z => trivial⟩
 
 end SSA.LexicalComparison.Examples

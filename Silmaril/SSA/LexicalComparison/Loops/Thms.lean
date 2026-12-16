@@ -30,6 +30,12 @@ theorem inherited_iff_lower {r s : Rgn S Γ L} :
     ⟨fun h => (lower_eqv r).symm.trans (h.trans (lower_eqv s)),
      fun h => (lower_eqv r).trans (h.trans (lower_eqv s).symm)⟩
 
+/-- The lexical expression fragment of §2.1 consists exactly of the terms
+with no iterations, at either intrinsic effect. -/
+theorem paper_iff_no_iter {ε : Eff} {A : S.Ty} (a : Tm S ε Γ A) (d : Nat) :
+    Fragment.paper.fits a ↔ iterDepths a d = [] :=
+  Proofs.paper_iff_no_iter a d
+
 /-- One new loop, with each supplied block nested once inside it. -/
 theorem depths_runGroup (N L : Ctx S)
     (w : ∀ ⦃B : S.Ty⦄, Var N B → Tm S .imp (B :: Γ) (lty (N ++ L)).erase) (d : Nat) :

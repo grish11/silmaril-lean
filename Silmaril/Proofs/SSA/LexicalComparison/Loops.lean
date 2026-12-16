@@ -63,17 +63,13 @@ private theorem depths_ren {ε : Eff} {Δ : Ctx S} (a : Tm S ε Γ A)
     (ρ : Ren Γ Δ) (d : Nat) : iterDepths (a.ren ρ) d = iterDepths a d := by
   induction a generalizing d Δ <;> simp only [Tm.ren, iterDepths, *]
 
+theorem paper_iff_no_iter {ε : Eff} (a : Tm S ε Γ A) (d : Nat) :
+    Fragment.paper.fits a ↔ iterDepths a d = [] := by
+  induction a <;> simp [Fragment.fits, iterDepths, *]
+
 private theorem depths_paper {ε : Eff} (a : Tm S ε Γ A) (h : Fragment.paper.fits a)
-    (d : Nat) : iterDepths a d = [] := by
-  induction a with
-  | var _ | unit => rfl
-  | pop _ _ ih | inl _ ih | inr _ ih | abort _ ih => exact ih h
-  | eop _ _ ih => exact ih h.2
-  | pair _ _ ia ib | let_ _ _ ia ib | letpair _ _ ia ib =>
-    simp only [iterDepths, ia h.1, ib h.2, List.nil_append]
-  | case _ _ _ ia ib ic =>
-    simp only [iterDepths, ia h.1, ib h.2.1, ic h.2.2, List.nil_append]
-  | iter _ _ _ _ => cases h
+    (d : Nat) : iterDepths a d = [] :=
+  (paper_iff_no_iter a d).mp h
 
 private theorem depths_split (N L : Ctx S) (d : Nat) :
     iterDepths (splitTag (Γ := Γ) N L) d = [] := by
