@@ -113,6 +113,62 @@ alignment of its selected schema. For one layout,
 preserve and reflect image membership respectively. Changing layouts can
 change the bytes even when the underlying value is unchanged.
 
+## Projecting and rebuilding C record values
+
+`@[c_struct]` creates a field tag for each direct data field. Tags belong to
+the record declaration. Its family key retains the parameters that determine
+the types of those fields. For example, `Box.FieldTag.item` identifies the
+same position in every `Box T`.
+
+```lean
+module
+public import Silmaril.Prelude.ByteStruct.Thms
+import Silmaril.Prelude.ByteStruct.Derive
+@[expose] public section
+open Silmaril ValueFamily
+
+@[c_struct]
+structure Box (T : Type) where
+  count : UInt32
+  item : T
+
+example (T : Type) : El (Box.FieldFamily T) Box.FieldTag.item = T := rfl
+example (T : Type) (b : Box T) :
+    project (Box.FieldFamily T) Box.FieldTag.item b = b.item := rfl
+example (T : Type) (b : Box T) :
+    Product.assemble (fields (Box.FieldFamily T) b) = b :=
+  Product.assemble_project b
+
+example : Box.fieldIndex .item = Box.field.item := rfl
+example : Box.fieldAt Box.field.item = .item := rfl
+```
+
+Use `tags=Columns` to choose `Box.Columns.item` as the tag name.
+`fieldIndex_at` and `fieldAt_index` prove the two directions of the
+declaration-order bijection. `fieldsNamed` proves every tag has a label.
+A `NameRef` can additionally certify unique lookup by a specific string.
+
+`Intersection` projects any field. `ProjectFieldTo` also resolves when the
+caller supplies the concrete result type. For nested projections, supply
+the inner carrier as `project (T := Box UInt32) …` if Lean cannot infer
+it from the outer field's type. Use qualified constructors such as
+`Box.FieldTag.item` with the generic family operations.
+
+`Product` reconstructs the record and proves both roundtrips. Proof fields
+have no tags or positions. The generator can supply `True` and reflexive
+equalities. For other invariants, or a public record with a private
+constructor, it leaves assembly to the caller. Value operations need no
+layout or byte instances on `T`. The attribute still checks the usual C
+declaration requirements.
+
+Import `Silmaril.Prelude.ValueFamily.Layout` for `SlotMap.field` and
+`SlotMap.provider`. The generated slot map certifies the count, payload
+types and labels against `CReflect.StructLike.fields`. Supply the actual
+default or ABI-specific binding and its providers to preserve packing,
+offsets and the selected profile. See the
+[checked examples](../../Silmaril/Prelude/ByteStruct/Reflection/ValueExamples.lean)
+for a custom default, an alternate ABI and a constrained record.
+
 ## Typed fields and pointer metadata
 
 This example needs no byte codec for the context pointer.

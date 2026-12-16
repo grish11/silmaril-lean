@@ -29,4 +29,9 @@ structure Late (T : Type) where
   o : Future
   t : T
 
+@[c_struct]
+structure Sealed where
+  private mk ::
+  item : UInt8
+
 end Silmaril.ByteStruct.PrivateImport

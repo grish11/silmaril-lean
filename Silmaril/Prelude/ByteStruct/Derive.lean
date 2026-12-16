@@ -354,6 +354,7 @@ private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := d
   let inst ← mkAppM ``ReflectedField.family args
   discard <| emit r `instFieldFamily inst true
   discard <| emit r `instFieldLabels (← mkAppM ``ReflectedField.labels args) true
+  discard <| emit r `fieldsNamed (← mkAppM ``ReflectedField.named args)
   discard <| emit r `instFieldOrder (← mkAppM ``ReflectedField.order all) true
   discard <| emit r `instFieldSlotMap (← mkAppM ``ReflectedField.slotMap all) true
   let proj ← emit r `instIntersection (← mkAppM ``ReflectedField.intersection args) true

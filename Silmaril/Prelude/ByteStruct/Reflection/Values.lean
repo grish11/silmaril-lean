@@ -39,6 +39,8 @@ variable (F : Type) (ms : Fin n → ReflectedField T) (index : τ → Fin n)
 abbrev family : Family F := ⟨τ, fun t => (ms (index t)).type⟩
 abbrev labels : @Labels F (family F ms index) :=
   @Labels.mk _ (family F ms index) (fun t => some (ms (index t)).name)
+theorem named : @Named F (family F ms index) (labels F ms index) := fun _ => rfl
+
 abbrev intersection : @Intersection T F (family F ms index) :=
   @Intersection.mk _ _ (family F ms index) (fun t => (ms (index t)).get)
 

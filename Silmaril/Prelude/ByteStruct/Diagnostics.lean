@@ -170,3 +170,27 @@ attribute [c_struct] Shaped
 
 #check_failure Shaped.field.x
 #check_failure Shaped.instHasType
+
+/-- error: duplicate tags option -/
+#guard_msgs in
+@[c_struct tags=Labels tags=Keys]
+structure RepeatedOption where
+  code : UInt8
+
+/-- error: tags requires c_struct -/
+#guard_msgs in
+@[bytestruct tags=Labels]
+structure ByteOnly where
+  code : UInt8
+
+/-- error: byte structure name 'Clash.FieldTag' already exists -/
+#guard_msgs in
+@[c_struct]
+structure Clash where
+  FieldTag : UInt8
+
+#check_failure Clash.field.FieldTag
+#check_failure Clash.FieldFamily
+
+attribute [c_struct tags=Keys] Clash
+example : Clash.fieldIndex .FieldTag = Clash.field.FieldTag := rfl
