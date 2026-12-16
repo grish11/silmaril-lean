@@ -215,4 +215,18 @@ def NamedReplay (F : WStore A V → Prop) (s : Finset A) (c d : Tree (raSig A V)
     ∀ D q, s ⊆ D → supp h ⊆ D → E.Named D → Supports (↑D : Set A) q → E.Fits h q →
       FrameReplay E D q c h d h
 
+/-- Merge the other view into the parent's and continue. -/
+noncomputable def joinThen (τ σ : A) (c : Tree (raSig A V).R X) : Tree (raSig A V).R X :=
+  Tree.node (⟨.join, (τ, σ)⟩ : (raSig A V).Act) (fun _ => c)
+
+/-- Fork a fresh view, join it immediately and forget the private name. -/
+noncomputable def temporary (τ : A) (c : Tree (raSig A V).R X) : Tree (raSig A V).R X :=
+  Tree.node (⟨.fork, τ⟩ : (raSig A V).Act) (fun σ => joinThen τ σ c)
+
+/-- First return a back edge, optionally after a temporary fork.
+The second round joins view 1 into view 0 and terminates. -/
+noncomputable def releaseBody (forkFirst : Bool) : Bool → Tree (raSig ℕ Unit).R (Unit ⊕ Bool)
+  | false => if forkFirst then temporary 0 (Tree.ret (.inr true)) else Tree.ret (.inr true)
+  | true => joinThen 0 1 (Tree.ret (.inl ()))
+
 end Silmaril.SSA.RAMovingFrame
