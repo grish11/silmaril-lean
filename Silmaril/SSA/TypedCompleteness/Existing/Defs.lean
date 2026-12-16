@@ -44,4 +44,10 @@ def Replays {X : Type} [Nom.Nominal N X] (c : (model N).T X) (w : Heap N)
     (D : Finset N) (a : X) (u : Heap N) : Prop :=
   ∀ h g, Join h g w → Disjoint D g.dom → ∃ q, (model N).M.Exits c h ∅ a q ∧ Join q g u
 
+/-- Existence of one common concrete exit on each owned input, with that
+exit's postcondition. No requirement is made on any other run or frame. -/
+def Common (L : LTyR (model N) Γ l) (r s : Reg sig Γ l) (P : Assn (model N) Γ) : Prop :=
+  ∀ γ w, w ∈ P.sat γ → ∃ a u, (model N).M.Exits ((realize (model N) r).den γ) w ∅ a u ∧
+    (model N).M.Exits ((realize (model N) s).den γ) w ∅ a u ∧ u ∈ L.at γ a
+
 end SSA.TypedCompleteness.Existing
