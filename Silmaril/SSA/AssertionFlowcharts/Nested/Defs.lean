@@ -18,6 +18,8 @@ open _root_.SSA Ref
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
     {S : Sig} {I : Model N S W}
 
+/-- The identity guarantees read-only, deterministic, nonblocking behavior,
+survives weakening, and bounds the join of two identity effects. -/
 structure PureEffects (e : EffAlg I) : Prop where
   one : ∀ Γ, e.fx (e.one (Γ := Γ)) = Fx.one
   wk : ∀ Γ A, e.wk (Γ := Γ) (A := A) e.one = e.one

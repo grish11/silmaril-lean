@@ -32,6 +32,19 @@ theorem leaf (hr : Pure r) (γ : I.env Γ) : Partial.Leaf (r.den γ) := Proofs.l
 theorem leaf_lab {t : RTm I Γ l (.lab k)} (ht : Pure t) (γ : I.env Γ) (x : I.lab k) :
     Partial.Leaf (t.den γ x) := Proofs.leaves ht γ x
 
+/-- Derive partial typing from the exit assertions on actual returns.
+The jumps in the exit record have identity effects. -/
+theorem typed_reg (E : PureEffects e) (hr : Pure r) (L : LTyR I Γ l)
+    (h : ∀ γ w, w ∈ P.sat γ → ∀ y, r.den γ = Tree.ret y → w ∈ L.at γ y) :
+    Der sg e (.reg .part (L.set .one) r P e.one) :=
+  Proofs.typed_reg E hr (Proofs.one_set L) (by simpa only [LTyR.at_set] using h)
+
+theorem typed_lab (E : PureEffects e) {t : RTm I Γ l (.lab k)} (ht : Pure t)
+    (L : LTyR I Γ l) (M : LTyR I Γ k)
+    (h : ∀ γ x w, w ∈ M.at γ x → ∀ y, t.den γ x = Tree.ret y → w ∈ L.at γ y) :
+    Der sg e (.lab .part (L.set .one) t (M.set .one)) :=
+  Proofs.typed_lab E ht (Proofs.one_set L) (Proofs.one_set M) (by simpa only [LTyR.at_set] using h)
+
 /-- No laws of the step relation or effects are needed for this equivalence. -/
 theorem valid_iff (hr : Pure r) (hs : Pure s) :
     EqReg (unrestricted I Γ l) r s P ↔ ∀ γ, (P.sat γ).Nonempty → r.den γ = s.den γ :=
@@ -46,6 +59,12 @@ theorem of_den_eq (E : PureEffects e) (hr : Pure r) (hs : Pure s)
 theorem complete (E : PureEffects e) (hr : Pure r) (hs : Pure s)
     (h : EqReg (unrestricted I Γ l) r s P) : Control sg e (unrestricted I Γ l) r s P :=
   of_den_eq E hr hs ((valid_iff hr hs).mp h)
+
+/-- Completeness for pure label terms with any record of input assertions. -/
+theorem complete_lab (E : PureEffects e) {t u : RTm I Γ l (.lab k)} {M : LTyR I Γ k}
+    (ht : Pure t) (hu : Pure u) (h : EqLab (unrestricted I Γ l) t u M) :
+    ∃ d : Der sg e (.eqLab (unrestricted I Γ l) t u M), ControlEq d :=
+  Proofs.complete_lab E ht hu h
 
 /-- Use exactly the additional hypotheses of the pinned soundness theorem
 for the converse. -/
