@@ -30,6 +30,16 @@ noncomputable def Prog.tree : Prog n V X → Tree (raSig ℕ V).R X
   | .get i k => Tree.node (⟨.read, (n, i.val)⟩ : (raSig ℕ V).Act) fun v => (k v).tree
   | .put i v k => Silmaril.SSA.RAMovingFrame.storeThen n i.val v k.tree
 
+/-- Embed a release-only tail. -/
+def ofWrites (x : X) : List (Fin n × V) → Prog n V X
+  | [] => .ret x
+  | (i, v) :: ws => .put i v (ofWrites x ws)
+
+/-- Embed the earlier read-prefix fragment. -/
+def ofProgram : Program n V X → Prog n V X
+  | .ret z => ofWrites z.result z.writes
+  | .ask i k => .get i (fun v => ofProgram (k v))
+
 /-- A release inserts an entire fresh segment, publishing its updated view. -/
 noncomputable def extend (μ : Mem n V) (m : Msg n V) : Mem n V :=
   letI := Classical.decEq (Msg n V)

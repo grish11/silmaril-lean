@@ -12,6 +12,21 @@ namespace SSA.RARelease.Sequence.Proofs
 open RARelease.Proofs Nom Machine
 open scoped Pointwise
 
+theorem ofWrites_tree {n : ℕ} {V X : Type} (x : X) (ws : List (Fin n × V)) :
+    (ofWrites x ws).tree = emit x ws := by
+  induction ws with
+  | nil => rfl
+  | cons p ws ih => simp only [ofWrites, Prog.tree, ih, emit]
+
+theorem ofProgram_tree {n : ℕ} {V X : Type} (p : Program n V X) :
+    (ofProgram p).tree = compile p := by
+  induction p with
+  | ret z => simpa only [ofProgram, compile, RADKL.lower, Tree.ret_bind, finish] using
+      ofWrites_tree z.result z.writes
+  | ask i k ih =>
+    simp only [ofProgram, Prog.tree, compile, RADKL.lower, Tree.bind_node]
+    exact congrArg _ (funext ih)
+
 variable {n : ℕ} {V X : Type} [Nominal ℕ V] [Nominal ℕ X]
   {i : Fin n} {v : V} {p : Prog n V X} {f : V → Prog n V X} {B : Finset ℕ}
   {h k l : RA.WStore ℕ V}

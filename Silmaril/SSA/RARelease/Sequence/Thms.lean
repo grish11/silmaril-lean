@@ -19,6 +19,10 @@ open RADKL Nom
 variable {n : ℕ} {V X : Type} {μ ρ : Mem n V} {m : Msg n V} {a w : View n}
   {p q : Prog n V X} {x : X} {c : Tick n}
 
+/-- This extension uses exactly the earlier pinned compiler on its domain. -/
+theorem ofProgram_tree (p : Program n V X) : (ofProgram p).tree = compile p :=
+  Proofs.ofProgram_tree p
+
 /-- The primitive store requires exactly the segment, vacancy and view
 conditions in DKL Fig. 5. Validity of the new memory follows. -/
 theorem publishes_iff (hm : ValidMem μ) (ha : Down μ a) :
