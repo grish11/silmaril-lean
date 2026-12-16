@@ -69,4 +69,29 @@ theorem run_inj (x : X) (a : A) {b c : Body E} (h : run b x a = run c x a) : b =
   rw [h, run_unfold c x a] at both
   exact expand_inj x _ (congrFun (Tree.node_inj both) (.inl ()))
 
+private noncomputable def round (b : Body E) (x : X) (a : A) : Unit × A → (M E).T (X ⊕ A) :=
+  fun _ => marked b (Tree.ret (.inl x)) (Tree.ret (.inr a))
+
+private theorem run_state (b : Body E) (x : X) (a : A) {B : Type} (a' : B) :
+    run b x a = run b x a' := by
+  apply congrFun ((M E).iter_unif (fun _ => a') (round b x a) (round b x a') ?_) ((), a)
+  funext p
+  change Tree.bind (marked b _ _) _ = _
+  erw [marked_bind, Tree.ret_bind, Tree.ret_bind]
+  rfl
+
+theorem run_map (b : Body E) (x : X) (a : A) (f : X → Y) {B : Type} (a' : B) :
+    Tree.bind (run b x a) (fun v => Tree.ret (f v)) = run b (f x) a' := by
+  rw [← run_state b (f x) a a']
+  have h := congrFun ((M E).iter_bind (round b x a) (fun p => (M E).ret (f p.2))) ((), a)
+  refine h.trans ?_
+  unfold run
+  congr 1
+  funext p
+  change Tree.bind (marked b _ _) _ = _
+  erw [marked_bind, Tree.ret_bind, Tree.ret_bind]
+  change marked b (Tree.bind (Tree.ret (f x)) _) _ = _
+  erw [Tree.ret_bind]
+  rfl
+
 end SSA.NativeEquations.Decisions.Proofs

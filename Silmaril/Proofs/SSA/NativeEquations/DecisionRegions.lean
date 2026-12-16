@@ -62,17 +62,13 @@ private noncomputable instance : InstructionModel (Option E) (Silmaril.Ty Empty)
   denotePure _ h := nomatch h
   denote_pure _ h := nomatch h
 
-private noncomputable def raw : Erasure.Primitive (C E) (Option E) (Sigma V) :=
-  fun f _ => Tree.node f fun z => Tree.ret (encodeValue V Bit z)
-
 private theorem compatible (f : Option E) (x : Silmaril.Ty.denote V (Silmaril.instrSrc f)) :
     raw f (encodeValue V _ x) =
       (InstructionModel.denote (τ := Silmaril.Ty Empty) (ε := Bool) (m := C E) f x >>= fun y =>
         pure (encodeValue V _ y)) := by
   change _ = Tree.bind (Tree.node (R := Reply E) f Tree.ret) (fun z => Tree.ret (encodeValue V Bit z))
   simp only [Tree.bind_node, Tree.ret_bind, raw]
-
-private noncomputable def bad {X : Type} : C E X := (⊥ : Tree (Reply E) X)
+  rfl
 
 private theorem raw_tests (b : Body E) (env : Env (Sigma V)) :
     Erasure.term bad raw env (regionTests b) = expand (Tree.ret done) (Tree.ret again) b := by
@@ -120,6 +116,10 @@ private theorem raw_region (b : Body E) (env : Env (Sigma V)) :
   simp only [raw_block]
   simp only [Erasure.region, Erasure.term, pure_bind]
   rfl
+
+theorem evaluate_eq (b : Body E) :
+    evaluate b = Tree.bind (run b () ()) (fun _ => Tree.ret (0, Value.unit)) :=
+  (raw_region b _).trans (run_map b () () (fun _ => out) back).symm
 
 theorem complete_necessary {b c : Body E} (h : Complete.Eqv [] (region b) (region c) [U]) : b = c := by
   have he : EncodesEnv (Γ := []) (κ := Empty) () (fun _ => .unit) := by

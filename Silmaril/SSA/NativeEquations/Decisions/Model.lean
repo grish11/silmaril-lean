@@ -43,4 +43,20 @@ noncomputable def marked (b : Body E) (done again : Tree (Reply E) X) : Tree (Re
 noncomputable def run (b : Body E) (x : X) (a : A) : Tree (Reply E) X :=
   (M E).iter (fun _ : Unit × A => marked b (Tree.ret (.inl x)) (Tree.ret (.inr a))) ((), a)
 
+open Silmaril.Isotope Silmaril.Isotope.LambdaSSA.Semantics
+
+abbrev Atom := Sigma (Empty.elim : Empty → Type)
+
+/-- The same responses, tagged as native SSA values. -/
+noncomputable def raw : Erasure.Primitive (C E) (Option E) Atom :=
+  fun f _ => Tree.node f fun z => Tree.ret (Silmaril.Isotope.Semantics.encodeValue Empty.elim Bit z)
+
+/-- A fallback for malformed native values. Typed execution of our CFG
+always dispatches a left or right injection. -/
+noncomputable def bad : C E X := (⊥ : Tree (Reply E) X)
+
+/-- Evaluate the native region in the common action-tree model. -/
+noncomputable def evaluate (b : Body E) : Tree (Reply E) (Interaction.Transfer Atom) :=
+  Erasure.region (m := C E) bad bad raw (fun _ => .unit) (region b)
+
 end SSA.NativeEquations.Decisions

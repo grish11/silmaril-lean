@@ -25,6 +25,13 @@ theorem lexical_reflection :
 
 theorem region_typed (b : Body E) : Region.HasType [] (region b) [U] := Proofs.region_typed b
 
+/-- Native jumps to exit zero preserve the whole source action tree. -/
+theorem evaluate_eq (b : Body E) :
+    evaluate b = Tree.bind ((model E).interp (source b) ())
+      (fun _ => Tree.ret (0, Silmaril.Isotope.Value.unit)) := by
+  rw [interp_source]
+  exact Proofs.evaluate_eq b
+
 /-- Both replies, the outward transfer and the back edge are observable in
 a lawful model of the complete native equations. -/
 theorem complete_iff : Complete.Eqv [] (region b) (region c) [U] ↔ b = c :=

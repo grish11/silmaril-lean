@@ -21,6 +21,12 @@ theorem run_unfold (b : Body E) (x : X) (a : A) :
     run b x a = marked b (Tree.ret x) (run b x a) :=
   Proofs.run_unfold b x a
 
+/-- Changing the return encoding and the constant feedback payload keeps
+the full branching tree. -/
+theorem run_map (b : Body E) (x : X) (a : A) {Y B : Type} (f : X → Y) (a' : B) :
+    Tree.bind (run b x a) (fun v => Tree.ret (f v)) = run b (f x) a' :=
+  Proofs.run_map b x a f a'
+
 /-- Equality of the possibly infinite trees recovers the finite body. -/
 theorem run_injective (x : X) (a : A) :
     Function.Injective (fun b : Body E => run b x a) :=
