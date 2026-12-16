@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.ContextsComparison.ActionRules.Defs
 public import Silmaril.SSA.ContextsComparison.Motion.Thms
-public import Silmaril.SSA.OuterSoundness.Sound
+public import Silmaril.SSA.ContextsComparison.Thms
 public import Silmaril.SSA.SeparationComparison.Havoc.Thms
 public import Silmaril.SSA.Krishnaswami.Std.MetaAx.Thms
 import Silmaril.Proofs.SSA.ContextsComparison.ActionRules.Sound
@@ -86,6 +86,23 @@ open-pool equality and typings by validity with effects. -/
 theorem sound (h : CDer (specs 𝔸) (eff 𝔸) (Laws 𝔸) j) :
     j.Sem (fun _ => poolEq 𝔸) (effSem 𝔸) :=
   Proofs.sound h
+
+/-- Open-pool equality and validity of both regions. -/
+theorem region {b : Bool} (h : CDer (specs 𝔸) (eff 𝔸) (Laws 𝔸) (.eqReg b L s t P)) :
+    CValidReg L s P ∧ CValidReg L t P ∧ PoolEqAt s t P :=
+  (ceqReg_pool_iff equivariant noInvent Heap.w1 localAct).mp (sound h)
+
+/-- T3 at either flag for the original semantic programs with holes. -/
+theorem ctxEq {b : Bool} (h : CDer (specs 𝔸) (eff 𝔸) (Laws 𝔸) (.eqReg b L s t P)) :
+    Pool.Fill.CtxEq (model 𝔸).Mt (thr 𝔸).sem (regTy L P) ∅ (regFill s) (regFill t) :=
+  CEqReg.ctxEq equivariant noInvent Heap.w1 localAct (sound h)
+
+/-- Typed contexts may themselves use the new laws. Apply
+`ContextsComparison.out_of_covers` to `sound h` and `covers hc`. -/
+theorem covers {R : CRule → Prop} {J : CCtxJ (thr 𝔸) Γ k}
+    (hc : CCtxDer (specs 𝔸) (eff 𝔸) (Laws 𝔸) R L P J) : ContextHoles.Covers L P id J :=
+  ContextHoles.covers equivariant noInvent Heap.w1 localAct specs_valid
+    (fun _ h => (sound h.toCDer).valid.1) hc
 
 section Derivations
 
