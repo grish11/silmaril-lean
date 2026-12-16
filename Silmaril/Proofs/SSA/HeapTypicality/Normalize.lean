@@ -87,19 +87,38 @@ theorem normalize (hr : Block A d n r) (hp : Exact P) (ok : LocalPost n r P U)
   obtain ⟨Q, hq, he, hv⟩ := graph_exists hr hp ok hb
   exact ⟨Q, hq, he, normalize_to hr hp ok hq (fun _ _ _ _ h => ((he _ _ _ _).mp h).2) hv φ⟩
 
+/-- Equal outcomes on the bare heap suffice. Align two representatives
+by a permutation fixing the environment before transferring the post. -/
+private theorem local_of_out {s : RTm (model N) Γ (.arr A) .reg}
+    (tr : TypReg (.arr A U .one) r P)
+    (he : ∀ γ w, w ∈ P.sat γ → (model N).M.out (r.den γ) w = (model N).M.out (s.den γ) w) :
+    LocalPost n s P U := by
+  intro γ w hw
+  obtain ⟨hf, ho⟩ := Machine.out_eq_iff.mp (he γ w hw)
+  have hn := (tr γ w hw _ _ (join_emp w)).1
+  refine ⟨mt hf.mpr hn, fun B a u hx hd _ => ?_⟩
+  obtain ⟨_, _, _, hx', he'⟩ := ((ho hn).1 (Res.mk B (a, u))).mpr ⟨_, _, _, hx, rfl⟩
+  obtain ⟨C, b, v, hv, eq, hc⟩ := hx'.exists_rep_disjoint (Machine.withGhost_equivariant equivariant) (supp γ)
+  have hm := ((local_of_typ tr) γ w hw).2 C b v hv hc (le_refl C.card)
+  obtain ⟨π, hp, hfix, _⟩ := Res.exists_perm_of_mk_eq (he'.trans eq).symm (supp γ) hc hd
+  have h := U.smul_mem π (γ, b) v hm
+  change π • v ∈ U.sat (π • γ, π • b) at h
+  have hb : π • b = a := congrArg Prod.fst hp
+  have hu : π • v = u := congrArg Prod.snd hp
+  rwa [smul_eq_of_fixes_supp hfix, hb, hu] at h
+
 theorem complete {s : RTm (model N) Γ (.arr A) .reg} {d' n' : ℕ} {φ : Fx}
     (hr : Block A d n r) (hs : Block A d' n' s) (hp : Exact P) (hb : OneLive n r P)
-    (h : EqReg (.arr A U φ) r s P) :
+    (ok : LocalPost n r P U)
+    (ha : ∀ γ w, w ∈ P.sat γ → (model N).M.out (r.den γ) w = (model N).M.out (s.den γ) w) :
     Der (specs N) (effects N) (.eqReg (.arr A U φ) r s P) := by
-  obtain ⟨tr, ts, ha⟩ := eqReg_iff.mp h
-  have ok := local_of_typ (n := n) tr
   obtain ⟨Q, hq, he, hv⟩ := graph_exists hr hp ok hb
   have hu : ∀ γ y a u, u ∈ Q.sat ((γ, y), a) → u ∈ U.sat (γ, a) :=
     fun _ _ _ _ h => ((he _ _ _ _).mp h).2
-  have hd := sound (block_total hr hp hv)
-  have ht : TypReg (.arr A ((Q.ren Ren.swap).and Assn.fresh₂).ex .one) s P :=
-    fun γ => ((hd γ).1.1).of_agree (ha γ)
+  have transfer : ∀ V, LocalPost n r P V → LocalPost n' s P V := by
+    intro V hrV
+    exact local_of_out (fun γ => ((sound (block_total hr hp hrV)) γ).1.1) ha
   exact .transReg (normalize_to hr hp ok hq hu hv φ)
-    (.symmReg (normalize_to hs hp (local_of_typ ts) hq hu (local_of_typ ht) φ))
+    (.symmReg (normalize_to hs hp (transfer _ ok) hq hu (transfer _ hv) φ))
 
 end SSA.HeapTypicality.Proofs
