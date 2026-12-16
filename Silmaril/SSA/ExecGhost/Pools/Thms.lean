@@ -89,4 +89,65 @@ theorem erased_kind (L : Link (Erases p) σ τ) (hv : Valid p M σ w)
     (ht : τ.tree i = some (Tree.node a f)) : classify p a.kind = .run :=
   Proofs.erased_kind L hv ht
 
+omit [Infinite 𝔸] in
+theorem done_of_projects (L : Link (Projects p) σ τ) (x : X) : σ.Done x → τ.Done x :=
+  Proofs.done_of_projects L x
+
+omit [Infinite 𝔸] in
+theorem done_of_caught_up (F : CaughtUp p σ τ) (x : X) : τ.Done x → σ.Done x :=
+  Proofs.done_of_caught_up F x
+
+omit [Infinite 𝔸] in
+theorem bottom_of_projects (L : Link (Projects p) σ τ) (h : σ.tree i = some ⊥) :
+    τ.tree i = some ⊥ :=
+  Proofs.bottom_of_projects L h
+
+theorem project_step (L : Link (Projects p) σ τ) (hv : Valid p M σ w)
+    (hs : M.PoolStep σ w B σ' w') (hd : Disjoint B (supp τ)) :
+    (∃ τ', M.PoolStep τ w B τ' w' ∧ Link (Projects p) σ' τ') ∨
+      (B = ∅ ∧ w' = w ∧ Silent p M w σ σ') :=
+  Proofs.project_step L hv hs hd
+
+theorem project_fault (L : Link (Projects p) σ τ) (hv : Valid p M σ w) (hf : M.PoolFault σ w) :
+    M.PoolFault τ w :=
+  Proofs.project_fault L hv hf
+
+theorem project_stuck (L : Link (Projects p) σ τ) (hv : Valid p M σ w) (hs : M.PoolStuck σ w) :
+    M.PoolStuck τ w :=
+  Proofs.project_stuck L hv hs
+
+/-- Silent steps decrease the rank unless their projection already diverges. -/
+theorem project_silent (L : Link (Projects p) σ τ) (hs : Silent p M w σ σ') :
+    Link (Projects p) σ' τ ∧ (delays p σ' τ < delays p σ τ ∨ ∃ i, τ.tree i = some ⊥) :=
+  Proofs.project_silent L hs
+
+/-- Run only pending observations whose projected heads are productive. -/
+theorem catch_up (L : Link (Projects p) σ τ) (hv : Valid p M σ w) :
+    ∃ σ', Relation.ReflTransGen (Silent p M w) σ σ' ∧ Valid p M σ' w ∧
+      Link (Projects p) σ' τ ∧ CaughtUp p σ' τ :=
+  Proofs.catch_up L hv
+
+omit [Infinite 𝔸] in
+theorem caught_kind (F : CaughtUp p σ τ)
+    {a : (thrSig 𝔸 S).Act} {f : (thrSig 𝔸 S).R a → Thread 𝔸 S X}
+    (ht : τ.tree i = some (Tree.node a f)) : classify p a.kind = .run :=
+  Proofs.caught_kind F ht
+
+theorem lift_caught_step (L : Link (Projects p) σ τ) (F : CaughtUp p σ τ)
+    (hs : M.PoolStep τ w B τ' w') (hd : Disjoint B (supp σ)) :
+    ∃ σ', M.PoolStep σ w B σ' w' ∧ Link (Projects p) σ' τ' :=
+  Proofs.lift_caught_step L F hs hd
+
+theorem lift_caught_fault (F : CaughtUp p σ τ) (hf : M.PoolFault τ w) : M.PoolFault σ w :=
+  Proofs.lift_caught_fault F hf
+
+theorem lift_caught_stuck (F : CaughtUp p σ τ) (hs : M.PoolStuck τ w) : M.PoolStuck σ w :=
+  Proofs.lift_caught_stuck F hs
+
+/-- A projected bottom either has a bottom witness now, or its
+thread can observe again while preserving the projected state. -/
+theorem lift_bottom (L : Link (Projects p) σ τ) (hv : Valid p M σ w) (hb : τ.tree i = some ⊥) :
+    σ.tree i = some ⊥ ∨ ∃ σ', Silent p M w σ σ' ∧ Link (Projects p) σ' τ :=
+  Proofs.lift_bottom L hv hb
+
 end SSA.ExecGhost
