@@ -18,7 +18,7 @@ theorem choice_free : FreePre specs := fun _ _ => ⟨.unit, fun _ => rfl⟩
 
 -- Specialization of Neel Krishnaswami's Std.eff to the scheduler signature.
 -- Reuse its order on predicates and its proofs of the algebraic laws.
-private def effects : CEffAlg threads where
+def effects {W : Type} [NomSepAlg ℕ W] {I : Model ℕ sig W} (T : ThrModel I) : CEffAlg T where
   E _ := Fx
   one := Fx.one
   seq := Fx.both
@@ -150,7 +150,7 @@ private def effects : CEffAlg threads where
   subst_releaseAny _ := rfl
   subst_destroyAny _ := rfl
 
-theorem choice_effects : Nonempty (CEffAlg threads) := ⟨effects⟩
+theorem choice_effects : Nonempty (CEffAlg threads) := ⟨effects threads⟩
 
 theorem choice_equal (E : CEffAlg threads) :
     CDerOn specs E noAx jumpRules ((plainEq threads computed literal).judg false) := by
