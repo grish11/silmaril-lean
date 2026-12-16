@@ -55,6 +55,28 @@ The proof connects them as follows.
   `Live.disjoint_fresh` proves separation for a freshly appended engine
   memory. A function signature alone does not establish isolation.
 
+## Linking the two binaries
+
+[Engine.Thms](Engine/Thms.lean) connects the device to the
+[resident emitter](../Module/Build/README.md). For any valid capacity,
+`growing_pair` supplies both binaries for the growing engine in either
+import mode. For other engine configurations, the linking theorem requires
+successful engine emission.
+
+`Prepare` decodes both binaries, instantiates the provider, resolves its
+two function exports by name and signature, then instantiates the engine.
+`prepare_unique` proves existence and uniqueness. `prepared` derives
+`Bindings`, including memory separation and the exact type and function
+indices, from Core allocation. Registered mode starts with null slots.
+
+[Provider](Provider.lean) gives the [list machine](../Machine/Spec.lean)
+a transition on the independent cell state. [View.Thms](View/Thms.lean)
+reads that state from a current store and proves that a provider call
+updates it exactly as specified. The view extends by zero outside capacity.
+The words still trap there. `prepared_world` starts at zero,
+`allocated_world` retains previous writes when loading another engine, and
+`view_initialize` and `invariant_initialize` cover registration.
+
 Core models fresh memory allocation as successful. A real runtime may
 refuse to instantiate a large memory. The device has no growth, I/O,
 concurrency or persistence across fresh instantiations.
@@ -70,6 +92,8 @@ limit at this bound. The provider theorem does not prove the source
 compiler or the sieve algorithm.
 
 ```sh
-make check CHECK_TARGETS=+Silmaril.Wasm.Execution.ForthEngine.Device.Tests
-lake env leanchecker --fresh Silmaril.Wasm.Execution.ForthEngine.Device.Tests
+topic=Silmaril.Wasm.Execution.ForthEngine.Device
+make check CHECK_TARGETS="+$topic.Tests +$topic.Engine.Tests"
+lake env leanchecker --fresh "$topic.Tests"
+lake env leanchecker --fresh "$topic.Engine.Tests"
 ```
