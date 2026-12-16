@@ -116,7 +116,8 @@ The Lean check builds with warnings as errors, audits the fixture and consumers
 and replays them over their imports. The pinned check also replays the import
 closure in a fresh kernel and runs the [compiler probes](object-layout.md)
 and the [Linux](formats/libc-reflection.md), [header](formats/header-reflection.md),
-[tar](formats/tar.md), [ZIP and gzip](formats/archive-wire.md) and
-[SQLite row](../../tests/formats/sqlite-record-images/check.py) probes. Native tests require Linux x86-64, GCC,
-Clang, GNU tar, Python with SQLite, the SQLite development library, Docker
-and network access. Cross-target layout checks do not execute foreign binaries.
+[tar](formats/tar.md), [zlib](zlib-native.md), [ZIP and gzip](formats/archive-wire.md) and
+[SQLite row](../../tests/formats/sqlite-record-images/check.py) probes.
+Native tests require Linux x86-64, GCC, Clang, GNU tar, Python with SQLite
+and libclang bindings, the SQLite development library, Docker and network
+access. Cross-target layout checks do not execute foreign binaries.

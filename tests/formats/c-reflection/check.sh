@@ -32,6 +32,7 @@ if [[ $1 == --pinned ]]; then
   scripts/libc-layout/check-reflection.sh
   tests/formats/header-reflection/check.sh "$(gcc -print-file-name=libsqlite3.so)"
   tests/formats/tar/check.sh
+  tests/zlib/check.sh
   lake build --wfail +Silmaril.Formats.{Compression.Gzip.Wire,Zip}.Examples
   lake env lean -DwarningAsError=true -DautoImplicit=false scripts/archive-wire/Axioms.lean
   python3 -I scripts/archive-wire/fixtures.py
