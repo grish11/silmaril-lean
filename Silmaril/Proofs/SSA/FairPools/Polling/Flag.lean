@@ -78,21 +78,21 @@ abbrev queued (root a x : A) : State A PUnit :=
     (Memory.initial (Heap.single x (.num 0))) ({root, x} ∪ {a})
 
 theorem writer_ready (h : root ≠ a) :
-    Takes root (queued root a x) (.inl a) ∅ (afterWrite root a x) := by
+    Takes root (queued root a x) (.inl a) ∅ (afterWrite root a x 1) := by
   let s := St.init (loop x)
   have hu : (queued root a x).pool.tree (.inl a) = some (publish x) :=
     St.tree_addThr_self s a (publish_supported x)
   have hw := (stale_read a root x h).1
   refine ⟨_, _, _, _, .base hu hw (Finset.disjoint_empty_left _), Finset.disjoint_empty_left _, ?_⟩
   rw [Finset.union_empty]
-  change afterWrite root a x = snap ((s.addThr a (publish x)).setTree (.inl a) (background x))
+  change afterWrite root a x 1 = snap ((s.addThr a (publish x)).setTree (.inl a) (background x))
     FMap.empty _ _
   rw [replace_child]
   rfl
 
 theorem fork_write (root x : A) :
     ∃ a d, root ≠ a ∧ x ≠ a ∧ Takes root (startFlag root x) Thr.main {a} d ∧
-      Takes root d (.inl a) ∅ (afterWrite root a x) := by
+      Takes root d (.inl a) ∅ (afterWrite root a x 1) := by
   let c := startFlag root x
   have ht : c.pool.tree Thr.main = some (flag x) := St.tree_init_main (flag_supported x)
   obtain ⟨a, ha⟩ := Infinite.exists_notMem_finset (supp c.pool ∪ supp c.mem.heap ∪ c.known)

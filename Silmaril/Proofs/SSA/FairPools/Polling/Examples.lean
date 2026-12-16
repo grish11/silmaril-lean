@@ -31,7 +31,7 @@ private def alternating (x : A) (h : root ≠ a) : Trace root PUnit where
     · exact takes (child h false)
 
 theorem stale_forever (h : root ≠ a) :
-    ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x) ∧
+    ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x 1) ∧
       p.fair .strong ∧ p.latest ∧ Signalled p x ∧
       (∀ k, p.pick (2*k) = Thr.main ∧ p.pick (2*k+1) = .inl a) ∧
       ∀ f, Samples p Thr.main x f → ¬ Propagates p x f := by
@@ -57,7 +57,7 @@ private def alone (x : A) (h : root ≠ a) : Trace root PUnit :=
     fun _ => takes (child h false)⟩
 
 theorem starved_reader (h : root ≠ a) :
-    ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x ∧ p.pick k = .inl a) ∧
+    ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x 1 ∧ p.pick k = .inl a) ∧
       ¬ p.fair .weak ∧ Signalled p x ∧
       Samples p (.inl a) x (fun _ => some 1) ∧ Latest p x (fun _ => some 1) ∧
       Samples p Thr.main x (fun _ => none) ∧ Latest p x (fun _ => none) := by
@@ -89,7 +89,7 @@ private def delayed (x : A) (h : root ≠ a) (n : ℕ) : Trace root PUnit where
 theorem arbitrary_delay (h : root ≠ a) (n : ℕ) :
     ∃ (p : Trace root PUnit) (f : ℕ → Option ℕ),
       p.fair .strong ∧ Signalled p x ∧ Samples p Thr.main x f ∧ Propagates p x f ∧
-      (∀ k, k ≤ n → p.state k = afterWrite root a x ∧ p.pick k = Thr.main) ∧
+      (∀ k, k ≤ n → p.state k = afterWrite root a x 1 ∧ p.pick k = Thr.main) ∧
       (∀ k, k < n → f k = some 0) ∧ f n = some 1 ∧
       (∀ k, n < k → (p.state k).pool.tree Thr.main = some (Tree.ret PUnit.unit) ∧
         p.pick k = .inl a ∧ Sample root (p.state k) (.inl a) x 1 (p.state (k+1))) := by

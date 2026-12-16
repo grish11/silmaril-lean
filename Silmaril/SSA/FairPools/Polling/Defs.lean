@@ -71,10 +71,10 @@ def flag (x : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
 def startFlag (root x : A) : State A PUnit :=
   snap (St.init (flag x)) FMap.empty (Memory.initial (Heap.single x (.num 0))) {root, x}
 
-/-- The state immediately after the child writes one at timestamp one. -/
-def afterWrite (root writer x : A) : State A PUnit :=
+/-- The state immediately after the child writes one at timestamp `b`. -/
+def afterWrite (root writer x : A) (b : ℕ) : State A PUnit :=
   snap ((St.init (loop x)).addThr writer (background x)) FMap.empty
-    ((Memory.initial (Heap.single x (.num 0))).write writer x (.num 1) 1) ({root, x} ∪ {writer})
+    ((Memory.initial (Heap.single x (.num 0))).write writer x (.num 1) b) ({root, x} ∪ {writer})
 
 end
 end SSA.FairPools.Polling

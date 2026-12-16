@@ -17,7 +17,7 @@ variable {A : Type} [DecidableEq A] [Infinite A] {root a x : A}
 abbrev one (x : A) : RA.View A := RA.View.zero.set x 1
 
 @[expose] def post (root a x : A) (done : Bool) : State A PUnit :=
-  let m := (afterWrite root a x).mem
+  let m := (afterWrite root a x 1).mem
   snap ((St.init (if done then Tree.ret PUnit.unit else loop x)).addThr a (background x))
     FMap.empty (if done then m.install (.inl root) (RA.View.zero ⊔ one x) else m)
     ({root, x} ∪ {a})
@@ -84,7 +84,7 @@ theorem child (h : root ≠ a) (b : Bool) :
   rw [replace_child]
   rfl
 
-theorem start_post : post root a x false = afterWrite root a x := rfl
+theorem start_post : post root a x false = afterWrite root a x 1 := rfl
 
 theorem post_signal (h : root ≠ a) (b : Bool) {r : ℕ} {v : Val A} {U}
     (hr : 1 ≤ r) (hm : ((post root a x b).mem.log x).msg r = some (v,U)) : v = .num 1 := by
@@ -114,7 +114,7 @@ theorem eligible {b : Bool} {i : Thr A} (h : Eligible root (post root a x b) i) 
     exact (Tree.ret_ne_node _ _ _ (Option.some.inj (finished.symm.trans ht))).elim
 
 theorem alternatives (h : root ≠ a) :
-    let c := afterWrite root a x
+    let c := afterWrite root a x 1
     c.mem.WF ∧ c.pool.tree Thr.main = some (loop x) ∧
       Sample root c Thr.main x 0 c ∧ Sample root c (.inl a) x 1 c ∧
       ∃ d, Sample root c Thr.main x 1 d ∧ d.pool.tree Thr.main = some (Tree.ret PUnit.unit) ∧
