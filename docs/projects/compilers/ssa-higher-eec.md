@@ -112,6 +112,51 @@ arbitrary higher-order functions to first-order SSA. The value context
 is cartesian. The linear stoup remains separate. No rule captures a
 live label as data or asserts higher-order dominance.
 
+## Higher-order procedures and the first-order fragments
+
+Import [Realization](../../../Silmaril/SSA/HigherEEC/Realization.lean)
+separately. It applies [StrongIndexed](../../../Silmaril/SSA/StrongIndexed/README.md)
+to the extended types and terms. This is a consequence of its solution to
+`notes/proofs.md` §§8.9–8.10. It uses the existing monad, algebra
+construction, iterators and fragment translations.
+
+In [Kleisli](../../../Silmaril/SSA/HigherEEC/Kleisli.lean),
+`procedure d p q Γ` is a bijection. Supply a model `M`, a strong
+monad `T`, an indexed equivalence `d` from the direct fragment to
+`T`, and witness copowers `p` and `q` of the unit by `A` and `B`.
+For their objects `P` and `Q`, the result is
+
+```text
+V(Γ, C(P,Q)) ≃ V(Γ × A, T B).
+```
+
+This commutes with context substitution, pure lifts and sequencing.
+`procedureIso` makes it an object isomorphism with `(T B)^A` when
+the base is closed. The functions in this bijection are semantic maps.
+Surjectivity does not assert every map is definable by a term.
+
+The namespace `Realization` specializes to
+`StrongIndexed.Closed.elgotModel L`. Supply a strong Elgot monad `L`
+on a cartesian closed distributive base with equalizers, and
+coequalizers in its Eilenberg–Moore category. As in StrongIndexed, the
+object universe is `max u v` and the hom universe is `v`.
+
+* `retIso` and `labIso` identify the two procedure objects with
+  the same exponential. On labels the input and output are reversed.
+  `retIso_apply` and `labIso_apply` identify uncurrying with `retK`
+  and `labK`.
+* `retK_eq_iff` and `labK_eq_iff` reflect equality of maps.
+  `retK_map` and `labK_map` give the monad unit. `retK_seq` and
+  `labK_seq` give bind with the shared context. `retK_iter` and
+  `labK_fix` give exactly the parameterized iteration of `L`.
+* `direct_iff`, `labels_iff` and `region_iff` compare the
+  higher-order interpretation of embedded λ_iter terms, λ_lab label
+  terms and regions with their first-order Kleisli interpretations in
+  both directions. These are equalities in each fixed interpretation.
+  Use `StrongIndexed.interp` to choose common instructions for both
+  sides. An arbitrary EEC† interpretation can assign two different
+  effects to the same instruction.
+
 ## Why forcing a thunk can be impure
 
 [Examples.resume](../../../Silmaril/SSA/HigherEEC/Examples.lean)
@@ -137,7 +182,8 @@ The source models and soundness theorems are in
 `lean/SSA/Model/{RelEEC,ConsistentEEC}.lean` and `EEC/Purity.lean`.
 
 ```sh
-lake build --wfail +Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples
+lake build --wfail +Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples +Silmaril.SSA.HigherEEC.Realization
 lake env leanchecker --fresh Silmaril.SSA.HigherEEC.Thms
 lake env leanchecker --fresh Silmaril.SSA.HigherEEC.Examples
+lake env leanchecker --fresh Silmaril.SSA.HigherEEC.Realization
 ```
