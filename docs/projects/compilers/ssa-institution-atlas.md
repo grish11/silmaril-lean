@@ -216,13 +216,27 @@ same type (`D_not_injective`).
   and free algebras.
 - In the Set Kleisli model, [`Effects.same_test`][effects] compares
   the direct and continuation translations of a linked equation when
-  the effects use a **common primitive interpretation**. Independent
-  choices need not agree. `reject_direct` and `reject_via_labels` use
+  the effects use a **common primitive interpretation**. `reject_direct` and `reject_via_labels` use
   the powerset monad to refute replacing an infinite loop by its seed.
 - For equations between arrows of a diagram, use
   `CalculusInstitution.Diagram`. Its models are functors and its model
   morphisms are natural transformations. `Diagram.monadic` needs no
   Elgot operator and by itself gives no loop semantics.
+
+### Can one monad give two different answers?
+
+Yes. [`Independent.split`][independent] keeps a Set monad, its
+iteration, the base objects and the pure instructions fixed. It gives the
+label side new implementations of the effectful instructions.
+`direct_view` and `label_view` compute the two whole reducts.
+
+In `Independent.model d l` both sides use powersets. The equation
+`identify` compares two effectful calls with Boolean results. A side
+set to `false` returns false for either call. A side set to `true`
+returns the opcode. Consequently `direct_test` accepts exactly when
+`d = false`, and `label_test` accepts exactly when `l = false`.
+All four combinations occur. In this family `agree_iff` detects
+`d = l` with that single equation.
 
 ## Cross between the two SSA families
 
@@ -328,8 +342,13 @@ LetPar, LetParCase and LetParIter also admit parallel pairing.
 The [LetParIter institution](../logic/letpariter-institution.md) stores
 typing witnesses and uses a chosen pairing in addition to iteration.
 `SSABridge.toParIter` embeds sequential code. Two independent primitive
-calls in a tuple do not thereby become parallel. For actual forks, joins
-and residual threads use the [parallel and spawn translations](../ssa-krishnaswami-bridge.md#spawning-and-residual-threads).
+calls in a tuple do not thereby become parallel. For independent branches with
+ordered results use [`Silmaril.SSA.IndexedParallel.letPar`](ssa-indexed-parallel.md).
+It introduces one slot per field into the continuation. At zero it
+runs just the continuation, at one it binds once, and at two it uses
+the binary fork. `gather_serial` needs purity of every branch.
+
+For actual forks, joins and residual threads use the [parallel and spawn translations](../ssa-krishnaswami-bridge.md#spawning-and-residual-threads).
 
 ## Validate an MLIR lowering
 
@@ -455,6 +474,7 @@ on EEC. For the satisfaction condition see
 [layout]: ../../../Silmaril/SSA/InstitutionAtlas/Layout.lean
 [nest]: ../../../Silmaril/SSA/InstitutionAtlas/Nesting.lean
 [models]: ../../../Silmaril/SSA/InstitutionAtlas/Models.lean
+[independent]: ../../../Silmaril/SSA/InstitutionAtlas/Independent.lean
 [effects]: ../../../Silmaril/SSA/InstitutionAtlas/Effects.lean
 [loops]: ../../../Silmaril/SSA/InstitutionAtlas/SCF.lean
 [contracts]: ../../../Silmaril/SSA/InstitutionAtlas/Contracts.lean
