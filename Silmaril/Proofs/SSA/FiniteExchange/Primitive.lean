@@ -17,10 +17,10 @@ theorem Proofs.square_of_commute {f g : S.EOp}
       (.op f v (.op g (u.ren Ren.wk) (.exit (.pair (.var (.s .z)) (.var .z)))))
       (.op g u (.op f (v.ren Ren.wk) (.exit (.pair (.var .z) (.var (.s .z)))))) P)
     (γ : I.env Γ) {p t w : W} (hp : p ∈ P.sat γ) (j : Join p t w) :
-    Square I.M ⟨.inl f,I.val v γ⟩ ⟨.inl g,I.val u γ⟩ w := by
+    Square I.M ⟨.inl f, I.val v γ⟩ ⟨.inl g, I.val u γ⟩ w := by
   have q := hc γ p hp t w j
-  simp only [RTm.den,Model.val_ren,I.renEnv_wk (A := S.etrg f) γ,I.renEnv_wk (A := S.etrg g) γ] at q
-  simp only [Model.val,Model.var] at q
+  simp only [RTm.den, Model.val_ren, I.renEnv_wk (A := S.etrg f) γ, I.renEnv_wk (A := S.etrg g) γ] at q
+  simp only [Model.val, Model.var] at q
   exact q
 
 end SSA.FiniteExchange

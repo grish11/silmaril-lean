@@ -29,7 +29,7 @@ noncomputable def order (c : Tree S.R X) (d : Tree S.R Y) (f : X → Y → Z) : 
 /-- The result-retaining instance of the primitive equation (I3) at one state.
 The action arguments are fixed before either action runs. -/
 def Square (M : Machine 𝔸 S W) (a b : S.Act) (w : W) : Prop :=
-  M.out (Machine.two a b Prod.mk) w = M.out (Machine.two b a (fun y x => (x,y))) w
+  M.out (Machine.two a b Prod.mk) w = M.out (Machine.two b a (fun y x => (x, y))) w
 
 /-- An invariant on residual prefixes and the whole state. The conditions concern
 single steps only. Bound names may always be chosen off the finite set D. -/

@@ -26,19 +26,29 @@ variable {R : Tree S.R X → Tree S.R Y → W → Prop} {u : Tree S.R X} {v : Tr
 /-- A result-retaining square suffices before any finitely supported continuation. -/
 theorem square_follow {a b : S.Act} (e : M.Equivariant) (i : M.NoInvent) (j : Square M a b w)
     {k : S.R a × S.R b → Tree S.R Z} (h : FunSupports (↑D : Set 𝔸) k) :
-    M.out (Tree.node a (fun x => Tree.node b (fun y => k (x,y)))) w =
-      M.out (Tree.node b (fun y => Tree.node a (fun x => k (x,y)))) w :=
+    M.out (Tree.node a (fun x => Tree.node b (fun y => k (x, y)))) w =
+      M.out (Tree.node b (fun y => Tree.node a (fun x => k (x, y)))) w :=
   Proofs.square_follow e i j h
 
 /-- Primitive squares suffice at a single input if both result-retaining orders
 exclude divergence or both branch finitely there. The continuation is unrestricted apart from support. -/
 theorem exchange (e : M.Equivariant) (i : M.NoInvent) (g : Guard M R) (a : R u v w)
-    (h : (¬ M.Diverges (order u v Prod.mk) w ∧ ¬ M.Diverges (order v u (fun y x => (x,y))) w) ∨
-      (FiniteAt M (order u v Prod.mk) w ∧ FiniteAt M (order v u (fun y x => (x,y))) w))
+    (h : (¬ M.Diverges (order u v Prod.mk) w ∧ ¬ M.Diverges (order v u (fun y x => (x, y))) w) ∨
+      (FiniteAt M (order u v Prod.mk) w ∧ FiniteAt M (order v u (fun y x => (x, y))) w))
     {k : X × Y → Tree S.R Z} (t : FunSupports (↑D : Set 𝔸) k) :
-    M.out (u.bind fun x => v.bind fun y => k (x,y)) w =
-      M.out (v.bind fun y => u.bind fun x => k (x,y)) w :=
+    M.out (u.bind fun x => v.bind fun y => k (x, y)) w =
+      M.out (v.bind fun y => u.bind fun x => k (x, y)) w :=
   Proofs.exchange e i g a h t
+
+/-- Build a single-prefix invariant using ordinary framed triples for the
+head primitives. The supported post must authorize the chosen residual. -/
+theorem cover_of_triples {pre : S.Act → W → Prop} {A : Tree S.R X → W → Prop}
+    (fs : ∀ c p, A c p → ∃ D : Finset 𝔸, Supports (↑D : Set 𝔸) c)
+    (heads : ∀ a f p, A (Tree.node a f) p → pre a p ∧
+      ∃ (T : Set (S.R a × W)) (D : Finset 𝔸), Supports (↑D : Set 𝔸) T ∧
+        M.TripleTotal (Tree.op a) {p} T ∧ ∀ x q, (x, q) ∈ T → A (f x) q) :
+    Cover M pre A :=
+  Proofs.cover_of_triples fs heads
 
 /-- Exchange in every frame. Either both prefixes have total triples or both
 branch finitely under every frame. No finiteness condition on the continuation. -/
@@ -47,8 +57,8 @@ theorem agree (e : M.Equivariant) (i : M.NoInvent) (h : Separated M c d P Q)
     (l : M.Triple c P T) (r : M.Triple d Q H)
     (b : (M.TripleTotal c P T ∧ M.TripleTotal d Q H) ∨ (FiniteOn M c P ∧ FiniteOn M d Q))
     (z : FunSupports (↑D : Set 𝔸) k) :
-    M.Agree (c.bind fun x => d.bind fun y => k (x,y))
-      (d.bind fun y => c.bind fun x => k (x,y)) (SepAlg.star P Q) :=
+    M.Agree (c.bind fun x => d.bind fun y => k (x, y))
+      (d.bind fun y => c.bind fun x => k (x, y)) (SepAlg.star P Q) :=
   Proofs.agree e i h s t l r b z
 
 end Trees
@@ -67,7 +77,7 @@ theorem square_of_commute {f g : S.EOp}
       (.op f v (.op g (u.ren Ren.wk) (.exit (.pair (.var (.s .z)) (.var .z)))))
       (.op g u (.op f (v.ren Ren.wk) (.exit (.pair (.var .z) (.var (.s .z)))))) P)
     (γ : I.env Γ) {p t w : W} (hp : p ∈ P.sat γ) (j : Join p t w) :
-    Square I.M ⟨.inl f,I.val v γ⟩ ⟨.inl g,I.val u γ⟩ w :=
+    Square I.M ⟨.inl f, I.val v γ⟩ ⟨.inl g, I.val u γ⟩ w :=
   Proofs.square_of_commute v u P hc γ hp j
 
 /-- Semantic rewrite with separate triples. The branch of the disjunction may

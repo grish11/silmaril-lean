@@ -13,7 +13,7 @@ open Ref PrimitiveExchange
 noncomputable section
 
 /-- Own exactly one unit of the additive resource. -/
-def token {Γ : Ctx sig} : Assn model Γ := ⟨fun _ => {⟨1⟩},fun _ _ _ h => h⟩
+def token {Γ : Ctx sig} : Assn model Γ := ⟨fun _ => {⟨1⟩}, fun _ _ _ h => h⟩
 
 /-- Jump into a block that gives up one unit. -/
 def debit : Prefix := .app (.lam (.exhale .unit token (.exit .unit))) .unit

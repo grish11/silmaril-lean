@@ -57,6 +57,6 @@ theorem not_exchange : ¬ EqReg exits (forward debit once) (reverse debit once) 
 /-- No separated primitive invariant for these two terms covers the preconditions. -/
 theorem not_separated : ¬ (∀ γ, Separated model.M (debit.den γ) (once.den γ) Set.univ Set.univ) :=
   fun h => not_exchange (m8 equivariant noInvent w1 w2 specs_valid rules_valid
-    debit_typed once_typed done_typed h (.inl ⟨rfl,rfl⟩))
+    debit_typed once_typed done_typed h (.inl ⟨rfl, rfl⟩))
 
 end SSA.FiniteExchange.Balance
