@@ -24,3 +24,21 @@ example (e : Unit) (seq : Unit → Unit → Unit)
     (hb : ∀ m, read (seq e m) = Silmaril.SSA.SegmentCoverage.bind (read e) (fun _ => read m)) :
     ¬ (∀ s, Silmaril.SSA.SegmentCoverage.Conditions s → CountableData s → ∃ m, read m = s) :=
   no_bounded_base e seq read (fun _ => Subsingleton.elim _ _) hr hb
+
+example (T : Total A) (j : T.obj.monad.toFunctor ⟶ (Early.frames fit ℕ false).functor)
+    (inj : ∀ Y, Function.Injective (j.app Y)) : HasBinaryCoproduct T (free Fml) :=
+  ((Early.frames fit ℕ false).display.pull j inj).hasBinaryCoproduct Fml
+
+example (M : Total A) (σ : nodes Fml ⟶ (underlying A).obj M) :
+    ∃! k : free Fml ⟶ M, generator Fml ≫ (underlying A).map k = σ :=
+  freeOn Fml M σ
+
+noncomputable example (T : Total A) (d : Display T.obj.monad.toFunctor) :
+    IsColimit (BinaryCofan.mk (embed (d.resumptions Fml)) (insertNodes (d.resumptions Fml))) :=
+  coproduct (d.resumptions Fml)
+
+example : HasBinaryCoproduct (partiality ℕ) (free (one ℕ)) :=
+  (partialityDisplay ℕ).hasBinaryCoproduct (one ℕ)
+
+example : insertNodes (freeResumptions Fml) = 𝟙 (free Fml) :=
+  (freeOn Fml (free Fml) (generator Fml)).unique (generator_insertNodes _) (by simp)
