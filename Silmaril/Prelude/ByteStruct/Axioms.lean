@@ -12,6 +12,7 @@ open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
   let owners := [`Silmaril.Prelude.ByteStruct.Defs, `Silmaril.Prelude.ByteStruct.Thms,
+    `Silmaril.Prelude.ByteStruct.Array.Defs,
     `Silmaril.Prelude.ByteStruct.Reflection.Defs, `Silmaril.Prelude.ByteStruct.Reflection.Examples,
     `Silmaril.Prelude.ByteStruct.Examples, `Silmaril.Prelude.ByteStruct.PrivateImport]
   let allowed := [`propext, `Classical.choice, `Quot.sound]

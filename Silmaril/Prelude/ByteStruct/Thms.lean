@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Defs
+public import Silmaril.Prelude.ByteStruct.Array.Defs
 public import Silmaril.Prelude.ByteStruct.Reflection.Defs
 public import Silmaril.Prelude.LayoutTree.Named.Defs
 public import Silmaril.Prelude.LayoutTree.Normal.Evidence
