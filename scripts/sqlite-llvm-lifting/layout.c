@@ -50,6 +50,7 @@ FIELD(PCache1, nPage, 56, unsigned int);
 EXTENT(sqlite3_index_info, 96, 8);
 EXTENT(HiddenIndexInfo, 32, 8);
 FIELD(HiddenIndexInfo, eDistinct, 112 - sizeof(sqlite3_index_info), int);
+EXTENT(sqlite3_file, 8, 8);
 EXTENT(MemJournal, 80, 8);
 EXTENT(FilePoint, 16, 8);
 EXTENT(FileChunk, 16, 8);
