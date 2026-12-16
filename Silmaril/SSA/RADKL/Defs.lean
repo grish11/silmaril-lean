@@ -65,8 +65,8 @@ def Code.bind {Y : Type} (p : Code n V X) (k : X → Code n V Y) : Code n V Y :=
 
 /-- Exact operational evaluation without spontaneous view forwarding. -/
 inductive Eval (μ : Mem n V) : Code n V X → View n → View n → X → Prop
-  | ret : Eval μ (.ret r) a a r
-  | ask (m : Msg n V) (hit : m ∈ μ) (key : m.loc = i) (can : a i ≤ m.time)
+  | ret {r a} : Eval μ (.ret r) a a r
+  | ask {i a k b r} (m : Msg n V) (hit : m ∈ μ) (key : m.loc = i) (can : a i ≤ m.time)
       (next : Eval μ (k m.val) (a ⊔ m.view) b r) : Eval μ (.ask i k) a b r
 
 /-- A read-only transition is the identity on its snapshot. Growth between
@@ -102,16 +102,16 @@ noncomputable def condense (e : Msg n V) (μ : Mem n V) : Mem n V :=
 local messages. Closure below tests validity after each rewrite. -/
 inductive Rewrite : View n → List (Mem n V) → View n →
     View n → List (Mem n V) → View n → Prop
-  | stutter : Rewrite a (xs ++ ys) w a (xs ++ μ :: ys) w
-  | mumble : Rewrite a (xs ++ μ :: μ :: ys) w a (xs ++ μ :: ys) w
-  | rewind (le : b ≤ a) : Rewrite a xs w b xs w
-  | forward (le : w ≤ z) : Rewrite a xs w a xs z
-  | loosen (e d : Msg n V) (key : d.loc = e.loc) (value : d.val = e.val)
+  | stutter {a xs ys w μ} : Rewrite a (xs ++ ys) w a (xs ++ μ :: ys) w
+  | mumble {a xs μ ys w} : Rewrite a (xs ++ μ :: μ :: ys) w a (xs ++ μ :: ys) w
+  | rewind {b a xs w} (le : b ≤ a) : Rewrite a xs w b xs w
+  | forward {w z a xs} (le : w ≤ z) : Rewrite a xs w a xs z
+  | loosen {a xs w} (e d : Msg n V) (key : d.loc = e.loc) (value : d.val = e.val)
       (left : d.start = e.start) (right : d.time = e.time) (le : d.view ≤ e.view) :
       Rewrite a xs w a (xs.map (replace e [d])) w
-  | expel (d e : Msg n V) (h : Dovetail d e) :
+  | expel {a xs w} (d e : Msg n V) (h : Dovetail d e) :
       Rewrite a xs w a (xs.map (replace {e with start := d.start} [d, e])) w
-  | condense (d e : Msg n V) (h : Dovetail d e) (value : d.val = e.val)
+  | condense {xs a w} (d e : Msg n V) (h : Dovetail d e) (value : d.val = e.val)
       (present : ∀ μ ∈ xs, e ∈ μ → d ∈ μ) :
       Rewrite a xs w (pull e a) (xs.map (RADKL.condense e)) (pull e w)
 
@@ -119,8 +119,8 @@ abbrev Beh (n : ℕ) (V X : Type) := View n → List (Mem n V) → View n → X 
 
 /-- Least closure, retaining only traces and preserving the result. -/
 inductive Close (P : Beh n V X) : Beh n V X
-  | seed (valid : Valid a xs w) (h : P a xs w r) : Close P a xs w r
-  | step (h : Close P a xs w r) (rule : Rewrite a xs w b ys z)
+  | seed {a xs w r} (valid : Valid a xs w) (h : P a xs w r) : Close P a xs w r
+  | step {a xs w r b ys z} (h : Close P a xs w r) (rule : Rewrite a xs w b ys z)
       (valid : Valid b ys z) : Close P b ys z r
 
 /-- The primitive read seed uses *equal* delimiter views and points at a message. -/
