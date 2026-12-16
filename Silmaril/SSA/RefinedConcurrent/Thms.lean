@@ -9,6 +9,8 @@ import Silmaril.Proofs.SSA.RefinedConcurrent.Sub
 
 import Silmaril.Proofs.SSA.RefinedConcurrent.Fork
 
+import Silmaril.Proofs.SSA.RefinedConcurrent.Transport
+
 /-!
 # Substitution and local value replacement in the concurrent calculus
 
@@ -259,6 +261,75 @@ theorem child_hole (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ)
     (hr : Updated Sg 𝓔 Ax true eqfx (.reg .part L.wk p ((handle (.var .z) Q.wk).star F.wk) (𝓔.wk ε))) :
     Updated Sg 𝓔 Ax true eqfx (.eqReg b L (.fork B Q c p) (.fork B Q c' p) (B.assn.star F)) :=
   Proofs.child_hole hp he hB hc hr
+
+end
+/-! ## S7. Local value replacement -/
+
+section
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Ref.Model 𝔸 S W} {T : ThrModel I} {Γ Δ : Ctx S} {l k : S.LTy} {P : S.CTy}
+
+variable {Sg : Specs I} {𝓔 : CEffAlg T} {Ax : CAx T}
+
+variable {D : CAssn T Γ} {ν : Mode}
+
+variable {L : LTyR T.parts Γ l} {M : LTyR T.parts Γ k} {μ : Mode} {U : CAssn T Γ}
+  {ε : 𝓔.E Γ} {r s : CTm T Γ l .reg} {t u : CTm T Γ l (.lab k)}
+
+/-- Restrict both ends of a region typing to the environments of agreement. -/
+theorem restrict_region (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (a : Agree ν D r s) :
+    Updated Sg 𝓔 Ax true false (.reg ν (L.and (ceil D)) s (U.and (ceil D)) ε) :=
+  Proofs.restrict_region hC hm h a
+
+theorem restrict_label (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.lab μ L t M)) (a : Agree ν D t u) :
+    Updated Sg 𝓔 Ax true false (.lab ν (L.and (ceil D)) u (M.and (ceil D))) :=
+  Proofs.restrict_label hC hm h a
+
+/-- Local agreement in the frame suffices for the framed result. -/
+theorem frame_region (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (a : Agree ν D r s) :
+    Updated Sg 𝓔 Ax true false (.reg ν (L.star D) s (U.star D) ε) :=
+  Proofs.frame_region hC hm h a
+
+theorem frame_label (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.lab μ L t M)) (a : Agree ν D t u) :
+    Updated Sg 𝓔 Ax true false (.lab ν (L.star D) u (M.star D)) :=
+  Proofs.frame_label hC hm h a
+
+theorem replace_region (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (a : Agree ν U r s) :
+    Updated Sg 𝓔 Ax true false (.reg ν L s U ε) :=
+  Proofs.replace_region hC hm h a
+
+theorem replace_label (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.lab μ L t M)) (a : Agree ν D t u) (hd : Promises M (ceil D)) :
+    Updated Sg 𝓔 Ax true false (.lab ν L u M) :=
+  Proofs.replace_label hC hm h a hd
+
+variable {A : S.Ty} {v w : Tm S .pure Γ A} {b : Bool}
+
+/-- Local replacement keeps the exact effect. Partial mode never needs
+    availability, even when the input contains total subderivations. -/
+theorem rewrite_typing (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l .reg)
+    (ha : μ = .tot → Available body) (hv : EqualAt U v w)
+    (h : Updated Sg 𝓔 Ax true false (.reg μ L (body.subst₁ v) U ε)) :
+    Updated Sg 𝓔 Ax true false (.reg μ L (body.subst₁ w) U ε) :=
+  Proofs.rewrite_typing hC body ha hv h
+
+theorem rewrite_label (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l (.lab k))
+    (ha : μ = .tot → Available body) (hv : EqualAt D v w) (hd : Promises M (ceil D))
+    (h : Updated Sg 𝓔 Ax true false (.lab μ L (body.subst₁ v) M)) :
+    Updated Sg 𝓔 Ax true false (.lab μ L (body.subst₁ w) M) :=
+  Proofs.rewrite_label hC body ha hv hd h
+
+/-- Derive the equation from the left typing alone. -/
+theorem rewrite_left (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l .reg) (hv : EqualAt U v w)
+    (h : Updated Sg 𝓔 Ax true false (.reg .part L (body.subst₁ v) U ε)) :
+    Updated Sg 𝓔 Ax true false (.eqReg b L (body.subst₁ v) (body.subst₁ w) U) :=
+  Proofs.rewrite_left hC body hv h
 
 end
 end SSA.RefinedConcurrent
