@@ -72,4 +72,8 @@ def letPar : {k : Nat} → (X : Fin k → τ) → Branches P Γ β X →
   | 1, _, e, b => (e 0).let₁ b
   | _+2, X, e, b => Expr.let₂ (gather X e) (unpack (.snoc β (X 0)) (Fin.tail X) b)
 
+/-- Native derivational equality. No equality of raw terms is required. -/
+abbrev Related [Subtyping τ] (z : ε) (a b : Expr P Γ β A) :=
+  LetParIter.Equiv z Γ a.typing b.typing
+
 end Silmaril.SSA.IndexedParallel
