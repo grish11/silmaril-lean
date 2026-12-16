@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Refinement.Observations.Defs
 import Silmaril.Proofs.SSA.Refinement.Observations.Basic
+import Silmaril.Proofs.SSA.Refinement.Observations.Replace
 
 /-!
 # Open-pool refinement with extra tests
@@ -53,5 +54,16 @@ omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
 theorem table_laws : Factors (byTable : Set (Test A S W F X)) ∧
     Separates (byTable : Set (Test A S W F X)) :=
   Proofs.table_laws
+
+/-- P3 for every test family admitting a pullback along a split. -/
+theorem Order.replace (hW : NomSepAlg.W1 A W) (hM : ∀ a, M.PersAct a)
+    (hE : M.Equivariant) (hI : M.NoInvent)
+    (hsem : ∀ (π : FinPerm A) (φ : F) (r : Part A W F), r ∈ sem φ → π • r ∈ sem (π • φ))
+    (hf : Factors tests) (h : Order M sem tests Sp s c c' p)
+    (hd : s ⊆ D) (ht : σ.pool.val t = some (c, p))
+    (hk : Known E D σ q) (hg : GoodRev M sem D σ (E.part q))
+    (ho : StopOk sem Sp (σ.tok.val t)) :
+    PoolOrder M sem tests E D σ (σ.setThr t c' p) q :=
+  Proofs.replace hW hM hE hI hsem hf h hd ht hk hg ho
 
 end SSA.Refinement.Observations
