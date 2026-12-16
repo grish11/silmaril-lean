@@ -1,6 +1,7 @@
 module
 
-public import Silmaril.Prelude.PointerMeta.Defs
+public import Silmaril.Prelude.PointerMeta.Storage
+public import Silmaril.Prelude.PointerMeta.Pointer
 public import Silmaril.Prelude.CReflect.Defs
 
 /-! # Pointer classifications for reflected fields and stored alternatives -/
@@ -9,14 +10,6 @@ public import Silmaril.Prelude.CReflect.Defs
 namespace Silmaril.PointerMeta
 
 open CReflect
-
-/-- Only an individual child lookup can fall back to unknown. Keep this
-parameter on generated instances to use the caller's selected evidence. -/
-class Child (U : Type) where
-  evidence : HasPointerInfo U
-
-instance (U : Type) [e : HasPointerInfo U] : Child U := ⟨e⟩
-instance (priority := low) (U : Type) : Child U := ⟨⟨.unknown⟩⟩
 
 /-- A tag-only declaration erases its source fields. A tagged union stores
 both a tag and one of the alternatives. -/
@@ -57,6 +50,18 @@ def fields (v : (shapeOf T).variants.Index) : Fields ((shapeOf T).fields v).coun
 
 def variants : Fields (shapeOf T).variants.count :=
   ⟨fun v => (fields T ((shapeOf T).variants.fromFin v)).summary⟩
+
+/-- Return the declaration's own index type, using its certified Fin ordering. -/
+def positions (s : Slots) (fs : Fields s.count) (p : Info → Bool) : List s.Index :=
+  (fs.indices p).map s.fromFin
+
+def select (v : (shapeOf T).variants.Index) (p : Info → Bool) :=
+  positions ((shapeOf T).fields v) (fields T v) p
+
+def direct (v : (shapeOf T).variants.Index) := select T v (· == .direct)
+def indirect (v : (shapeOf T).variants.Index) := select T v (· == .indirect)
+def either (v : (shapeOf T).variants.Index) := select T v Info.hasPointer
+def unknown (v : (shapeOf T).variants.Index) := select T v (· == .unknown)
 
 def stored : Info := c.policy.summary (variants T).summary
 

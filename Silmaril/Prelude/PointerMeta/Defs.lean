@@ -70,7 +70,23 @@ abbrev pointerInfo (T : Type u) [HasPointerInfo T] := HasPointerInfo.info T
 /-- Positive evidence is required. Failure to find metadata is never evidence. -/
 abbrev PointerFree (T : Type u) [HasPointerInfo T] : Prop := pointerInfo T = .free
 
+/-- Discharge a closed pointer-freedom query by kernel reduction. -/
+theorem pointerFree (T : Type u) [HasPointerInfo T] (h : PointerFree T := by decide +kernel) :
+    PointerFree T := h
+
+/-- The successful branch carries a proof. Unknown metadata fails the check. -/
+def pointerFree? (T : Type u) [HasPointerInfo T] : Option (PLift (PointerFree T)) :=
+  if h : PointerFree T then some ⟨h⟩ else none
+
 namespace PointerMeta
+
+/-- Only an individual child lookup can fall back to unknown. Keep this
+parameter on generated instances to use the caller's selected evidence. -/
+class Child (U : Type) where
+  evidence : HasPointerInfo U
+
+instance (U : Type) [e : HasPointerInfo U] : Child U := ⟨e⟩
+instance (priority := low) (U : Type) : Child U := ⟨⟨.unknown⟩⟩
 
 variable {n : Nat} (types : Fin n → Type u) [∀ i, HasPointerInfo (types i)]
 
