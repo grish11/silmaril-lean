@@ -19,9 +19,6 @@ variable {R : Type u} {O O' O'' : Set (Outcome R)}
 theorem below_refl (O : Set (Outcome R)) : Below O O :=
   ⟨fun _ h _ => h, id⟩
 
-theorem below_trans (h : Below O O') (k : Below O' O'') : Below O O'' :=
-  ⟨fun a ha hn => k.1 a (h.1 a ha hn) hn, fun hd => h.2 (k.2 hd)⟩
-
 /-- Both readings of refinement induce the same equality. -/
 theorem below_both_iff : Below O O' ∧ Below O' O ↔ O = O' := by
   constructor
@@ -33,10 +30,6 @@ theorem below_both_iff : Below O O' ∧ Below O' O ↔ O = O' := by
     · exact ⟨fun hx => h.1 a hx ha, fun hx => k.1 a hx ha⟩
   · rintro rfl
     exact ⟨below_refl _, below_refl _⟩
-
-/-- The alternative order puts a pool with only blocked runs below every pool. -/
-theorem deadlock_below (O : Set (Outcome R)) : Below {.deadlock} O :=
-  ⟨fun _ h hn => (hn h).elim, fun _ => rfl⟩
 
 /-- On fault-free programs the missing observation is exactly possible deadlock. -/
 theorem eq_iff_legacy (hf : .fault ∉ O) (hf' : .fault ∉ O') :
@@ -121,7 +114,8 @@ theorem legacy_empty_iff (hE : M.Equivariant) (hI : M.NoInvent) :
       | diverge => exact (he none ha).elim
       | deadlock => rfl
     obtain ⟨a, ha⟩ := pool_nonempty (σ := σ) (w := w) hE hI
-    exact Set.Subset.antisymm hs (Set.singleton_subset_iff.mpr ((Set.mem_singleton_iff.mp (hs ha)) ▸ ha))
+    have hd := Set.mem_singleton_iff.mp (hs ha)
+    exact Set.Subset.antisymm hs (Set.singleton_subset_iff.mpr (hd ▸ ha))
   · intro h
     rw [h]
     simp [legacy, Set.ext_iff, embed, Option.forall]
@@ -194,13 +188,6 @@ theorem pool_total_iff (hE : M.Equivariant) (hI : M.NoInvent) :
       (pool M σ w).Nonempty ∧ pool M σ w ⊆ framed Q g := by
   rw [tripleTotal_iff]
   simp only [outcomes_run hE, pool_nonempty hE hI, true_and]
-
-/-- Inclusion preserves total specifications from the larger set to the smaller one. -/
-theorem total_of_subset {c' : Tree S.R X} (ht : M.TripleTotal c' P Q)
-    (hs : ∀ h ∈ P, ∀ g w, Join h g w → outcomes M c w ⊆ outcomes M c' w) :
-    M.TripleTotal c P Q :=
-  tripleTotal_iff.mpr fun h hp g w hj =>
-    (hs h hp g w hj).trans (tripleTotal_iff.mp ht h hp g w hj)
 
 end SSA.DeadlockOutcomes.Proofs
 

@@ -240,7 +240,6 @@ private theorem Models.noFault (hm : Models locks tid σ s) (hl : ∀ i, legal s
   | base ht _ | join ht _ | detach ht _ | destroy ht _ =>
     rcases hm.head ht with e | e | e <;> cases e
 
-
 omit [DecidableEq 𝔸] [Infinite 𝔸] [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] in
 private theorem ended_code (i : Bool) (cs : List Cmd) :
     Ended (code (S := S) locks i cs) ↔ cs = [] := by
@@ -340,7 +339,6 @@ private theorem Models.now (hm : Models locks tid σ s) (hl : ∀ i, legal s i) 
     · exact ⟨_, hm.done.mpr ‹_›, rfl⟩
     · exact (hm.stuck hl).mpr ⟨hn, ‹_›⟩
 
-
 /-- If the search finishes safely, it lists all possible outcomes, including
 all blocking paths. This also rules out an infinite interleaving. -/
 private theorem Models.exact (hm : Models locks tid σ s) {n : Nat}
@@ -378,7 +376,6 @@ private theorem Models.exact (hm : Models locks tid σ s) {n : Nat}
 private theorem checked (swap : Bool) (m : Mark) :
     m ∈ explore 9 (initial swap) ↔ m = .success ∨ (swap = true ∧ m = .blocked) := by
   cases swap <;> cases m <;> decide +kernel
-
 
 /-- Both versions can return. Exactly the version with opposite acquisition
 orders can block. Neither faults or diverges, for any base machine. -/

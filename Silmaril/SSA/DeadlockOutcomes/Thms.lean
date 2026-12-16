@@ -18,10 +18,12 @@ namespace SSA.DeadlockOutcomes
 open Nom SepAlg
 open scoped Pointwise ProdAlg
 
+section Operational
+
 variable {R : Type u} {O O' O'' : Set (Outcome R)}
 
 theorem below_refl (O : Set (Outcome R)) : Below O O :=
-  ⟨fun _ h _ => h, id⟩
+  Proofs.below_refl O
 
 theorem below_trans (h : Below O O') (k : Below O' O'') : Below O O'' :=
   ⟨fun a ha hn => k.1 a (h.1 a ha hn) hn, fun hd => h.2 (k.2 hd)⟩
@@ -53,8 +55,8 @@ theorem outcomes_run (hE : M.Equivariant) :
     outcomes M.withSched (run σ) w = pool M σ w :=
   Proofs.outcomes_run hE
 
-theorem legacy_pool (hE : M.Equivariant) : legacy (pool M σ w) = M.withSched.out (run σ) w := by
-  rw [← outcomes_run hE, legacy_outcomes]
+theorem legacy_pool (hE : M.Equivariant) : legacy (pool M σ w) = M.withSched.out (run σ) w :=
+  Proofs.legacy_pool hE
 
 /-- Progress ensures that even a pool with no legacy outcome has an observation. -/
 theorem pool_nonempty (hE : M.Equivariant) (hI : M.NoInvent) :
@@ -95,40 +97,7 @@ theorem total_of_subset {c' : Tree S.R X} (ht : M.TripleTotal c' P Q)
   tripleTotal_iff.mpr fun h hp g w hj =>
     (hs h hp g w hj).trans (tripleTotal_iff.mp ht h hp g w hj)
 
-end SSA.DeadlockOutcomes
-
-namespace SSA.DeadlockOutcomes
-
-open Nom SepAlg Ref ClosedPoolSafety
-open scoped ProdAlg
-
-variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
-  {I : Model 𝔸 S W} {T : ThrModel I} [Nonempty T.Fml] {Sg : Specs I} {𝓔 : CEffAlg T}
-  {Ax : CAx T} {A : S.Ty} {Q : CAssn T [A]} {φ : Fx} {P : CAssn T []}
-  {r : CTm T [] (.arr A) .reg} {ε : 𝓔.E []} {h g w : W}
-
-/-- A derived total SSA region has a possible exit and only framed exits,
-on the full ghost machine, without any fairness or nonblocking effect premise. -/
-theorem typed_total (he : I.mach.Equivariant) (hi : I.mach.NoInvent)
-    (h1 : NomSepAlg.W1 𝔸 W) (h2 : NomSepAlg.W2 𝔸 W) (hl : ∀ a, I.mach.LocalAct a)
-    (hsg : ∀ f, (Sg.sp f).Valid (Sg.fresh f)) {R : CRule → Prop}
-    (hr : ¬ R .eqEffectReg) (hlab : ¬ R .eqEffectLab)
-    (hd : CDerOn Sg 𝓔 Ax R (.reg .tot (.arr A ((Ref.obsA T [A] ⊤ ∅).star Q) φ) r P ε))
-    (hp : (((h, emp), Obs.obs ⊤ ∅) : LPart 𝔸 W T.Fml) ∈ P.sat (PUnit.unit : I.env []))
-    (hj : Join h g w) :
-    (pool I.M (closedPool r) w).Nonempty ∧
-      pool I.M (closedPool r) w ⊆ framed (Machine.plus (exitPostT Q)) g :=
-  Proofs.typed_total he hi h1 h2 hl hsg hr hlab hd hp hj
-
-end SSA.DeadlockOutcomes
-
-namespace SSA.DeadlockOutcomes
-
-open Nom
-
-variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X : Type u}
-  [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W] [Nominal 𝔸 X]
-  {M : Machine 𝔸 S W} {σ σ' : St 𝔸 S X} {w w' : W} {B : Finset 𝔸} {a : Outcome (Res 𝔸 (X × W))}
+variable {σ' : St 𝔸 S X} {w' : W} {B : Finset 𝔸} {a : Outcome (Res 𝔸 (X × W))}
 
 theorem restrict_empty : restrict ∅ a = a :=
   Proofs.restrict_empty
@@ -152,5 +121,27 @@ theorem disabled_only (hnd : ¬ ∃ x, σ.Done x) (hn : ∀ i, ¬ σ.Enabled i) 
 /-- The divergent tree witnesses that all-runs nonblocking does not imply termination. -/
 theorem outcomes_bot : outcomes M (⊥ : Tree S.R X) w = {.diverge} :=
   Proofs.outcomes_bot
+
+end Operational
+
+open Ref ClosedPoolSafety
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Model 𝔸 S W} {T : ThrModel I} [Nonempty T.Fml] {Sg : Specs I} {𝓔 : CEffAlg T}
+  {Ax : CAx T} {A : S.Ty} {Q : CAssn T [A]} {φ : Fx} {P : CAssn T []}
+  {r : CTm T [] (.arr A) .reg} {ε : 𝓔.E []} {h g w : W}
+
+/-- A derived total SSA region has a possible exit and only framed exits,
+on the full ghost machine, without any fairness or nonblocking effect premise. -/
+theorem typed_total (he : I.mach.Equivariant) (hi : I.mach.NoInvent)
+    (h1 : NomSepAlg.W1 𝔸 W) (h2 : NomSepAlg.W2 𝔸 W) (hl : ∀ a, I.mach.LocalAct a)
+    (hsg : ∀ f, (Sg.sp f).Valid (Sg.fresh f)) {R : CRule → Prop}
+    (hr : ¬ R .eqEffectReg) (hlab : ¬ R .eqEffectLab)
+    (hd : CDerOn Sg 𝓔 Ax R (.reg .tot (.arr A ((Ref.obsA T [A] ⊤ ∅).star Q) φ) r P ε))
+    (hp : (((h, emp), Obs.obs ⊤ ∅) : LPart 𝔸 W T.Fml) ∈ P.sat (PUnit.unit : I.env []))
+    (hj : Join h g w) :
+    (pool I.M (closedPool r) w).Nonempty ∧
+      pool I.M (closedPool r) w ⊆ framed (Machine.plus (exitPostT Q)) g :=
+  Proofs.typed_total he hi h1 h2 hl hsg hr hlab hd hp hj
 
 end SSA.DeadlockOutcomes

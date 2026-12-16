@@ -206,7 +206,6 @@ private theorem Solo.results (h : Solo σ b) (swap : Bool)
     have := prepend (h.mkStep (M := M) ha.1 ha.2) hm
     rwa [unchanged hr ha.2] at this
 
-
 /-- Start empty, allocate both locks, fork, and account for all fresh choices.
 Exactly the swapped version has the additional deadlock outcome. -/
 public theorem program_outcomes (swap : Bool) :

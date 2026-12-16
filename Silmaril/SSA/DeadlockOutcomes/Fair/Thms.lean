@@ -20,7 +20,6 @@ variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W 
   [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W] [Nominal 𝔸 X]
   {M : Machine 𝔸 S W} {m : FairPools.Mode} {σ : St 𝔸 S X} {w : W}
 
-
 /-- Weak and strong deadline scheduling preserve *all* finite blocked observations. -/
 theorem fairBlocked_iff : FairBlocked M m σ w ↔ M.PoolDeadlocks σ w :=
   Proofs.fairBlocked_iff

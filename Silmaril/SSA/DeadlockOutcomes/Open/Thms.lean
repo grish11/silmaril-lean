@@ -20,8 +20,7 @@ variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W 
   [NomSepAlg 𝔸 W] [Nominal 𝔸 Fml] [Nominal 𝔸 X]
   [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)]
   {M : Machine 𝔸 S W} {sem : Fml → Set (Part 𝔸 W Fml)} {t₀ : 𝔸} {g : Part 𝔸 W Fml}
-  {D D' B : Finset 𝔸} {σs σs' : St 𝔸 S X} {w w' : W} {σ σ' : Cfg 𝔸 S W Fml X}
-
+  {D D' B : Finset 𝔸} {w : W} {σ σ' : Cfg 𝔸 S W Fml X}
 
 /-- Decision 30 extends P5 to blocking. Safety forbids the main thread from
 stopping. Fresh choices may be renamed and ended threads silently retired. -/
@@ -42,6 +41,15 @@ theorem blockLe_trans (h : BlockLe M sem Sp D c c' p) (k : BlockLe M sem Sp D c'
     BlockLe M sem Sp D c c'' p :=
   fun E _ s q t T o hd hs ho hf q' hb =>
     k E s q t T o hd hs ho (fits_one_iff.mp hf) q' (h E s q t T o hd hs ho hf q' hb)
+
+/-- Both orders are reflexive on their domain of safe trees. -/
+theorem mayLe_refl (hs : M.SafeD sem (fun _ => Set.univ) Sp D c p) :
+    MayLe M sem Sp D c c p :=
+  ⟨LeS.refl hs, fun _ _ _ _ _ _ _ _ _ _ _ _ hb => hb⟩
+
+theorem partialLe_refl (hs : M.SafeD sem (fun _ => Set.univ) Sp D c p) :
+    PartialLe M sem Sp D c c p :=
+  mayLe_refl hs
 
 theorem mayLe_trans (h : MayLe M sem Sp D c c' p) (k : MayLe M sem Sp D c' c'' p) :
     MayLe M sem Sp D c c'' p :=
@@ -73,7 +81,6 @@ theorem acquire_acquire {ℓ m : 𝔸}
       MayLe M sem Sp D (acquireN m (acquireN ℓ c)) (acquireN ℓ (acquireN m c)) p :=
   lift_equiv (Pool.EquivS.acquire_acquire hs hs') hn hn'
 
-
 /-- D13 for may-inclusion, including blocked runs. -/
 theorem mayLe_closed [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
     (hW : NomSepAlg.W1 𝔸 W) (hl : MayLe M sem (fun _ => ∅) D c c' (h, emp))
@@ -81,7 +88,7 @@ theorem mayLe_closed [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
     pool M (St.init (Tree.forget c)) w ⊆ pool M (St.init (Tree.forget c')) w :=
   Proofs.mayLe_closed hE hI hW hl hh hf hj
 
-/-- D13 for the partial order that puts certain deadlock below every program. -/
+/-- D13 for the order that puts a deadlock-only outcome set below every set. -/
 theorem partialLe_closed [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
     (hW : NomSepAlg.W1 𝔸 W) (hl : PartialLe M sem (fun _ => ∅) D c c' (h, emp))
     (hh : supp h ⊆ D) (hf : supp f ⊆ D) (hj : Join h f w) :

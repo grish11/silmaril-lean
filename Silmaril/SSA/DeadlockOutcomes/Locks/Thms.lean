@@ -20,23 +20,11 @@ variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W 
   [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W]
   {M : Machine 𝔸 S W} {w : W} {locks : Bool → 𝔸} {tid : 𝔸}
 
-
 /-- Both versions can return. Exactly the version with opposite acquisition
 orders can block. Neither faults or diverges, for any base machine. -/
 theorem after_fork (h : Function.Injective locks) (swap : Bool) :
     pool M (start locks tid swap) w = results swap w :=
   Proofs.after_fork h swap
-
-end SSA.DeadlockOutcomes.Locks
-
-namespace SSA.DeadlockOutcomes.Locks
-
-open Nom
-
-variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W : Type u}
-  [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W]
-  {M : Machine 𝔸 S W} {w : W} {locks : Bool → 𝔸} {tid : 𝔸}
-
 
 /-- Start empty, allocate both locks, fork, and account for all fresh choices.
 Exactly the swapped version has the additional deadlock outcome. -/

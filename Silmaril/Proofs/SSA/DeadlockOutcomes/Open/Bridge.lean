@@ -185,28 +185,8 @@ theorem blocked_closed_iff (hE : M.Equivariant)
     · obtain ⟨i, _, _, hi⟩ := hR.corr.of_pool hp
       exact .inr ⟨i, a, b, κ, eq ▸ hi, he⟩
 
-variable {Sp : Finset 𝔸 → Set (Part 𝔸 W Fml)} {c c' c'' : Tree (thrSigF 𝔸 Fml S).R X}
+variable {Sp : Finset 𝔸 → Set (Part 𝔸 W Fml)} {c c' : Tree (thrSigF 𝔸 Fml S).R X}
   {p : Part 𝔸 W Fml} {h f : W}
-
-omit [∀ k, Nominal 𝔸 (S.Arg k)] in
-theorem blockLe_trans (h : BlockLe M sem Sp D c c' p) (k : BlockLe M sem Sp D c' c'' p) :
-    BlockLe M sem Sp D c c'' p :=
-  fun E _ s q t T o hd hs ho hf q' hb =>
-    k E s q t T o hd hs ho (fits_one_iff.mp hf) q' (h E s q t T o hd hs ho hf q' hb)
-
-theorem mayLe_trans (h : MayLe M sem Sp D c c' p) (k : MayLe M sem Sp D c' c'' p) :
-    MayLe M sem Sp D c c'' p :=
-  ⟨h.1.trans k.1, blockLe_trans h.2 k.2⟩
-
-theorem partialLe_trans (h : PartialLe M sem Sp D c c' p) (k : PartialLe M sem Sp D c' c'' p) :
-    PartialLe M sem Sp D c c'' p :=
-  ⟨h.1.trans k.1, blockLe_trans k.2 h.2⟩
-
-theorem same_equivalence :
-    (MayLe M sem Sp D c c' p ∧ MayLe M sem Sp D c' c p) ↔
-      (PartialLe M sem Sp D c c' p ∧ PartialLe M sem Sp D c' c p) :=
-  ⟨fun ⟨a, b⟩ => ⟨⟨a.1, b.2⟩, ⟨b.1, a.2⟩⟩,
-   fun ⟨a, b⟩ => ⟨⟨a.1, b.2⟩, ⟨b.1, a.2⟩⟩⟩
 
 /-- An old pool equation holds in the new equality if neither side can block in the tests. -/
 theorem lift_equiv (he : EquivS M sem Sp D c c' p)
@@ -215,16 +195,6 @@ theorem lift_equiv (he : EquivS M sem Sp D c c' p)
   refine ⟨⟨he.1, ?_⟩, ⟨he.2, ?_⟩⟩
   · exact fun E _ s q t T o hd hs ho hf q' hb => (h E s q t T o hd hs ho hf q' hb).elim
   · exact fun E _ s q t T o hd hs ho hf q' hb => (h' E s q t T o hd hs ho hf q' hb).elim
-
-/-- The restricted `acquire-acquire` equation of decision 30. -/
-theorem acquire_acquire {ℓ m : 𝔸}
-    (hs : M.SafeD sem (fun _ => Set.univ) Sp D (acquireN ℓ (acquireN m c)) p)
-    (hs' : M.SafeD sem (fun _ => Set.univ) Sp D (acquireN m (acquireN ℓ c)) p)
-    (hn : NeverBlocks M sem Sp D (acquireN ℓ (acquireN m c)) p)
-    (hn' : NeverBlocks M sem Sp D (acquireN m (acquireN ℓ c)) p) :
-    MayLe M sem Sp D (acquireN ℓ (acquireN m c)) (acquireN m (acquireN ℓ c)) p ∧
-      MayLe M sem Sp D (acquireN m (acquireN ℓ c)) (acquireN ℓ (acquireN m c)) p :=
-  lift_equiv (Pool.EquivS.acquire_acquire hs hs') hn hn'
 
 /-- Test at the stationary environment after extending knowledge with the main id. -/
 private theorem block_closed (hE : M.Equivariant)
@@ -283,7 +253,7 @@ theorem mayLe_closed [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
     exact block_closed hE hl.1.safe hl.1.safe' hl.2 hh hf hj ha
   · exact other_closed hE hI hW hl.1 hh hf hj a ha hd
 
-/-- D13 for the partial order that puts certain deadlock below every program. -/
+/-- D13 for the order that puts a deadlock-only outcome set below every set. -/
 theorem partialLe_closed [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
     (hW : NomSepAlg.W1 𝔸 W) (hl : PartialLe M sem (fun _ => ∅) D c c' (h, emp))
     (hh : supp h ⊆ D) (hf : supp f ⊆ D) (hj : Join h f w) :
