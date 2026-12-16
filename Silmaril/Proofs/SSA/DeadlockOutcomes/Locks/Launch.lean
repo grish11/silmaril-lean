@@ -275,4 +275,32 @@ public theorem swap_orders :
       simp [results] at this
   · simp [Below, results]
 
+/-- With unrestricted pre- and postconditions the partial triple holds for both.
+The total triple holds exactly when the two acquisition orders agree. -/
+public theorem swap_triples (hE : M.Equivariant) (swap : Bool) :
+    M.withSched.Triple (run (St.init (program swap))) Set.univ Set.univ ∧
+      (M.withSched.TripleTotal (run (St.init (program swap))) Set.univ Set.univ ↔
+        swap = false) := by
+  have exitOk : ∀ h g w : W, SepAlg.Join h g w →
+      Outcome.exit (Res.mk (∅ : Finset 𝔸) (PUnit.unit, w)) ∈
+        framed (Set.univ : Set (PUnit.{u+1} × W)) g := by
+    intro h g w hj
+    exact ⟨∅, _, h, w, rfl, Finset.disjoint_empty_left _,
+      ⟨∅, fun _ _ => Set.smul_set_univ, Finset.disjoint_empty_left _⟩, hj, Set.mem_univ _⟩
+  rw [triple_iff, tripleTotal_iff]
+  simp only [outcomes_run hE, program_outcomes]
+  refine ⟨?_, ?_, ?_⟩
+  · rintro h _ g w hj _ (rfl | ⟨_, rfl⟩)
+    · exact Or.inr (Or.inr (exitOk _ _ _ hj))
+    · exact Or.inl rfl
+  · intro ht
+    cases swap
+    · rfl
+    · have hi := ht _ (Set.mem_univ _) _ _ (SepAlg.join_emp (SepAlg.emp : W))
+      have hd := hi (show .deadlock ∈ results true _ from .inr ⟨rfl, rfl⟩)
+      simp [framed] at hd
+  · rintro rfl h _ g w hj _ (rfl | ⟨he, _⟩)
+    · exact exitOk _ _ _ hj
+    · cases he
+
 end SSA.DeadlockOutcomes.Locks.Proofs

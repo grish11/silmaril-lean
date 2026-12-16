@@ -144,4 +144,13 @@ theorem pool_unfold :
       ∃ B σ' w' b, M.PoolStep σ w B σ' w' ∧ b ∈ pool M σ' w' ∧ a = restrict B b :=
   Proofs.pool_unfold
 
+/-- An unfinished pool with no enabled thread has only a deadlock. -/
+theorem disabled_only (hnd : ¬ ∃ x, σ.Done x) (hn : ∀ i, ¬ σ.Enabled i) :
+    pool M σ w = {.deadlock} :=
+  Proofs.disabled_only hnd hn
+
+/-- The divergent tree witnesses that all-runs nonblocking does not imply termination. -/
+theorem outcomes_bot : outcomes M (⊥ : Tree S.R X) w = {.diverge} :=
+  Proofs.outcomes_bot
+
 end SSA.DeadlockOutcomes

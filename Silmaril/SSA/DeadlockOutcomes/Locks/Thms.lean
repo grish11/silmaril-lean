@@ -59,4 +59,12 @@ theorem swap_orders :
       Below (pool M (St.init (program true)) w) (pool M (St.init (program false)) w) :=
   Proofs.swap_orders
 
+/-- With unrestricted pre- and postconditions the partial triple holds for both.
+The total triple holds exactly when the two acquisition orders agree. -/
+theorem swap_triples (hE : M.Equivariant) (swap : Bool) :
+    M.withSched.Triple (run (St.init (program swap))) Set.univ Set.univ ∧
+      (M.withSched.TripleTotal (run (St.init (program swap))) Set.univ Set.univ ↔
+        swap = false) :=
+  Proofs.swap_triples hE swap
+
 end SSA.DeadlockOutcomes.Locks

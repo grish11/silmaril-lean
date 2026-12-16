@@ -290,4 +290,114 @@ theorem partialLe_closed [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
     Below (pool M (St.init (Tree.forget c)) w) (pool M (St.init (Tree.forget c')) w) := by
   exact ⟨other_closed hE hI hW hl.1 hh hf hj, block_closed hE hl.1.safe' hl.1.safe hl.2 hh hf hj⟩
 
+omit [DecidableEq 𝔸] [Infinite 𝔸] [NomSepAlg 𝔸 W] [Nominal 𝔸 Fml] [Nominal 𝔸 X]
+  [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] in
+private theorem waiting_kind (ha : AllWaiting σ) {t : 𝔸} {k : (thrSigF 𝔸 Fml S).Kind}
+    {v : (thrSigF 𝔸 Fml S).Arg k}
+    {κ : (thrSigF 𝔸 Fml S).Ret k → Tree (thrSigF 𝔸 Fml S).R X}
+    (h : σ.pool.val t = some (Tree.node ⟨k, v⟩ κ, p)) :
+    k = .inr .acquire ∨ k = .inr .join := by
+  have hw := ha.2 _ _ _ h
+  rw [Tree.forget_node] at hw
+  rcases hw with ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩
+  · exact .inl (Tree.node_kind_eq he)
+  · exact .inr (Tree.node_kind_eq he)
+
+omit [∀ k, Nominal 𝔸 (S.Arg k)] [Nominal 𝔸 X] in
+/-- Waiting is stable under local scheduling. An environment move may change the table. -/
+theorem allWaiting_no_step (ha : AllWaiting σ) {t : 𝔸} {N : Finset 𝔸} :
+    ¬ Pool.Step M sem σ g t B N σ' := by
+  intro hs
+  cases hs with
+  | ret ht =>
+    have hw := waiting_live (ha.2 _ _ _ ht)
+    rw [Tree.forget_ret] at hw
+    exact hw (ended_ret _)
+  | acquire ht hact =>
+    obtain ⟨_, _, _, _, _, hl, _⟩ := hact.acquire_inv
+    have hw := ha.2 _ _ _ ht
+    erw [Tree.forget_node] at hw
+    rcases hw with ⟨_, _, he, hh⟩ | ⟨_, _, _, he, _⟩
+    · obtain ⟨rfl, _⟩ := Tree.node_mk_inj he
+      erw [hl] at hh
+      cases hh
+    · cases Tree.node_kind_eq he
+  | join ht hact =>
+    obtain ⟨_, _, _, hj, _⟩ := hact.join_inv
+    have hw := ha.2 _ _ _ ht
+    erw [Tree.forget_node] at hw
+    rcases hw with ⟨_, _, he, _⟩ | ⟨_, _, _, he, hh⟩
+    · cases Tree.node_kind_eq he
+    · obtain ⟨rfl, _⟩ := Tree.node_mk_inj he
+      erw [hj] at hh
+      cases hh
+  | base ht _ _ _ _ | fork ht _ _ _ _ _ _ _ _ | stop ht _ _ _ | stopRest ht _ _ _ _
+  | detach ht _ | newlock ht _ | release ht _ | destroy ht _ =>
+    rcases waiting_kind ha ht with e | e <;> cases e
+
+private theorem reaches_done {x : X} (he : M.PoolExits σs w B x w') :
+    ∃ s, M.PoolReaches σs w s w' ∧ s.Done x := by
+  induction he with
+  | done h => exact ⟨_, .refl _ _, h⟩
+  | step hs _ ih =>
+    obtain ⟨s, hr, h⟩ := ih
+    exact ⟨s, .step hs hr, h⟩
+
+/-- Closed total safety with levels and discharged obligations. After *every*
+finite prefix of the actual pool with parts, it can reach an empty pool with
+a main result, and can neither block nor diverge beside the stationary frame. -/
+theorem total_still [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
+    (hW : NomSepAlg.W1 𝔸 W) {lvl : Fml → ℕ} {Q : Set (X × Part 𝔸 W Fml)}
+    {sQ : Finset 𝔸} (hQ : Supports (↑sQ : Set 𝔸) Q)
+    (hs : M.SafeDTot True sem lvl (retPost True Q) (fun _ _ => ∅) D c (h, emp) ⊤ ∅)
+    (hh : supp h ⊆ D) (ht : t₀ ∈ D) (hj : Join h f w)
+    (hr : (sys M sem (Pool.Env.still X (f, emp))).Reach
+      (D, Cfg.closed t₀ c (h, emp), PUnit.unit) (D', σ', PUnit.unit)) :
+    ¬ BlockedAt M sem (Pool.Env.still X (f, emp)) D' σ' PUnit.unit PUnit.unit ∧
+      ¬ DivAt M sem (Pool.Env.still X (f, emp)) D' σ' PUnit.unit PUnit.unit ∧
+      ∃ τ x p, Ends M sem (Pool.Env.still X (f, emp)) D' σ' PUnit.unit τ PUnit.unit ∧
+        τ.out.val t₀ = some (x, p) := by
+  have hsafe : SafeRet M sem D c (h, emp) := hs.safeD.conseq
+    (fun _ _ _ => Set.mem_univ _) (fun _ _ ⟨_, he⟩ => he)
+  have fit : FitsAt sem (Cfg.closed t₀ c (h, emp)) (f, emp) (w, emp) :=
+    fitsAt_closed ⟨hj, join_emp _⟩
+  have hτ : (emp : Tok 𝔸 Fml).2.2.dom ⊆ D := Finset.empty_subset _
+  have hR := Rel.init hsafe fit hτ ht
+  have htr := Machine.run_tripleTotal (M := M) (sem := sem) (lvl := lvl)
+    (c := Tree.forget c) (Pre := {h}) trivial hE hW hQ (fun _ he => by
+      obtain rfl := Set.mem_singleton_iff.mp he
+      exact ⟨D, hh, hs.safeTot⟩)
+  have hf := (htr.1 h rfl f w hj).1
+  obtain ⟨hd, hb⟩ := htr.2 h rfl f w hj
+  obtain ⟨B, path⟩ := reach_still_iff.mp hr
+  obtain ⟨s, v, reach, hR'⟩ := backward path hR
+  obtain ⟨_, _, hnd, _, _, _, _, hex⟩ := ClosedPoolSafety.total_progress hE hI hf hb hd reach
+  refine ⟨?_, fun hdiv => hnd (hR'.poolDiverges (divAt_still_iff.mp hdiv)), ?_⟩
+  · rintro ⟨d, τ, z, htail, hfit, hbad⟩
+    exact hb ((blocked_closed_iff hE hsafe fit hτ ht).mpr ⟨d, τ, z, hr.trans htail, hfit, hbad⟩)
+  obtain ⟨_, r, hx⟩ := reaches_done hex
+  obtain ⟨π, _, _, _, run₁, rel₁⟩ := forward hE r 1 (by rwa [one_smul, one_smul])
+  have hx' := (St.done_smul (π := π)).mpr hx
+  obtain ⟨_, τ, run₂, rel₂, hempty⟩ := rel₁.flush (St.done_iff.mp hx').2
+  obtain ⟨p, hp⟩ := rel₂.corr.out_of_done hx' hempty
+  exact ⟨τ, _, p, ends_still_iff.mpr ⟨hempty, _, _, run₁.trans run₂⟩, hp⟩
+
+/-- Transfer a total triple across the open may-order. The frame may use
+arbitrary names, since the order quantifies over larger knowledge sets. -/
+theorem mayLe_total [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
+    (hW : NomSepAlg.W1 𝔸 W) {P : Set W} {Q : Set (X × W)}
+    (he : ∀ h ∈ P, ∃ D, MayLe M sem (fun _ => ∅) D c c' (h, emp))
+    (ht : M.withSched.TripleTotal (run (St.init (Tree.forget c'))) P Q) :
+    M.withSched.TripleTotal (run (St.init (Tree.forget c))) P Q := by
+  apply total_of_subset ht
+  intro h hp g w hj
+  obtain ⟨D, hd⟩ := he h hp
+  let G := D ∪ (supp h ∪ supp g)
+  have hs : D ⊆ G := Finset.subset_union_left
+  have hm : MayLe M sem (fun _ => ∅) G c c' (h, emp) :=
+    ⟨Pool.Le.mono hd.1 hs, fun E _ d q t T o hG => hd.2 E d q t T o (hs.trans hG)⟩
+  rw [outcomes_run hE, outcomes_run hE]
+  exact mayLe_closed hE hI hW hm (Finset.subset_union_left.trans Finset.subset_union_right)
+    (Finset.subset_union_right.trans Finset.subset_union_right) hj
+
 end SSA.DeadlockOutcomes.Proofs

@@ -79,4 +79,47 @@ theorem pool_unfold :
       | deadlock | fault => exact ⟨_, _, .refl _ _, h⟩
     · exact prepend hs ht
 
+/-- An unfinished pool with no enabled thread has only a deadlock. -/
+theorem disabled_only (hnd : ¬ ∃ x, σ.Done x) (hn : ∀ i, ¬ σ.Enabled i) :
+    pool M σ w = {.deadlock} := by
+  ext o
+  rw [pool_unfold, Set.mem_singleton_iff]
+  constructor
+  · rintro (ha | ⟨_, _, _, _, hs, _⟩)
+    · cases o with
+      | exit _ =>
+        obtain ⟨x, hx, _⟩ := ha
+        exact (hnd ⟨x, hx⟩).elim
+      | deadlock => rfl
+      | fault =>
+        obtain ⟨i, hi⟩ := (show M.PoolFault σ w from ha).enabled
+        exact (hn i hi).elim
+      | diverge =>
+        obtain ⟨i, hi⟩ := ha
+        exact (hn i ⟨_, hi, σ.enabledT_bot⟩).elim
+    · obtain ⟨i, hi⟩ := hs.enabled
+      exact (hn i hi).elim
+  · rintro rfl
+    exact .inl (.inl ⟨hnd, hn⟩)
+
+/-- The divergent tree witnesses that all-runs nonblocking does not imply termination. -/
+theorem outcomes_bot : outcomes M (⊥ : Tree S.R X) w = {.diverge} := by
+  ext o
+  rw [Set.mem_singleton_iff]
+  constructor
+  · intro h
+    cases o with
+    | exit _ =>
+      obtain ⟨_, _, _, he, _⟩ := h
+      exact (M.not_exits_bot he).elim
+    | diverge => rfl
+    | fault => exact (M.not_faults_bot h).elim
+    | deadlock =>
+      obtain ⟨_, _, _, _, hr, he, _⟩ := h
+      cases hr with
+      | refl => exact (Tree.bot_ne_node _ _ he).elim
+      | step hs _ => exact (M.not_step_bot hs).elim
+  · rintro rfl
+    exact M.diverges_bot
+
 end SSA.DeadlockOutcomes.Proofs

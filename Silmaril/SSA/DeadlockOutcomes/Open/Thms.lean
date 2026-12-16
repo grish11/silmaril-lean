@@ -88,4 +88,35 @@ theorem partialLe_closed [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
     Below (pool M (St.init (Tree.forget c)) w) (pool M (St.init (Tree.forget c')) w) :=
   Proofs.partialLe_closed hE hI hW hl hh hf hj
 
+omit [∀ k, Nominal 𝔸 (S.Arg k)] [Nominal 𝔸 X] in
+/-- Waiting is stable under local scheduling. An environment move may change the table. -/
+theorem allWaiting_no_step (ha : AllWaiting σ) {t : 𝔸} {N : Finset 𝔸} :
+    ¬ Pool.Step M sem σ g t B N σ' :=
+  Proofs.allWaiting_no_step ha
+
+/-- Closed total safety with levels and discharged obligations. After *every*
+finite prefix of the actual pool with parts, it can reach an empty pool with
+a main result, and can neither block nor diverge beside the stationary frame. -/
+theorem total_still [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
+    (hW : NomSepAlg.W1 𝔸 W) {lvl : Fml → ℕ} {Q : Set (X × Part 𝔸 W Fml)}
+    {sQ : Finset 𝔸} (hQ : Supports (↑sQ : Set 𝔸) Q)
+    (hs : M.SafeDTot True sem lvl (retPost True Q) (fun _ _ => ∅) D c (h, emp) ⊤ ∅)
+    (hh : supp h ⊆ D) (ht : t₀ ∈ D) (hj : Join h f w)
+    (hr : (sys M sem (Pool.Env.still X (f, emp))).Reach
+      (D, Cfg.closed t₀ c (h, emp), PUnit.unit) (D', σ', PUnit.unit)) :
+    ¬ BlockedAt M sem (Pool.Env.still X (f, emp)) D' σ' PUnit.unit PUnit.unit ∧
+      ¬ DivAt M sem (Pool.Env.still X (f, emp)) D' σ' PUnit.unit PUnit.unit ∧
+      ∃ τ x p, Ends M sem (Pool.Env.still X (f, emp)) D' σ' PUnit.unit τ PUnit.unit ∧
+        τ.out.val t₀ = some (x, p) :=
+  Proofs.total_still hE hI hW hQ hs hh ht hj hr
+
+/-- Transfer a total triple across the open may-order. The frame may use
+arbitrary names, since the order quantifies over larger knowledge sets. -/
+theorem mayLe_total [Nonempty Fml] (hE : M.Equivariant) (hI : M.NoInvent)
+    (hW : NomSepAlg.W1 𝔸 W) {P : Set W} {Q : Set (X × W)}
+    (he : ∀ h ∈ P, ∃ D, MayLe M sem (fun _ => ∅) D c c' (h, emp))
+    (ht : M.withSched.TripleTotal (run (St.init (Tree.forget c'))) P Q) :
+    M.withSched.TripleTotal (run (St.init (Tree.forget c))) P Q :=
+  Proofs.mayLe_total hE hI hW he ht
+
 end SSA.DeadlockOutcomes
