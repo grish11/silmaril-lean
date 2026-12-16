@@ -2,11 +2,13 @@ module
 
 public import Silmaril.SSA.PoolBisim.Defs
 public import Silmaril.SSA.Krishnaswami.Conc.EqPoolBridgeFin.Thms
+public import Silmaril.SSA.Krishnaswami.Thread.DetCounterDiv.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.TEqRefl.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PoolHolesAdequacy.Thms
 import Silmaril.Proofs.SSA.PoolBisim.Refine
 import Silmaril.Proofs.SSA.PoolBisim.Trans
 import Silmaril.Proofs.SSA.PoolBisim.Inversion
+import Silmaril.Proofs.SSA.PoolBisim.Strict
 import Silmaril.Proofs.SSA.PoolBisim.All
 
 /-!
@@ -472,6 +474,29 @@ theorem Fill.CtxEq.diverges_iff [Nonempty Fml] (hr : Fill.CtxEq M sem ty sr r r'
 end Pool
 
 end SSA
+
+namespace SSA.PoolBisim
+open Machine.DetCounter SepAlg
+open scoped ProdAlg
+
+variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸]
+
+/-- Strict typed refinement under a fresh fork on Krishnaswami's token
+machine. One child holds the token and diverges, the other first releases
+it. Their parents return. The example separates the two directions of
+`TRef` and gives forward inclusion of all pool observations. -/
+theorem strict_fork (D : Finset 𝔸) :
+    let p : Part 𝔸 Machine.DetCounter.Tok PUnit := (.held, emp)
+    let sem := fun _ : PUnit => ({p} : Set (Part 𝔸 Machine.DetCounter.Tok PUnit))
+    let fork := fun b : Tree sig.R PUnit =>
+      Tree.node (⟨.inr .fork, (PUnit.unit, PUnit.unit)⟩ : (thrSigF 𝔸 PUnit sig).Act)
+        (Sum.elim (fun _ => Tree.ret PUnit.unit) (fun _ => Tree.thrF b))
+    (mach 𝔸).TRef sem (fun _ => Set.univ) (fun _ => ∅) D (fork ⊥) (fork freeBot) p ∧
+      Pool.Le (mach 𝔸) sem D (fork ⊥) (fork freeBot) p ∧
+      ¬ (mach 𝔸).TRef sem (fun _ => Set.univ) (fun _ => ∅) D (fork freeBot) (fork ⊥) p :=
+  Proofs.strict_fork D
+
+end SSA.PoolBisim
 
 namespace SSA.Ref
 
