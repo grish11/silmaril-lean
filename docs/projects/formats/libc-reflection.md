@@ -24,6 +24,9 @@ example : PointerFree Linux.FutexWaitv := by decide +kernel
 Each struct has one variant. Its fields have declaration-order indices.
 `Sigval` has two alternatives, each with one field at offset zero. The
 int arm is pointer-free and the other arm holds a pointer directly.
+`PointerMeta.ArmInfo Sigval` reuses each arm's sole field classification.
+Both `Full` and `FullIn` reject classifying the pointer arm as free even
+when the fields and their layouts are unchanged.
 `(bindingOf Sigval).flatten` retains the whole union's storage even when
 a smaller arm is selected. It does not identify a live object's active arm.
 

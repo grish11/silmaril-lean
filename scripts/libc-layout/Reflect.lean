@@ -40,7 +40,8 @@ private def check (expr : String) : IO Unit :=
 
 private def probe (tag : String) (T : Type) [HasShape T] [HasLayout T]
     [HasLayoutTree T CScalar] [HasBinding T CScalar] [CTypeLike T CScalar]
-    [PointerMeta.Children T] [PointerMeta.Overrides T] [HasPointerInfo T] [PointerMeta.Full T CScalar]
+    [PointerMeta.Children T] [PointerMeta.Overrides T] [HasPointerInfo T] [PointerMeta.ArmInfo T]
+    [PointerMeta.TagInfo (PointerMeta.tagType? (bindingOf T))] [PointerMeta.Full T CScalar]
     (cols : (j : Fin (shapeOf T).variants.count) →
         Columns ((shapeOf T).fields ((shapeOf T).variants.fromFin j)) := by
       repeat' first

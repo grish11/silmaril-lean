@@ -18,6 +18,9 @@ example : (PointerMeta.directPaths Sigval).map (PointerMeta.Path.ordinal Sigval)
   by decide +kernel
 example : ¬ PointerFree Sigval := by decide +kernel
 example : pointerInfo Sigval = .indirect := by decide +kernel
+example : (PointerMeta.ArmInfo.child (T := Sigval) (0 : Fin 2)).info = .free := rfl
+example : (PointerMeta.ArmInfo.child (T := Sigval) (1 : Fin 2)).info = .direct := rfl
+example : PointerMeta.Full Sigval CScalar := inferInstance
 example : PointerFree Pollfd := by decide +kernel
 example : PointerFree IntptrT := inferInstance
 example : pointerInfo FilePtr = .direct := rfl
@@ -90,5 +93,11 @@ example : PointerMeta.FullIn abi Mmsghdr CScalar := inferInstance
 example : PointerMeta.FullIn abi KernelTimespec CScalar := inferInstance
 example : PointerMeta.FullIn abi KernelItimerspec CScalar := inferInstance
 example : PointerMeta.FullIn abi FutexWaitv CScalar := inferInstance
+
+section
+local instance : PointerMeta.ArmInfo Sigval := ⟨fun _ => ⟨.free⟩⟩
+example : ¬ PointerMeta.Full Sigval CScalar := by decide +kernel
+example : ¬ PointerMeta.FullIn abi Sigval CScalar := of_decide_eq_false rfl
+end
 
 end Silmaril.LibC

@@ -190,6 +190,9 @@ instance : PointerMeta.Children Sigval where
       (inferInstance : HasPointerInfo Int32) (inferInstance : HasPointerInfo VoidPtr) v
   policy := .payloads
 
+instance : PointerMeta.ArmInfo Sigval :=
+  ⟨fun v => PointerMeta.Children.child (T := Sigval) v (0 : Fin 1)⟩
+
 instance : HasBinding Timespec CScalar := HasBindingIn.select Target.x86_64SysV Timespec rfl
 instance : HasBinding Timeval CScalar := HasBindingIn.select Target.x86_64SysV Timeval rfl
 instance : HasBinding Itimerspec CScalar := HasBindingIn.select Target.x86_64SysV Itimerspec rfl
