@@ -64,4 +64,71 @@ theorem bindDivAt {g : X → Tree (raSig A V).R Y}
   obtain ⟨_, _, _, _, r, dv⟩ := aDivAt_iff.mp r
   exact (r.bind_left hg sD).divAt (dv.bind_left hg (grown sD))
 
+/-- Sequence a second rewrite, whose applicability is tested only on
+ordinary exits of the implementation prefix. -/
+theorem named_bind {f g : X → Tree (raSig A V).R Y}
+    (hc : Supports (↑s : Set A) c) (hg : FunSupports (↑s : Set A) g)
+    (safe : ¬ (raW A V).Faults c h) (ref : NamedReplay F s c d h)
+    (next : ∀ B z l, (raW A V).Exits c h B z l →
+      NamedReplay F (s ∪ supp z) (f z) (g z) l ∧ ¬ (raW A V).Faults (g z) l) :
+    NamedReplay F s (Tree.bind c f) (Tree.bind d g) h := by
+  intro E _ frames D q sD part env state fit
+  have known : AKnown E D c h q := ⟨env, hc.mono (Finset.coe_subset.mpr sD), part, state⟩
+  have pre := ref E frames D q sD part env state fit
+  have follow {B N z l q'} (e : (raW A V).AExits E D c h q B N z l q') :
+      ∃ m, (raW A V).AExits E D d h q B N z m q' ∧
+        FrameReplay E (D ∪ B ∪ N) q' (f z) l (g z) m := by
+    obtain ⟨C, m, ex, tr, vis⟩ := pre.exits e
+    obtain ⟨a, good⟩ := next _ _ _ (project_exit e safe)
+    have fin := e.known raW_noInvent WStore.w1 known
+    exact ⟨m, ex, frame_trans (a E frames _ _ (Finset.union_subset (grown sD) fin.supp_ret)
+      fin.part fin.env fin.state (e.fits fit)) (frame_tracks vis tr good)⟩
+  constructor
+  · intro B N y l q' ex
+    obtain ⟨_, _, _, _, _, _, _, first, last, rfl, rfl⟩ := ex.of_bind raW_noInvent WStore.w1 rfl known
+    obtain ⟨_, e, a⟩ := follow first
+    obtain ⟨C, m, u, tr, v⟩ := a.exits last
+    exact ⟨C, m, e.bind hg sD u, tr, v⟩
+  · intro q' cov
+    obtain ⟨_, _, _, _, r⟩ := aCovers_iff.mp cov
+    rcases r.of_bind raW_noInvent WStore.w1 rfl known with
+      ⟨_, u, _⟩ | ⟨_, _, _, _, _, _, _, e, u, _⟩
+    · exact bindCovers hg sD (pre.covers u.covers)
+    obtain ⟨_, d, a⟩ := follow e
+    exact (d.bind_ret hg sD).covers_of (a.covers u.covers)
+  · intro q' dv
+    obtain ⟨_, _, _, _, r, tail⟩ := aDivAt_iff.mp dv
+    rcases r.of_bind raW_noInvent WStore.w1 rfl known with
+      ⟨_, u, rfl⟩ | ⟨_, _, _, _, _, _, _, e, u, rfl, rfl⟩
+    · rcases tail.of_bind raW_noInvent WStore.w1 (u.known raW_noInvent WStore.w1 known) with
+        dv | ⟨_, z, l, ex, dv⟩
+      · exact bindDivAt hg sD (pre.divAt (u.divAt dv))
+      obtain ⟨_, d, a⟩ := follow ((u.trans ex.of_still.runs).exits rfl)
+      apply (d.bind_ret hg sD).divAt_of
+      apply a.divAt
+      apply ADiv.divAt
+      simpa [Finset.union_assoc, Finset.union_left_comm, Finset.union_comm] using dv
+    obtain ⟨_, d, a⟩ := follow e
+    apply (d.bind_ret hg sD).divAt_of
+    apply a.divAt
+    apply u.divAt
+    simpa [Finset.union_assoc, Finset.union_left_comm, Finset.union_comm] using tail
+  · intro i
+    rcases i.of_bind raW_noInvent WStore.w1 known with inf | ⟨_, _, _, _, _, e, inf⟩
+    · exact (pre.infs inf).bind_left hg sD
+    obtain ⟨_, d, a⟩ := follow e
+    exact (d.bind_ret hg sD).infs (a.infs inf)
+
+/-- Even faulting trees replay themselves. -/
+theorem named_refl (c : Tree (raSig A V).R X) (h : WStore A V) : NamedReplay F s c c h := by
+  intro E _ _ _ _ _ _ _ _ _
+  exact ⟨fun ex => ⟨_, _, ex, tracks_refl (fun _ => False) _,
+    fun _ => ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ => id⟩⟩, id, id, id⟩
+
+/-- Two changes under the same frame restriction compose. -/
+theorem named_trans {u : Tree (raSig A V).R X} (a : NamedReplay F s c d h)
+    (b : NamedReplay F s d u h) : NamedReplay F s c u h := by
+  intro E _ frames D q sD part env state fit
+  exact frame_trans (a E frames D q sD part env state fit) (b E frames D q sD part env state fit)
+
 end Silmaril.Proofs.SSA.RAMovingFrame

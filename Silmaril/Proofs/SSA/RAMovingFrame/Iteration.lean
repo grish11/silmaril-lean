@@ -100,7 +100,8 @@ private theorem exits (r : Rules F s I b b') {t : T (Y ⊕ X)} (ex : (raW A V).A
     rw [Tree.dagger_fix]
     exact d.bind r.right.resume p.code u
 
-private theorem covers (r : Rules F s I b b') {t : T (Y ⊕ X)} {d : T Y} (run : (raW A V).ARRuns b E D t h q B N d l q')
+private theorem covers (r : Rules F s I b b') {t : T (Y ⊕ X)} {d : T Y}
+    (run : (raW A V).ARRuns b E D t h q B N d l q')
     (eq : t = b x) (p : Linked F s I E D x h k q) : (raW A V).ACovers E D (Tree.dagger b' x) k q q' := by
   induction run generalizing x k with
   | here u =>
