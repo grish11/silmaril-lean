@@ -28,6 +28,18 @@ theorem thread_finite_iff (a : (model A).sig.Act) (w : Heap A) {O}
     (h : (model A).Mt.step a w = some O) : O.Finite ↔ FiniteInhale w a :=
   Proofs.thread_finite_iff a w h
 
+/-- A finite set of reply and resource pairs suffices at every heap. -/
+theorem inhale_finite {X : Type} [Nominal A X] {f : Fam A X (Heap A)}
+    (hf : {xp : X × Heap A | xp.2 ∈ f.sat xp.1}.Finite) (w : Heap A) :
+    (inhaleSet f w).Finite :=
+  Proofs.inhale_finite hf w
+
+/-- Inhaling the empty heap at a finite reply type passes the test. -/
+theorem inhale_emp_finite {Γ : Ctx sig} {B : sig.Ty} [Finite ((model A).ty B)]
+    (γ : (model A).env Γ) (w : Heap A) :
+    (inhaleSet ((Assn.emp (I := model A) (Γ := B :: Γ)).fam γ) w).Finite :=
+  Proofs.inhale_emp_finite γ w
+
 section Live
 
 variable {X : Type} {t : A} {p : Part A (Heap A) (Fml A)}

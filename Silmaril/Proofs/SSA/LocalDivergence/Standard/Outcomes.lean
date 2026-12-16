@@ -70,4 +70,18 @@ public theorem thread_finite_iff (a : (model A).sig.Act) (w : Heap A) {O}
       cases Option.some.inj (he.symm.trans h)
       exact iff_of_true (Set.finite_singleton _) trivial
 
+public theorem inhale_finite {X : Type} [Nominal A X] {f : Fam A X (Heap A)}
+    (hf : {xp : X × Heap A | xp.2 ∈ f.sat xp.1}.Finite) (w : Heap A) :
+    (inhaleSet f w).Finite := by
+  refine (hf.image (fun xp => Res.mk (supp xp \ supp f) (xp.1, Heap.union w xp.2))).subset ?_
+  rintro _ ⟨x, p, wp, hp, hj, _, rfl⟩
+  exact ⟨(x, p), hp, by rw [hj.2]⟩
+
+public theorem inhale_emp_finite {Γ : Ctx sig} {B : sig.Ty} [Finite ((model A).ty B)]
+    (γ : (model A).env Γ) (w : Heap A) :
+    (inhaleSet ((Assn.emp (I := model A) (Γ := B :: Γ)).fam γ) w).Finite := by
+  apply inhale_finite
+  exact ((Set.toFinite (Set.univ : Set ((model A).ty B))).prod
+    (Set.finite_singleton SepAlg.emp)).subset fun _ h => ⟨trivial, h⟩
+
 end SSA.LocalDivergence.Standard.Proofs

@@ -8,7 +8,7 @@ public import Silmaril.SSA.PoolTraces.Comparison.Labels.Thms
 /-!
 # Standard labels and the outcomes of ghost instructions
 
-Neel Krishnaswami's *ssa-v2*, notes/concurrent/model.md §5.8.
+Neel Krishnaswami's *ssa-v2*, notes/concurrent/model.md §§5.2, 5.10–5.11.
 See NOTICES/KrishnaswamiSSA. These tests are new.
 -/
 
