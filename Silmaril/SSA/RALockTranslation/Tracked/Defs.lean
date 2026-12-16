@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.RALockTranslation.Retired.Thms
-public import Silmaril.SSA.Krishnaswami.Par.Known.Thms
+public import Silmaril.SSA.RetainedNames.Thms
 public import Silmaril.SSA.Krishnaswami.Model.Node.Thms
 
 /-! Transfer from Neel Krishnaswami's local §8.8 reading with retained
@@ -39,5 +39,10 @@ noncomputable def trackedGive (F : Fam A Unit (Heap A)) (x : X) : Tree (trackedS
 noncomputable def trackedSection (F : Fam A Unit (Heap A)) (c : Tree (heapSig A).R X) :
     Tree (trackedSig A).R X :=
   Tree.node (⟨.inr (.take ()), F⟩ : (trackedSig A).Act) fun _ => (trackedBody c).bind (trackedGive F)
+
+/-- Heaps the thread can accept up to fresh renaming. D bounds its
+code, private heap and post. K contains previously known names. -/
+def incoming (F : Fam A Unit (Heap A)) (D K : Finset A) : Set (Heap A) :=
+  {k | k ∈ F.sat () ∧ Disjoint (supp k \ (K ∪ supp F)) D}
 
 end SSA.RALockTranslation

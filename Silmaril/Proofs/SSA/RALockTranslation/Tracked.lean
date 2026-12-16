@@ -102,21 +102,20 @@ private theorem tracked_invert {p : Heap A} (hf : F.Determinate) (hfD : supp F �
       exact Finset.disjoint_union_right.mpr ⟨hdw, hK⟩
   exact ⟨k', emp, k', rfl, join_emp _, hj', hE.trans sub, hs', (hg.step step hd).mono sub⟩
 
-/-- A local triple for *every* initial finite known set entails the
-ordinary separated body triple. No support bound on names in a guard heap. -/
-theorem tracked_elim (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
-    (ht : Supports (↑t : Set A) Q)
-    (tr : (tracked A).Triple (trackedSection F c) (kn P) (knPost Q)) :
-    (heapMachine A).Triple c (star P (F.sat ())) (starPost Q (F.sat ())) := by
+/-- Recover the body contract on every compatible heap whose new
+names can be taken with this particular initial knowledge. -/
+theorem tracked_at_elim (p : Heap A) (K : Finset A) (hf : F.Determinate)
+    (hs : Supports (↑s : Set A) c) (ht : Supports (↑t : Set A) Q)
+    (htr : (tracked A).Triple (trackedSection F c) {(p, Kn.some K)} (knPost Q)) :
+    (heapMachine A).Triple c (star {p} (incoming F (supp p ∪ s ∪ t) K))
+      (starPost Q (F.sat ())) := by
   have hq : Supports (↑(t ∪ supp F) : Set A) (starPost Q (F.sat ())) := by
     rw [Finset.coe_union]
     exact supports_starPost ht (fun π hp => F.funSupports π hp ())
   refine Safe.triple₀ heap_equivariant hq ?_
-  rintro u ⟨p, k, hp, hk, hj⟩
-  let K := supp (𝔸 := A) ((), k)
-  let D := K ∪ supp F ∪ s ∪ t
-  have hK : K ⊆ D := fun a ha => by simp [D, ha]
-  have hF : supp F ⊆ D := fun a ha => by simp [D, ha]
+  rintro u ⟨p, k, rfl, ⟨hk, hdis⟩, hj⟩
+  let D := supp F ∪ (supp p ∪ s ∪ t)
+  have hF : supp F ⊆ D := Finset.subset_union_left
   have hc := supports_mono (t := D) (fun a ha => by simp [D, ha]) hs
   have hd : Supports (↑D : Set A) (trackedSection F c) := by
     intro π hπ
@@ -126,18 +125,48 @@ theorem tracked_elim (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
     refine Tree.node_congr (by change (⟨.inr (.take ()), π • F⟩ : (trackedSig A).Act) = _; rw [he])
       fun _ _ _ => ?_
     exact supported_tail hc hF π hπ
-  have good := tr.good (supports_knPost ht) (h := (p, Kn.some K)) ⟨hp, K, rfl⟩ (join_emp _)
-    (D := D) (by rw [NomSepAlg.supp_emp, Finset.empty_union]; exact Finset.subset_union_right)
-  have st : (tracked A).Step (trackedSection F c) (p, Kn.some K) ∅
-      ((trackedBody c).bind (trackedGive F)) (u, Kn.some K) := by
-    apply Step.node_empty (b := ()) hd rfl
-    have he : supp (𝔸 := A) ((), k) \ (K ∪ supp F) = ∅ :=
-      Finset.sdiff_eq_empty_iff_subset.mpr Finset.subset_union_left
-    refine ⟨(), k, u, hk, hj, ?_, ?_⟩
-    · erw [he]; exact Finset.disjoint_empty_left _
-    · erw [he, show K ∪ supp (𝔸 := A) ((), k) = K from Finset.union_self K]
-      rfl
-  exact ⟨D, tracked_invert hf hF hK hc (good.step st (Finset.disjoint_empty_left _))⟩
+  have good := htr.good (supports_knPost ht) (h := (p, Kn.some K)) rfl (join_emp _)
+    (D := D) (by rw [NomSepAlg.supp_emp, Finset.empty_union]; exact fun a ha => by simp [D, ha])
+  have hdB : Disjoint (supp k \ (K ∪ supp F)) D := by
+    refine Finset.disjoint_union_right.mpr ⟨?_, hdis⟩
+    exact Finset.disjoint_left.mpr fun _ ha hb => (Finset.mem_sdiff.mp ha).2 (Finset.mem_union_right _ hb)
+  let L : Silmaril.SSA.RetainedNames.Context A One (Heap A) :=
+    ⟨fun _ => F, fun _ => (), fun _ _ _ _ => rfl, fun _ => supp_unit ()⟩
+  have hx : Disjoint (D \ (K ∪ supp F)) (supp k) := by
+    apply Finset.disjoint_left.mpr
+    intro a ha hb
+    exact Finset.disjoint_left.mp hdB (Finset.mem_sdiff.mpr ⟨hb, (Finset.mem_sdiff.mp ha).2⟩)
+      (Finset.mem_sdiff.mp ha).1
+  have st := Silmaril.SSA.RetainedNames.take_step (heapMachine A) L () _ hd
+    (fun a ha => by simp [D, ha]) hx hk hj
+  have he : D ⊆ D ∪ (K ∪ supp k) := Finset.subset_union_left
+  exact ⟨_, tracked_invert hf (hF.trans he) Finset.subset_union_right
+    (supports_mono he hc) ((good.step st hdB).mono he)⟩
+
+/-- For each fitting guard it suffices to check a single initial known
+set. Its union with the family's support must cover any guard name
+in the private heap, code or postcondition supports. -/
+theorem tracked_cover (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
+    (ht : Supports (↑t : Set A) Q)
+    (tr : ∀ p ∈ P, ∀ k ∈ F.sat (), ∀ u, Join p k u →
+      ∃ K, Disjoint (supp k \ (K ∪ supp F)) (supp p ∪ s ∪ t) ∧
+        (tracked A).Triple (trackedSection F c) {(p, Kn.some K)} (knPost Q)) :
+    (heapMachine A).Triple c (star P (F.sat ())) (starPost Q (F.sat ())) := by
+  rintro u ⟨p, k, hp, hk, hj⟩
+  obtain ⟨K, hdis, htr⟩ := tr p hp k hk u hj
+  exact tracked_at_elim p K hf hs ht htr u ⟨p, k, rfl, ⟨hk, hdis⟩, hj⟩
+
+/-- A local triple for *every* initial finite known set entails the
+ordinary separated body triple. No support bound on names in a guard heap. -/
+theorem tracked_elim (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
+    (ht : Supports (↑t : Set A) Q)
+    (tr : (tracked A).Triple (trackedSection F c) (kn P) (knPost Q)) :
+    (heapMachine A).Triple c (star P (F.sat ())) (starPost Q (F.sat ())) := by
+  refine tracked_cover hf hs ht fun p hp k _ _ _ => ⟨supp k, ?_, ?_⟩
+  · rw [Finset.sdiff_eq_empty_iff_subset.mpr Finset.subset_union_left]
+    exact Finset.disjoint_empty_left _
+  · rintro _ rfl
+    exact tr _ ⟨hp, _, rfl⟩
 
 /-- Convert the §8.8 premise to the §8.7 premise used by either translation. -/
 theorem untrack_section (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
