@@ -141,4 +141,25 @@ theorem quote_unary (r : Rgn S Γ L) (h : IsPaper r) (u : Unary r) :
     obtain ⟨A, rfl⟩ := List.length_eq_one_iff.mp u.1
     exact quote_singleton r W h.1 (h.2 .z) (ir h.1 u.2.1) (iw .z (h.2 .z) (u.2.2 .z))
 
+/-- For arbitrary mutual groups, use the independently derived change of
+presentation before applying the unary round trip. -/
+theorem quote_tr (r : Rgn S Γ L) (hr : IsPaper r) :
+    RegionEq (quote r.tr.D) (packed r) := by
+  have e := unary_eq r hr
+  have d := SSA.Eqv.of_LEqv_reg e.symm.sound
+  exact (quote_eqv d).trans ((quote_unary _ e.endpoints.1 (unary_shape r)).trans (packed_congr e))
+
+private theorem dispatch_id_paper :
+    IsPaper (dispatch L (LSubst.ofRen (Γ := Γ) (Ren.id L))) :=
+  dispatch_paper _ _ fun _ _ => trivial
+
+/-- Recover a paper derivation from any equation of λ_lab regions over list exits. -/
+theorem recover_congr {u v : Reg S Γ (lty L)} (h : LEqv u v) :
+    RegionEq (recover u) (recover v) :=
+  bind_congr (quote_eqv (SSA.Eqv.of_LEqv_reg h)) (.refl _ dispatch_id_paper)
+
+/-- Quotation and dispatch are a left inverse in the paper theory. -/
+theorem recover_tr (r : Rgn S Γ L) (hr : IsPaper r) : RegionEq (recover r.tr) r :=
+  (bind_congr (quote_tr r hr) (.refl _ dispatch_id_paper)).trans (unpack_pack r hr)
+
 end SSA.LexicalReflection.Proofs
