@@ -52,6 +52,19 @@ theorem det_without_left_nb_false (s D : Finset 𝔸) :
     Proofs.refines s, psiDet_ret D _ _, psiNb_ret D _ _, (mach 𝔸).not_diverges_ret, Proofs.notNb D,
     Proofs.disagrees s⟩
 
+/-- Both embedded trees are safe and strictly ordered at the part with no thread tokens. -/
+theorem take_pool_strict {Fml : Type u} [Nominal 𝔸 Fml]
+    {sem : Fml → Set (Part 𝔸 DetCounter.Tok.{u} Fml)}
+    (hsem : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ)) (s : Finset 𝔸) :
+    Pool.Le (mach 𝔸) sem s (Tree.thrF takeT) (Tree.ret PUnit.unit) (Tok.held, emp) ∧
+      ¬ Pool.Le (mach 𝔸) sem s (Tree.ret PUnit.unit) (Tree.thrF takeT) (Tok.held, emp) :=
+  Proofs.strictPool hsem s
+
+/-- In Krishnaswami's earlier counterexample without *right* nonblocking, the
+right tree does satisfy the remaining no-divergence hypothesis of L3d. -/
+theorem freeTake_not_diverges : ¬ (mach 𝔸).Diverges freeTake Tok.held :=
+  ((oneOut_freeTake (𝔸 := 𝔸)).of_exit (.step freeTake_step (.step takeT_step (.ret _ _)))).1
+
 end Counterexample
 
 open Ref
@@ -84,6 +97,15 @@ section Model
 variable (hE : I.mach.Equivariant) (hI : I.mach.NoInvent) (hW1 : NomSepAlg.W1 𝔸 W)
   (hW2 : NomSepAlg.W2 𝔸 W) (hL : ∀ a, I.mach.LocalAct a)
   (hLP : ∀ p : Part 𝔸 W T.Fml, LocksPrecise T.sem p)
+
+/-- The two programs in the example can also be used with a pool-only premise. -/
+theorem Sequential.retUnit : Sequential (CTm.retUnit T Γ) :=
+  fun _ => ⟨Tree.ret PUnit.unit, (Tree.thrF_ret _).symm⟩
+
+theorem Sequential.exhaleEmp : Sequential (exhaleEmp T Γ) := by
+  intro γ
+  refine ⟨I.exhale .unit ((Assn.emp : Assn I (.unit :: Γ)).fam γ), ?_⟩
+  exact Tree.bind_ret _
 
 /-- Ghost choice preserves the property of being an embedded model tree. -/
 theorem Sequential.choice (hr : Sequential r) (hr' : Sequential r') :
