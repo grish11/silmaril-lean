@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.SeparationComparison.HeapLaws.Defs
+import Silmaril.Proofs.SSA.SeparationComparison.HeapLaws.Allocate
 import Silmaril.Proofs.SSA.SeparationComparison.HeapLaws.Read
 import Silmaril.Proofs.SSA.SeparationComparison.HeapLaws.Writes
 
@@ -14,6 +15,16 @@ open Nom Machine RA Silmaril.SSA.RARawTriples Silmaril.SSA.RAMovingFrame
 
 variable {A : Type} [DecidableEq A] [Infinite A]
   {τ x : A} {h : WStore A (Val A)} {U : View A} {H : Hist A (Val A)}
+
+/-- Allocating then writing publishes a positive timestamp at the returned fresh key. -/
+theorem alloc_write (key : h.val.val τ = some (.view U)) (b v : Val A) :
+    ¬ (raW A (Val A)).RefAt (lower τ (allocWrite b v)) (lower τ (alloc v)) h :=
+  Proofs.alloc_write key b v
+
+/-- Retiring a new location leaves a history even if the name is hidden. -/
+theorem alloc_free (key : h.val.val τ = some (.view U)) (v : Val A) :
+    ¬ (raW A (Val A)).RefAt (lower τ ((alloc v).bind free)) (Tree.ret Tick.tick) h :=
+  Proofs.alloc_free key v
 
 /-- Framed equality with return tests every readable message and its entire view. -/
 theorem read_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
