@@ -195,4 +195,39 @@ theorem pool_total_iff (hE : M.Equivariant) (hI : M.NoInvent) :
   rw [tripleTotal_iff]
   simp only [outcomes_run hE, pool_nonempty hE hI, true_and]
 
+/-- Inclusion preserves total specifications from the larger set to the smaller one. -/
+theorem total_of_subset {c' : Tree S.R X} (ht : M.TripleTotal c' P Q)
+    (hs : ∀ h ∈ P, ∀ g w, Join h g w → outcomes M c w ⊆ outcomes M c' w) :
+    M.TripleTotal c P Q :=
+  tripleTotal_iff.mpr fun h hp g w hj =>
+    (hs h hp g w hj).trans (tripleTotal_iff.mp ht h hp g w hj)
+
+end SSA.DeadlockOutcomes.Proofs
+
+namespace SSA.DeadlockOutcomes.Proofs
+
+open Nom SepAlg Ref ClosedPoolSafety
+open scoped ProdAlg
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Model 𝔸 S W} {T : ThrModel I} [Nonempty T.Fml] {Sg : Specs I} {𝓔 : CEffAlg T}
+  {Ax : CAx T} {A : S.Ty} {Q : CAssn T [A]} {φ : Fx} {P : CAssn T []}
+  {r : CTm T [] (.arr A) .reg} {ε : 𝓔.E []} {h g w : W}
+
+/-- A derived total SSA region has a possible exit and only framed exits,
+on the full ghost machine, without any fairness or nonblocking effect premise. -/
+theorem typed_total (he : I.mach.Equivariant) (hi : I.mach.NoInvent)
+    (h1 : NomSepAlg.W1 𝔸 W) (h2 : NomSepAlg.W2 𝔸 W) (hl : ∀ a, I.mach.LocalAct a)
+    (hsg : ∀ f, (Sg.sp f).Valid (Sg.fresh f)) {R : CRule → Prop}
+    (hr : ¬ R .eqEffectReg) (hlab : ¬ R .eqEffectLab)
+    (hd : CDerOn Sg 𝓔 Ax R (.reg .tot (.arr A ((Ref.obsA T [A] ⊤ ∅).star Q) φ) r P ε))
+    (hp : (((h, emp), Obs.obs ⊤ ∅) : LPart 𝔸 W T.Fml) ∈ P.sat (PUnit.unit : I.env []))
+    (hj : Join h g w) :
+    (pool I.M (closedPool r) w).Nonempty ∧
+      pool I.M (closedPool r) w ⊆ framed (Machine.plus (exitPostT Q)) g := by
+  have ht := CDerOn.run_tripleTotal_model he hi h1 h2 hl hsg hr hlab hd (Pre := {h})
+    (fun _ hx => (Set.mem_singleton_iff.mp hx).symm ▸ hp)
+  exact (pool_total_iff (Machine.withGhost_equivariant he) (Machine.withGhost_noInvent hi h1)).mp
+    ht h rfl g w hj
+
 end SSA.DeadlockOutcomes.Proofs
