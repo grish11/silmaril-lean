@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Tar.Wire.Defs
+import Silmaril.Proofs.Formats.Tar.Wire.Pax
 
 public section
 
@@ -26,6 +27,10 @@ theorem header_exact {bytes : ByteArray} {h : Header} (ok : header? bytes = some
       storedChecksum? h.block = some (headerChecksum bytes.data.toList) := by
   rw [← block_exact (header_block ok)]
   exact ⟨rfl, h.block.size_eq, h.checksum⟩
+
+theorem pax_exact {payload : List UInt8} {rs : List PaxRecord} (ok : pax? payload = some rs) :
+    rs.flatMap PaxRecord.bytes = payload :=
+  Proofs.Formats.Tar.Wire.pax_exact ok
 
 theorem block_geometry (abi : ScalarABI.Target) :
     (layoutIn abi Block).toPair = (512, 1) := by

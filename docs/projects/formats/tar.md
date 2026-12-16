@@ -117,7 +117,9 @@ Lean constructor tag or machine-endian integer appears in the file model.
 [Wire.Thms](../../../Silmaril/Formats/Tar/Wire/Thms.lean) proves exact raw
 block recovery, preservation of the input and checksum on successful header
 reads, union geometry, the overlap at 345, sparse slot bounds and mode
-projection after encoding a C member.
+projection after encoding a C member. For every accepted pax payload,
+`pax_exact` proves that concatenating the records’ bytes reproduces the
+entire input.
 
 ### Verification
 

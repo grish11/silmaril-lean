@@ -16,7 +16,9 @@ run_cmd do
   let mut count : Nat := 0
   for (decl, _) in env.constants do
     let some idx := env.getModuleIdxFor? decl | continue
-    unless (`Silmaril.Formats.Tar.Wire).isPrefixOf env.header.moduleNames[idx.toNat]! do continue
+    let owner := env.header.moduleNames[idx.toNat]!
+    unless (`Silmaril.Formats.Tar.Wire).isPrefixOf owner ||
+      (`Silmaril.Proofs.Formats.Tar.Wire).isPrefixOf owner do continue
     for ax in ← collectAxioms decl do
       unless allowed.contains ax do throwError "{decl} uses {ax}"
       unless used.contains ax do used := ax :: used
