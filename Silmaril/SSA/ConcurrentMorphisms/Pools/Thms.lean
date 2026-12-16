@@ -47,4 +47,32 @@ theorem Implements.ctxLe [Nonempty Fml] (r : Implements M ty C A)
     Pool.Fill.CtxLe M sem ty ∅ (filling C) (filling A) :=
   (r.tRef hw he hi hc ha tc ta).ctxLe hw hm he hi hf
 
+section Atomic
+
+variable {C : Code S S} {P : S.Act → Set W} {Q : (a : S.Act) → Set (S.R a × W)}
+
+/-- The path check already proves total correctness of both programs. -/
+theorem Splits.total (r : Splits M C P Q)
+    (hq : ∀ a, Supports (↑(supp (𝔸 := 𝔸) a) : Set 𝔸) (Q a)) (a : S.Act) :
+    M.TripleTotal (C a) (P a) (Q a) ∧ M.TripleTotal (Tree.op a) (P a) (Q a) :=
+  Proofs.total r hq a
+
+/-- The deterministic path criterion discharges both safety premises and
+the simulation in *both* directions at every typed use of the action. -/
+theorem Splits.tEq (r : Splits M C P Q)
+    (hw : NomSepAlg.W1 𝔸 W) (hm : ∀ a, M.PersAct a) (he : M.Equivariant) (hi : M.NoInvent)
+    (hc : Natural (𝔸 := 𝔸) C) (hq : ∀ a, Supports (↑(supp (𝔸 := 𝔸) a) : Set 𝔸) (Q a)) :
+    Pool.Fill.TEq M sem (heapType P Q) ∅ (filling C) (filling Tree.op) :=
+  Proofs.tEq r hw hm he hi hc hq
+
+/-- All closed typed clients have equal scheduler outcomes. -/
+theorem Splits.ctxEq [Nonempty Fml] (r : Splits M C P Q)
+    (hw : NomSepAlg.W1 𝔸 W) (hm : ∀ a, M.PersAct a) (he : M.Equivariant) (hi : M.NoInvent)
+    (hf : ∀ (π : FinPerm 𝔸) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (hc : Natural (𝔸 := 𝔸) C) (hq : ∀ a, Supports (↑(supp (𝔸 := 𝔸) a) : Set 𝔸) (Q a)) :
+    Pool.Fill.CtxEq M sem (heapType P Q) ∅ (filling C) (filling Tree.op) :=
+  (r.tEq hw hm he hi hc hq).ctxEq hw hm he hi hf
+
+end Atomic
+
 end SSA.ConcurrentMorphisms

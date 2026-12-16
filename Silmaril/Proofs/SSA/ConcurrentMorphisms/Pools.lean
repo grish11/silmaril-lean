@@ -51,6 +51,39 @@ theorem tRef (r : Implements M ty C A)
     (supports_mono inc (natural_support ha a)) (tc.2 k x D p hs hx hp pre)
     (ta.2 k x D p hs hx hp pre) (r k x D p hx hp pre).refNom
 
+section Atomic
+
+variable {C : Code S S} {P : S.Act → Set W} {Q : (a : S.Act) → Set (S.R a × W)}
+
+theorem total (r : Splits M C P Q)
+    (hq : ∀ a, Supports (↑(supp (𝔸 := 𝔸) a) : Set 𝔸) (Q a)) (a : S.Act) :
+    M.TripleTotal (C a) (P a) (Q a) ∧ M.TripleTotal (Tree.op a) (P a) (Q a) := by
+  constructor
+  · refine Path.tripleTotal (hq a) fun h pre => ?_
+    obtain ⟨x, u, path, _, post⟩ := r a h pre
+    exact ⟨_, x, u, path, post⟩
+  · refine Path.tripleTotal (hq a) fun h pre => ?_
+    obtain ⟨x, u, _, st, post⟩ := r a h pre
+    exact ⟨_, x, u, st.path (Finset.Subset.refl _), post⟩
+
+theorem tEq (r : Splits M C P Q)
+    (hw : NomSepAlg.W1 𝔸 W) (hm : ∀ a, M.PersAct a) (he : M.Equivariant) (hi : M.NoInvent)
+    (hc : Natural (𝔸 := 𝔸) C) (hq : ∀ a, Supports (↑(supp (𝔸 := 𝔸) a) : Set 𝔸) (Q a)) :
+    Pool.Fill.TEq M sem (heapType P Q) ∅ (filling C) (filling Tree.op) := by
+  have ha : Natural (𝔸 := 𝔸) (Tree.op : Code S S) := fun π a => (Tree.smul_op π a).symm
+  have tc := has_of_triple (sem := sem) hw hm hc hq (fun a => (total r hq a).1.1)
+  have ta := has_of_triple (sem := sem) hw hm ha hq (fun a => (total r hq a).2.1)
+  refine ⟨tc.1, ta.1, fun k x D p hs hx hp pre => ?_⟩
+  let a : S.Act := ⟨k, x⟩
+  have inc : supp (𝔸 := 𝔸) a ⊆ D := by rw [ActSig.supp_act]; exact hx
+  obtain ⟨_, _, path, st, _⟩ := r a p.1 pre
+  obtain ⟨fwd, back⟩ := path.atomic st
+  exact TEq.thrF he hi hw hp (supports_mono inc (natural_support hc a))
+    (supports_mono inc (natural_support ha a)) (tc.2 k x D p hs hx hp pre)
+    (ta.2 k x D p hs hx hp pre) ((fwd.agreeNom back).mono (Finset.union_subset inc (supp_fst_sub hp)))
+
+end Atomic
+
 end Proofs
 
 end SSA.ConcurrentMorphisms

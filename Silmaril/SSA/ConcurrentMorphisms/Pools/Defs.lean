@@ -1,7 +1,6 @@
 module
 
-public import Silmaril.SSA.ConcurrentMorphisms.Reduction.Thms
-public import Silmaril.SSA.ImplementationMaps.Pullback.Thms
+public import Silmaril.SSA.ConcurrentMorphisms.Uniform.Thms
 public import Silmaril.SSA.PoolBisim.Thms
 
 /-! # Implementation maps as typed holes in Neel Krishnaswami's concurrent calculus -/
@@ -33,5 +32,13 @@ def heapType (P : H.Act → Set W) (Q : (a : H.Act) → Set (H.R a × W)) :
 def Implements (M : Machine 𝔸 S W) (ty : Pool.HoleTy 𝔸 W Fml H) (C A : Code H S) : Prop :=
   ∀ k x D p, supp (𝔸 := 𝔸) x ⊆ D → supp p ⊆ D → p ∈ ty.pre k x →
     Reduces M M D (C ⟨k, x⟩) p.1 (A ⟨k, x⟩) p.1
+
+/-- Each primitive is split into a uniform path from each part of its
+precondition. Check the path once at the names of the input and part.
+The primitive and the path have the same result and final part. -/
+def Splits (M : Machine 𝔸 S W) (C : Code S S) (P : S.Act → Set W)
+    (Q : (a : S.Act) → Set (S.R a × W)) : Prop :=
+  ∀ a h, h ∈ P a → ∃ x u, Path M (supp a ∪ supp h) (C a) h x u ∧
+    Updates M a h x u ∧ (x, u) ∈ Q a
 
 end SSA.ConcurrentMorphisms
