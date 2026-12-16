@@ -55,3 +55,18 @@ example (K : Type) (fixed : Bool) :
 example (T : Total A) [T.obj.monad.toFunctor.IsAccessible.{0}] :
     HasBinaryCoproduct T (free Fml) :=
   accessible_hasBinaryCoproduct Fml T
+
+example (K : Type) (h : H) (M : CategoryTheory.Monad (NomSet A))
+    (e : M.toFunctor ≅ (Early.frames fit K true).functor) : ¬ PairsAtoms A M :=
+  Early.base_no_pairing M fit K h e
+
+example (h : H) (K : Type) (M : CategoryTheory.Monad (NomSet A))
+    (C : Endofunctor.Coalgebra ((Early.frames fit K true).layer Fml (atoms A)))
+    (c : IsTerminal C) (e : M.obj (atoms A) ≅ C.V) : ¬ PairsAtoms A M :=
+  Early.resumption_no_pairing M fit K h Fml C c e
+
+example : PairsAtoms ℕ (partiality ℕ).obj.monad :=
+  partiality_pairsAtoms
+
+example (h : H) : Nontrivial ((Early.frames fit Empty true).functor.obj X).carrier :=
+  Early.fixed_nontrivial fit Empty h X
