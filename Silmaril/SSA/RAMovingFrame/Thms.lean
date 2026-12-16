@@ -7,6 +7,9 @@ import Silmaril.Proofs.SSA.RAMovingFrame.Moving
 import Silmaril.Proofs.SSA.RAMovingFrame.Iteration
 import Silmaril.Proofs.SSA.RAMovingFrame.Readback
 import Silmaril.Proofs.SSA.RAMovingFrame.Pool
+import Silmaril.Proofs.SSA.RAMovingFrame.Temporary
+import Silmaril.Proofs.SSA.RAMovingFrame.Enumeration
+import Silmaril.Proofs.SSA.RAMovingFrame.Unrestricted
 import Silmaril.Proofs.SSA.RAMovingFrame.Allocate
 import Silmaril.Proofs.SSA.RAMovingFrame.Down
 import Silmaril.Proofs.SSA.RAMovingFrame.Nominal
@@ -702,5 +705,54 @@ theorem named_pool {t : Tree (raSig A V).R Y} {w : WStore A V}
     (∀ o, (raW A V).PExitsTo D c t w o → ∃ p, (raW A V).PExitsTo D d t w p ∧ LogOrder true o p) ∧
       ((raW A V).PDiv D c t w → (raW A V).PDiv D d t w) :=
   logRefAt_pool (named_fixed ⟨D, kn.s₁⟩ left ref ok j) left right other j kn kn'
+
+/-! ## Why unrestricted moving frames do not admit composition -/
+
+/-- A temporary fork and join can be postponed until after every finite
+environment prefix. Its private name disappears in the nominal outcome. -/
+theorem temporary_along (key : h.val.val τ = some (.view U)) (z : X) :
+    (raW A V).RefAlong (Tree.ret z) (temporary τ (Tree.ret z)) h :=
+  Proofs.SSA.RAMovingFrame.temporary_along key z
+
+/-- Unrestricted environments can detect an otherwise forgotten name.
+This example works even if the initial bound must contain any given
+finite set, including the supports of the code and store. -/
+theorem enumeration_witness :
+    ∃ h : WStore ℕ Unit, h.val.val 0 = some (.view View.zero) ∧ h.val.val 1 = some (.view View.zero) ∧
+      ∀ s : Finset ℕ, ∃ (D : Finset ℕ) (E : Env ℕ (WStore ℕ Unit)) (q : E.Q),
+        s ⊆ D ∧ E.Fits h q ∧
+        (raW ℕ Unit).AInfs E D (joinThen 0 1 (Tree.ret ())) h q ∧
+        ¬ (raW ℕ Unit).AInfs E D (temporary 0 (joinThen 0 1 (Tree.ret ()))) h q :=
+  Proofs.SSA.RAMovingFrame.enumeration_witness
+
+/-- Even supported, safe bodies that preserve the same back-edge
+invariant and refine in every moving frame need not do so after iteration. -/
+theorem unrestricted_loop_counterexample :
+    ∃ (h : WStore ℕ Unit) (s : Finset ℕ),
+      (∀ a, FunSupports (↑s : Set ℕ) (releaseBody a)) ∧
+      (∀ a i, ¬ (raW ℕ Unit).Faults (releaseBody a i) h) ∧
+      (∀ a i B z k, (raW ℕ Unit).Exits (releaseBody a i) h B (.inr z) k → k = h) ∧
+      (∀ i, (raW ℕ Unit).RefAlong (releaseBody false i) (releaseBody true i) h) ∧
+      ¬ (raW ℕ Unit).RefAlong (Tree.dagger (releaseBody false) false)
+        (Tree.dagger (releaseBody true) false) h :=
+  Proofs.SSA.RAMovingFrame.unrestricted_loop_counterexample
+
+/-- Even a common continuation can distinguish a name forgotten in
+a prefix's nominal outcome when the environment is unrestricted. -/
+theorem unrestricted_bind_counterexample :
+    let c := (Tree.ret () : Tree (raSig ℕ Unit).R Unit)
+    let d := temporary 0 c
+    let f := fun _ : Unit => joinThen 0 1 c
+    ∃ h : WStore ℕ Unit, (raW ℕ Unit).RefAlong c d h ∧
+      ¬ (raW ℕ Unit).RefAlong (Tree.bind c f) (Tree.bind d f) h :=
+  Proofs.SSA.RAMovingFrame.unrestricted_bind_counterexample
+
+/-- The very same loops refine in Krishnaswami's named moving-frame order. -/
+theorem release_separates_orders :
+    let c := Tree.dagger (releaseBody false) false
+    let d := Tree.dagger (releaseBody true) false
+    ∃ (h : WStore ℕ Unit) (s : Finset ℕ),
+      (raW ℕ Unit).RefNom s c d h ∧ ¬ (raW ℕ Unit).RefAlong c d h :=
+  Proofs.SSA.RAMovingFrame.release_separates_orders
 
 end Silmaril.SSA.RAMovingFrame
