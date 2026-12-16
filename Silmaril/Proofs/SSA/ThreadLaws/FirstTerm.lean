@@ -4,8 +4,8 @@ public import Silmaril.Proofs.SSA.ThreadLaws.First
 public import Silmaril.Proofs.SSA.ThreadLaws.ScopedJoin
 public import Silmaril.Proofs.SSA.ThreadLaws.PastTerm
 
-/-! Typed laws. The fork-join denotation calculation follows Neel Krishnaswami,
-`lean/SSA/Conc/EqPoolGoals.lean`. Neither conclusion uses a pool-law assumption. -/
+/-! Typed laws. The fork-join and fork-fork denotation calculations follow Neel Krishnaswami,
+`lean/SSA/Conc/EqPoolGoals.lean`. The proofs do not assume any of the pool laws. -/
 
 public section
 
@@ -91,5 +91,41 @@ theorem first_term (hE : I.mach.Equivariant) (hI : I.mach.NoInvent)
   have he := first hW (Model.mt_noInvent hI hW) (Model.mt_persAct hL hW)
     (Model.mt_equivariant hE) T.sem_smul (scoped_region d γ) ht hs hs'
   exact ⟨he.1.shows, he.2.shows⟩
+
+theorem exchange_term (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 𝔸 W)
+    {P₀ : CAssn T Γ} (P₁ Q₁ P₂ Q₂ : FmlIn T Γ) (c₁ c₂ : CTm T Γ (.arr .unit) .reg)
+    (r : CTm T (.base T.tid :: .base T.tid :: Γ) l .reg)
+    (hlhs : CValidReg L (.fork P₁ Q₁ c₁ (.fork P₂.wk Q₂.wk c₂.wk r)) P₀)
+    (hrhs : CValidReg L (.fork P₂ Q₂ c₂ (.fork P₁.wk Q₁.wk c₁.wk (r.ren Ren.swap))) P₀) :
+    PoolEqAt (.fork P₁ Q₁ c₁ (.fork P₂.wk Q₂.wk c₂.wk r))
+      (.fork P₂ Q₂ c₂ (.fork P₁.wk Q₁.wk c₁.wk (r.ren Ren.swap))) P₀ := by
+  refine poolEqAt_of hlhs hrhs fun γ => ?_
+  have e1 : (CTm.fork P₁ Q₁ c₁ (.fork P₂.wk Q₂.wk c₂.wk r)).den γ =
+      forkT T (P₁.at γ) (Q₁.at γ) (c₁.den γ) fun a =>
+        forkT T (P₂.at γ) (Q₂.at γ) (c₂.den γ) fun b =>
+          r.den ((γ, T.tidN.of a), T.tidN.of b) := by
+    rw [CTm.den_fork]
+    congr 1
+    congr 1
+    funext a
+    rw [CTm.den_fork, CTm.den_wk]
+    rfl
+  have e2 : (CTm.fork P₂ Q₂ c₂ (.fork P₁.wk Q₁.wk c₁.wk (r.ren Ren.swap))).den γ =
+      forkT T (P₂.at γ) (Q₂.at γ) (c₂.den γ) fun b =>
+        forkT T (P₁.at γ) (Q₁.at γ) (c₁.den γ) fun a =>
+          r.den ((γ, T.tidN.of a), T.tidN.of b) := by
+    rw [CTm.den_fork]
+    congr 1
+    congr 1
+    funext b
+    rw [CTm.den_fork, CTm.den_wk]
+    show forkT T (P₁.at γ) (Q₁.at γ) (c₁.den γ) _ = _
+    congr 1
+    funext a
+    rw [CTm.den_ren, Model.renEnv_swap]
+  rw [e1, e2]
+  exact fun _ _ _ hs hs' =>
+    ⟨exchange_le hW (Model.mt_equivariant hE) T.sem_smul hs hs',
+     exchange_le hW (Model.mt_equivariant hE) T.sem_smul hs' hs⟩
 
 end SSA.Ref.ThreadLaws
