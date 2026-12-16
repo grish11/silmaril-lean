@@ -40,6 +40,29 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W] (I : Model N 
 def Enabled (w : W) : Prop :=
   ∃ O, I.mach.step ⟨.tick, .unit⟩ w = some O ∧ O.Nonempty
 
+/-- The real action as a node of the port’s extended machine. -/
+abbrev call : I.sig.Act := ⟨.inl .tick, PUnit.unit⟩
+
+/-- A transition invariant of the action. It requires progress and
+closure under *all* outcomes. No flowchart occurs in this condition. -/
+def Stable (R : W → Prop) : Prop :=
+  ∀ w, R w → ∃ O, I.mach.step ⟨.tick, .unit⟩ w = some O ∧ O.Nonempty ∧
+    ∀ B w', Res.mk B (PUnit.unit, w') ∈ O → R w'
+
+/-- Framed entry into a stable set. Closing under permutations lets
+this common schema work even for non-equivariant machines. -/
+def ready (Γ : Ctx sig) : Assn I Γ where
+  sat _ := {h | ∀ (π : FinPerm N) g w, SepAlg.Join (π • h) g w → ∃ R, Stable I R ∧ R w}
+  smul_mem := fun π _ _ h σ g w hj => h (σ * π) g w (by rwa [mul_smul])
+
+/-- Include every interpretation, even partial instructions. Use the
+same transition-invariant schema at each interpretation. -/
+def partialLanguage : Language (id : Interpretation sig → _) where
+  Pre _ := Unit
+  Post _ _ := Unit
+  pre i Γ _ := ready i.model Γ
+  post i Γ l _ := Pointers.unrestricted i.model Γ l
+
 /-- All interpretations with an everywhere enabled unit instruction.
 No instruction specification or equality of programs is required. -/
 structure World extends Interpretation sig where
