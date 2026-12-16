@@ -86,6 +86,12 @@ example (x : Assignment M.carrier types) :
       x 0 (encodeData M (Δ := out) (fun j => x j.rev)) :=
   (exits_iff mixed M reverse x 0 _).mpr ⟨rfl, rfl⟩
 
+example (x : Assignment M.carrier types) :
+    Silmaril.SSA.IndexedLambdaSSA.Iter.Eval (Silmaril.MLIRSSA.instr (standard M))
+      Empty.elim (fun _ => encodeData M x) (Extrinsic.letIter.emit .mixed (lower reverse))
+      () (encodeData M (Δ := out) (fun i => x i.rev)) () :=
+  (Extrinsic.iter_eval M reverse x _ (Extrinsic.letIter.expand_emit _ _) _).mpr rfl
+
 -- The first-order context contains data sorts only. Readback and
 -- recompilation also work on a block supplied by a client.
 example (u : Silmaril.MLIR.Institution.Block (target S) (data ∘ types) (data ∘ out)) :
