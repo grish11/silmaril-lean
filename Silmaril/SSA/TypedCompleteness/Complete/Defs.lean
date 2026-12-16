@@ -11,7 +11,7 @@ namespace SSA.TypedCompleteness.Complete
 
 open Nom SepAlg Ref SSA.Std HeapTypicality
 
-variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
+variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {A : sig.Ty}
 
 /-- Concrete execution of a prepared program. Record all reserved
 names, even those that no longer occur in the payload or final heap.
@@ -29,5 +29,15 @@ inductive Path (A : sig.Ty) : {Γ : Ctx sig} → ℕ → RTm (model N) Γ (.arr 
 The order of the reservations can differ. -/
 def Together (n : ℕ) (r s : RTm (model N) Γ (.arr A) .reg) (γ : (model N).env Γ) (w : Heap N) : Prop :=
   ∃ B a u, Path A n r γ w B a u ∧ Path A n s γ w B a u
+
+/-- Allocate a zero-valued node, then the head containing its address. Return the head. -/
+def nodeFirst : Reg sig Γ (.arr (.base .loc)) :=
+  .op .alloc Reserve.zero (.op .alloc (Tm.pop (S := sig) .ptr (.var .z)) (.app .stoup (.var .z)))
+
+/-- Allocate the head first and fill it once the node is allocated. -/
+def headFirst : Reg sig Γ (.arr (.base .loc)) :=
+  .op .alloc Reserve.zero (.op .alloc Reserve.zero
+    (.op .write (.pair (.var (.s .z)) (Tm.pop (S := sig) .ptr (.var .z)))
+      (.app .stoup (.var (.s (.s .z))))))
 
 end SSA.TypedCompleteness.Complete

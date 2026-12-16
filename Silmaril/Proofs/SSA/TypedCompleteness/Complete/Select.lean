@@ -21,19 +21,15 @@ open Reserve.Proofs (X Eql Safe safe_l safe_next typed exact_next alloc_ok cong_
 
 variable {P : Assn (model N) Γ} {s : R N Γ A} {n : ℕ}
 
--- The candidates depend only on the term. Each is a justified order
--- of reservation, regardless of which cell a particular run selects.
-private def Offers (P : Assn (model N) Γ) (s : R N Γ A) (n : ℕ)
-    (bs : List (R N (X :: Γ) A)) : Prop :=
-  (∀ b ∈ bs, Prepared A n b ∧ Eql P s (.op .alloc zero b)) ∧
-  ∀ γ w B a u, Path A (n + 1) s γ w B a u → ∀ x ∈ B, ∃ b ∈ bs, ∃ C, B = insert x C ∧
-    Path A n b (γ, x) (w.set x (.num 0)) C a u
-
 private noncomputable def lift (t : R N (X :: X :: Γ) A) : R N (X :: Γ) A :=
   .op .alloc zero (t.ren Ren.swap)
 
-private theorem offers (hs : Prepared A (n + 1) s) (hp : Exact P) (ok : Safe P s) :
-    ∃ bs, Offers P s n bs := by
+-- Try each possible position of the selected name. Every order is
+-- a justified rewrite across the admitted inputs.
+theorem select (hs : Prepared A (n + 1) s) (hp : Exact P) (ok : Safe P s) :
+    ∃ bs : List (R N (X :: Γ) A), (∀ b ∈ bs, Prepared A n b ∧ Eql P s (.op .alloc zero b)) ∧
+      ∀ γ w B a u, Path A (n + 1) s γ w B a u → ∀ x ∈ B, ∃ b ∈ bs, ∃ C, B = insert x C ∧
+        Path A n b (γ, x) (w.set x (.num 0)) C a u := by
   induction n generalizing Γ with
   | zero =>
     cases hs with
@@ -71,11 +67,5 @@ private theorem offers (hs : Prepared A (n + 1) s) (hp : Exact P) (ok : Safe P s
       have ne : y ≠ x := fun e => excludes h' (e.symm ▸ hx)
       exact ⟨lift v, List.mem_cons_of_mem _ (List.mem_map.mpr ⟨v, hv, rfl⟩),
         insert y D, by rw [he, Finset.insert_comm], expose hy hw ne he'⟩
-
-theorem select (hs : Prepared A (n + 1) s) (hp : Exact P) (ok : Safe P s) :
-    ∃ bs : List (R N (X :: Γ) A), (∀ b ∈ bs, Prepared A n b ∧ Eql P s (.op .alloc zero b)) ∧
-      ∀ γ w B a u, Path A (n + 1) s γ w B a u → ∀ x ∈ B, ∃ b ∈ bs, ∃ C, B = insert x C ∧
-        Path A n b (γ, x) (w.set x (.num 0)) C a u :=
-  offers hs hp ok
 
 end SSA.TypedCompleteness.Complete.Proofs
