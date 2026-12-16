@@ -36,6 +36,11 @@ theorem transfer_clean {o n : Rights} (run : Execution Transfer o es n) (p : Pol
 theorem clean_word (h : Scheduled root q es r) (p : Policy) : clean p [] es = true :=
   Proofs.clean_word h p
 
+/-- A clean control word includes the tentative final offer in its check. -/
+theorem clean_offer {hist : History Nat} {p : Policy} {a : Action Nat}
+    (h : clean p hist (es ++ [a]) = true) : detects p (es.foldl record hist) a = false :=
+  Proofs.clean_offer h
+
 /-- No reachable first racing offer, independently of the memory model. -/
 theorem no_fault {S : Type} (step : S → Action Nat → S → Prop) (p : Policy) (s : S) :
     ¬ Fault (Protocol.schedule (program root)) id p step q s :=

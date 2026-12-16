@@ -86,7 +86,7 @@ theorem transfer_clean {o n : Rights} (run : Execution Transfer o es n) (p : Pol
 theorem clean_word (h : Scheduled root q es r) (p : Policy) : clean p [] es = true := by
   exact transfer_clean (permissions h) p
 
-private theorem last {hist : History Nat} {p : Policy} {a : Action Nat}
+theorem clean_offer {hist : History Nat} {p : Policy} {a : Action Nat}
     (h : clean p hist (es ++ [a]) = true) : detects p (es.foldl record hist) a = false := by
   induction es generalizing hist with
   | nil => simpa [clean] using h
@@ -95,7 +95,7 @@ private theorem last {hist : History Nat} {p : Policy} {a : Action Nat}
 theorem no_fault {S : Type} (step : S → Action Nat → S → Prop) (p : Policy) (s : S) :
     ¬ Fault (Protocol.schedule (program root)) id p step q s := by
   rintro ⟨pre, e, _, _, h, _, _, bad⟩
-  have ok := last (clean_word h p)
+  have ok := clean_offer (clean_word h p)
   simp [ok] at bad
 
 end Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler.Proofs
