@@ -153,4 +153,14 @@ theorem reaches {μ : Mode} {L : LTyR (Std.thr 𝔸).parts Γ l}
     (d : CDer (Std.specs 𝔸) 𝓔 Ax (.reg μ L r Q ε)) : Reaches L r Q :=
   trace d
 
+theorem reaches_lam {μ : Mode} {L : LTyR (Std.thr 𝔸).parts Γ l} {A : Std.sig.Ty}
+    {r : CTm (Std.thr 𝔸) (A :: Γ) l .reg} {Q : CAssn (Std.thr 𝔸) (A :: Γ)} {ε : Fx}
+    (d : CDer (Std.specs 𝔸) 𝓔 Ax (.lab μ L (.lam r) (.arr A Q ε))) :
+    Reaches L.wk r Q := by
+  rintro ⟨γ,x⟩ w hw
+  have h : Follows r (γ,x) () w (fun y => w ∈ L.at γ y) := trace d γ x w hw
+  apply follows_mono (join_emp w) h
+  intro y hy
+  rwa [LTyR.at_wk]
+
 end Silmaril.SSA.StoupRead.Proofs
