@@ -194,10 +194,15 @@ private def certify (name : Name) (abi : Expr) (params : Array Expr) (tag? : Opt
 private def descriptor (t : Expr) : MetaM Expr :=
   mkAppOptM ``ValueFamily.Descriptor.mk #[some t, some (mkStrLit "variant")]
 
-private def checkCName (key : Expr) (name : Name) : MetaM Unit :=
-  withExporting (isExporting := false) do
-    if (← synthInstance? (← mkAppM ``HasCName #[key])).isSome then
-      throwError "'{privateToUserName name}' already has a HasCName"
+private def checkCNames (name : Name) : MetaM Unit := withExporting (isExporting := false) do
+  let t := mkConst name
+  for (decl, key) in [(name, t), (name ++ `VariantFamily, ← descriptor t)] do
+    withNewMCtxDepth do
+      let target ← mkAppM ``HasCName #[key]
+      for inst in ← SynthInstance.getInstances target do
+        let (_, _, head) ← forallMetaTelescopeReducing (← inferType inst.val)
+        if ← withTransparency .instances (isDefEq target head) then
+          throwError "'{privateToUserName decl}' already has a HasCName"
 
 /-- The constructor lives beside the tag type so even an arm named `mk`
 can have its full relative name inside the tag namespace. -/
@@ -235,9 +240,7 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) (tagName : Na
       ind.numParams != 0 || ind.numIndices != 0 || !(← isDefEq ind.type (mkSort 1)) then
     throwError "c_union requires a nonempty, nonrecursive, monomorphic inductive in Type"
   let t := mkConst name
-  if cName?.isSome then
-    checkCName t name
-    checkCName (← descriptor t) (name ++ `VariantFamily)
+  if cName?.isSome then checkCNames name
   if (← synthInstance? (← mkAppM ``CLayout.HasType #[t])).isSome then
     throwError "'{privateToUserName name}' already has a CLayout.HasType"
   if (← synthInstance? (← mkAppM ``HasLayout #[t])).isSome then
@@ -306,7 +309,6 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) (tagName : Na
   let k := mkConst (name ++ `VariantFamily)
   if let some decl := cName? then
     for (key, suffix) in [(t, `instCName), (k, `instVariantCName)] do
-      checkCName key key.constName!
       install (name ++ suffix) (← mkAppOptM ``HasCName.mk #[none, some key, some (toExpr decl)])
     install (name ++ `instCNameAgrees) (← mkAppOptM ``CName.Agrees.mk
       #[some t, none, some k, none, none, some (← mkEqRefl (toExpr decl))])
