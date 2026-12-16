@@ -104,4 +104,91 @@ theorem bounded_primrec : PrimrecPred (· ∈ bounded) := by
   exact Primrec.eq.comp (Code.primrec_evaln.comp
     (((Primrec.encode.comp (rd true)).pair (rd false)).pair (Primrec.const 0))) (Primrec.const none)
 
+private theorem never_within (c : Code) : (∀ n, Code.evaln n c 0 = none) ↔ ¬ (c.eval 0).Dom := by
+  rw [Part.dom_iff_mem]
+  simp only [Code.evaln_complete, not_exists]
+  constructor
+  · intro h x n
+    simp [h n]
+  · intro h n
+    cases k : Code.evaln n c 0 with
+    | none => rfl
+    | some v => exact (h v n k).elim
+
+theorem not_enumerable_forall :
+    ∃ P : Set (Code × ℕ), PrimrecPred (· ∈ P) ∧ {c | ∀ n, (c, n) ∈ P} ∉ enumerable Code := by
+  refine ⟨{z | Code.evaln z.2 z.1 0 = none}, ?_, ?_⟩
+  · exact Primrec.eq.comp (Code.primrec_evaln.comp
+      ((Primrec.snd.pair Primrec.fst).pair (Primrec.const 0))) (Primrec.const none)
+  · exact fun h => ComputablePred.halting_problem_not_re 0 (REPred.of_eq h never_within)
+
+theorem wand_iff_nonhalting (c : Code) :
+    initial c ∈ wand Set.univ bounded ↔ ¬ (c.eval 0).Dom := by
+  rw [← never_within]
+  constructor
+  · intro h n
+    let v := Denumerable.ofNat Code n
+    let g := (slots Code).symm (none, some v)
+    let w := (slots Code).symm (some c, some v)
+    have j : Join (initial c) g w := by
+      intro b
+      cases b
+      · exact .inr ⟨rfl, rfl⟩
+      · exact .inl ⟨rfl, rfl⟩
+    have a := h g trivial w j
+    change Code.evaln (encode v) c 0 = none at a
+    simpa [v] using a
+  · intro h g _ w j
+    have e : w.get false = some c := by
+      rcases j false with ⟨k, _⟩ | ⟨_, k⟩
+      · cases k
+      · exact k
+    exact show Code.evaln _ ((w.get false).getD .zero) 0 = none by rw [e]; exact h _
+
+theorem wand_not_enumerable : wand Set.univ bounded ∉ enumerable (Heap Bool Code) := by
+  intro h
+  have r : REPred (fun c => initial c ∈ wand Set.univ bounded) :=
+    Partrec.comp h initial_primrec.to_comp
+  exact ComputablePred.halting_problem_not_re 0 (r.of_eq wand_iff_nonhalting)
+
+section Names
+
+open _root_.SSA.Nom
+open scoped Pointwise
+
+variable {Atom H : Type*} {S : Set Atom} {P Q : Set H}
+
+theorem supported_sUnion [MulAction (FinPerm Atom) H] {T : Set (Set H)}
+    (h : T ⊆ supported S) : ⋃₀ T ∈ supported S := by
+  apply SSA.supports_set
+  rintro π k x ⟨R, m, a⟩
+  exact ⟨R, m, Supports.smul_mem (h m) k a⟩
+
+variable [SSA.NomSepAlg Atom H]
+
+theorem supported_star (h : P ∈ supported S) (k : Q ∈ supported S) :
+    star P Q ∈ supported S := by
+  apply SSA.supports_set
+  rintro π e x ⟨a, b, u, v, j⟩
+  exact ⟨π • a, π • b, Supports.smul_mem h e u, Supports.smul_mem k e v, SSA.NomSepAlg.join_smul π j⟩
+
+theorem supported_wand (h : P ∈ supported S) (k : Q ∈ supported S) :
+    wand P Q ∈ supported S := by
+  apply SSA.supports_set
+  intro π e x hx y hy w j
+  have j' : Join x (π⁻¹ • y) (π⁻¹ • w) := by simpa using SSA.NomSepAlg.join_smul π⁻¹ j
+  have a := Supports.smul_mem h (fun i hi => FinPerm.inv_apply_of_fixes (e i hi)) hy
+  simpa using Supports.smul_mem k e (hx _ a _ j')
+
+theorem nominal_separation (p : P ∈ nominal Atom H) (q : Q ∈ nominal Atom H) :
+    star P Q ∈ nominal Atom H ∧ wand P Q ∈ nominal Atom H := by
+  classical
+  obtain ⟨s, h⟩ := p
+  obtain ⟨t, k⟩ := q
+  have a : P ∈ supported (↑(s ∪ t) : Set Atom) := Supports.mono h (by simp)
+  have b : Q ∈ supported (↑(s ∪ t) : Set Atom) := Supports.mono k (by simp)
+  exact ⟨⟨s ∪ t, supported_star a b⟩, ⟨s ∪ t, supported_wand a b⟩⟩
+
+end Names
+
 end Silmaril.SSA.AssertionSigma.Proofs
