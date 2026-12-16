@@ -1,11 +1,15 @@
 module
 
 public import Silmaril.SSA.TraceComparison.Defs
+public import Silmaril.SSA.TraceComparison.Pools.Thms
+public import Silmaril.SSA.TraceComparison.Segments.Thms
 import Silmaril.Proofs.SSA.TraceComparison.Before
+import Silmaril.Proofs.SSA.TraceComparison.Exhaustion
+import Silmaril.Proofs.SSA.TraceComparison.Silent
 
-/-! Finite-feedback uniformity for **Neel Krishnaswami**'s *ssa-v2* pools.
-New Silmaril proofs using the two-sided comparison of finite rounds.
-See NOTICES/KrishnaswamiSSA and the finite comparison header for provenance. -/
+/-! Trace comparisons and feedback uniformity for **Neel Krishnaswami**'s *ssa-v2* pools.
+New Silmaril proofs using the finite and mapped comparisons of rounds.
+See NOTICES/KrishnaswamiSSA and the pool comparison headers for provenance. -/
 
 public section
 
@@ -62,6 +66,17 @@ theorem dagger_divAt_iff (n : ℕ) :
   rw [← Tree.dagger_cutOff c n a]
   exact one _
 
+/-- Exhaustion alone can never witness pool divergence. -/
+theorem not_divBefore (h : ∀ t ∈ σ.pool.dom, Awaiting σ t) : ¬ DivBefore M sem E D σ q q' :=
+  Proofs.not_divBefore h
+
+/-- A silent feedback loop diverges, although none of its finite
+prefixes does. This holds even for a moving environment. -/
+theorem silent {next : A → A} (h : ∀ a, c a = Tree.ret (Sum.inr (next a))) (a : A) :
+    DivAt M sem E D (Cfg.one T t (Tree.dagger c a) p o) q q ∧
+      ∀ n, ¬ DivBefore M sem E D (Cfg.one T t (Tree.rounds c n a) p o) q q :=
+  Proofs.silent h a
+
 variable [∀ k, Nominal 𝔸 (S.Arg k)] {Z : Type u}
   [Nominal 𝔸 A] [Nominal 𝔸 Z] [Nominal 𝔸 Y] [MulAction (FinPerm 𝔸) E.Q]
   {J : Finset 𝔸 → Set (A × Part 𝔸 W Fml)} {J' : Finset 𝔸 → Set (Z × Part 𝔸 W Fml)}
@@ -71,7 +86,17 @@ variable [∀ k, Nominal 𝔸 (S.Arg k)] {Z : Type u}
     Supports (↑D : Set 𝔸) (Tree.ret a : Tree (thrSigF 𝔸 Fml S).R A) → (a, p) ∈ J D →
     Le M sem D (Tree.bind (c a) (Tree.rmap τ)) (c' (τ a)) p)
   (hsd : sd ⊆ s) (ha : Supports (↑s : Set 𝔸) (Tree.ret a : Tree (thrSigF 𝔸 Fml S).R A))
-  (hm : (a, p) ∈ J s) (hs : s ⊆ D) (hk : Start E D T t p o q)
+  (hm : (a, p) ∈ J s)
+
+include H hle hsd ha hm in
+/-- When the source loop at entry denotes bottom, the entire forward
+order holds, even for infinitely many silent feedback returns. The
+names of these states stay within the initial known set. -/
+theorem unif_of_bot (hb : Tree.dagger c a = ⊥) :
+    Le M sem s (Tree.dagger c a) (Tree.dagger c' (τ a)) p :=
+  Proofs.unif_of_bot H hle hsd ha hm hb
+
+variable (hs : s ⊆ D) (hk : Start E D T t p o q)
   (ho : StopOk sem (fun _ => ∅) o) (hf : Fits sem (Cfg.one T t (Tree.dagger c a) p o) (E.part q))
 
 include H hle hsd ha hm hs hk ho hf
