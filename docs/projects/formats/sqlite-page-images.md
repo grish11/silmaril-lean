@@ -32,6 +32,7 @@ example {f : Integrity.Ownership.Frame} {n : Nat} (p : BTree.Wire.Local.Page f n
   c.readBoth
 
 example (h : Wal.HeaderBytes) : FinBlob 32 := h
+example {w : Wal.Wire.Raw} {k : Nat} (f : Wal.Wire.FrameAt w k) : FinBlob 24 := f.headerBytes
 ```
 
 Import individual `Blob.Defs` or `Blob.Thms` modules to opt in. Add
@@ -105,6 +106,9 @@ another snapshot of the same reader without reparsing.
 
 [WAL image laws](../../../Silmaril/Formats/Sqlite/Wal/Wire/Blob/Thms.lean)
 relate raw headers and complete frames to their exact spans.
+`FrameAt.readBoth_header` and `FrameAt.readBoth_page` split a frame
+at byte 24. The WAL and frame header constants unfold during instance
+search, so `Blob.HasLen` and `FinBlob` accept literal widths 32 and 24.
 `Raw.frameAt?` includes physically present frames after a checksum or salt
 failure. `Checked.frameAt?` exposes only the maximal valid prefix.
 `Checked.read?` accepts a valid header even with a damaged tail.

@@ -9,6 +9,9 @@ namespace Silmaril.Formats.Sqlite.Wal
 open Wire
 
 example (h : HeaderBytes) : FinBlob 32 := h
+example (h : HeaderBytes) : Blob.HasLen h 32 := inferInstance
+example {r : Raw} {k : Nat} (f : FrameAt r k) : FinBlob 24 := f.headerBytes
+example {r : Raw} {k : Nat} (f : FrameAt r k) : Blob.HasLen f.headerBytes 24 := inferInstance
 example {r : Raw} {k : Nat} (f : FrameAt r k) : FinBlob (frameSize (Header.read r.source)) := f
 example (v : Snapshot.Visible) : KnownBlob := v
 example : LayoutRep.Selector (HasDynamicLayoutRep.model (T := Checked)) := inferInstance
@@ -33,6 +36,7 @@ private meta def checkpoint (base wal expected : ByteArray) (whole : Bool) : Opt
   for j in List.range c.log.validFrames do
     let f ← c.frameAt? (j + 1)
     guard (Blob.bytes f == wal.extract f.span.start f.span.stop)
+    guard (Blob.bytes f.headerBytes == wal.extract f.span.start (f.span.start + 24))
     guard ((Blob.bytes f).extract 0 24 == Blob.bytes f.headerBytes)
     guard ((Blob.bytes f).extract 24 f.span.length == Blob.bytes f.frame.page)
   return Blob.bytes c == wal && Blob.bytes v == expected && Blob.byteLength v == expected.size &&

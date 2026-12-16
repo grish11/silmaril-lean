@@ -50,6 +50,16 @@ theorem visible_iff (c : Checked) (base : ByteArray) (budget : Nat) :
         exact .inr (Option.isSome_iff_exists.mpr ⟨k, (latest_some_iff _ _ _ _ _).mpr hk⟩)
       · exact .inl (hc.base (j+1) (by omega) hj h)
 
+theorem frameHeaderRead {r : Raw} {k : Nat} (f : FrameAt r k) :
+    Blob.ReadBoth (Blob.segment ⟨0, frameHeaderSize⟩) f f.headerBytes := by
+  have bound : frameHeaderSize ≤ f.span.length := Nat.le_add_left _ _
+  have fits : (Span.mk 0 frameHeaderSize).Fits (Blob.bytes f).size := by
+    rw [Blob.bytes_size]
+    exact bound
+  rw [Blob.readBoth_segment_iff, Blob.segment?, ite_eq_left fits]
+  change some ((r.source.extract (0 + f.span.start) (0 + f.span.start + f.span.length)).extract
+    0 frameHeaderSize) = some (r.source.extract (0 + f.span.start) (0 + f.span.start + frameHeaderSize))
+  simp only [ByteArray.extract_extract, Nat.zero_add, Nat.add_zero, min_eq_left (Nat.add_le_add_left bound f.span.start)]
 
 theorem framePageRead {r : Raw} {k : Nat} (f : FrameAt r k) :
     Blob.ReadBoth (Blob.segment ⟨frameHeaderSize, (Header.read r.source).pageSize⟩)

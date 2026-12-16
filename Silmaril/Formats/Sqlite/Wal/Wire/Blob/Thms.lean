@@ -10,8 +10,6 @@ import Silmaril.Proofs.Formats.Sqlite.Wal.Wire.Blob.Reads
 public section
 namespace Silmaril.Formats.Sqlite.Wal
 
-instance : Blob.HasWidth HeaderBytes 32 := ⟨rfl⟩
-
 theorem HeaderBytes.image (h : HeaderBytes) : Blob.IsImage h.value (Blob.toBlob h) := by
   change (Blob.ofBytes h.data).length = headerSize ∧ Header.read (Blob.ofBytes h.data).out = _
   rw [Blob.out_ofBytes, Blob.length_ofBytes]
@@ -26,6 +24,10 @@ theorem Raw.headerBytes?_iff (h : HeaderBytes) :
 
 theorem Raw.headerBytes?_value {x : HeaderBytes} (h : r.headerBytes? = some x) :
     r.header? = some x.value := Proofs.SqliteWal.headerValue h
+
+theorem FrameAt.readBoth_header (f : FrameAt r k) :
+    Blob.ReadBoth (Blob.segment ⟨0, frameHeaderSize⟩) f f.headerBytes :=
+  Proofs.SqliteWal.frameHeaderRead f
 
 theorem FrameAt.readBoth_page (f : FrameAt r k) :
     Blob.ReadBoth (Blob.segment ⟨frameHeaderSize, (Header.read r.source).pageSize⟩)
