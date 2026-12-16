@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FootprintCompleteness.Thms
 public import Silmaril.SSA.FootprintCompleteness.Examples.Defs
+import Silmaril.SSA.AssertionCompleteness.Thms
 
 /- New proofs for Neel Krishnaswami’s ssa-v2, lab-assertions.md §6.4 (C2).
    See NOTICES/KrishnaswamiSSA. -/
@@ -14,7 +15,7 @@ open Nom SepAlg Ref SSA.Std HeapTypicality VectorTypicality
 open scoped Pointwise
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig}
-open Silmaril.SSA.AssertionCompleteness
+open Silmaril.SSA.AssertionCompleteness (realize)
 open Example
 
 private theorem exists_heap (k : ℕ) : ∃ w : Heap N, w.dom.card = k := by
@@ -137,5 +138,60 @@ theorem Proofs.tag_observable {A : sig.Ty} (v : Tm sig .pure Γ A) {P : Assn (mo
   obtain ⟨π, e, _⟩ := Res.mk_eq_mk.mp (Option.some.inj (Set.singleton_injective (Option.some.inj he)))
   have impossible : Sum.inl (π • a) = Sum.inr a := congrArg Prod.fst e
   cases impossible
+
+/-- Every environment admits a heap, and the left flag admits even
+the empty heap. Adding a disjoint frame preserves this precondition. -/
+theorem Proofs.threshold_inputs (k : ℕ) :
+    Upward (threshold (N := N) k) ∧ (∀ γ, ((threshold (N := N) k).sat γ).Nonempty) ∧
+      emp ∈ (threshold (N := N) k).sat ((.unit, .num 0), .inl .unit) := by
+  refine ⟨?_, ?_, .inl rfl⟩
+  · rintro γ w ⟨h, g, hl | hr, _, hj⟩
+    · exact .inl hl
+    · obtain ⟨hd, rfl⟩ := Heap.join_iff.mp hj
+      refine .inr (hr.trans_le ?_)
+      exact Finset.card_le_card Finset.subset_union_left
+  · obtain ⟨w, hw⟩ := exists_heap (N := N) (k + 1)
+    exact fun _ => ⟨w, .inr (by omega)⟩
+
+open Silmaril.SSA.AssertionCompleteness (jumps_complete jumps_iff)
+
+private theorem flag_iff (P : Assn (model N) inputs) :
+    EqReg units (route unitExits (realize (model N) alwaysLeft)) (route unitExits (realize (model N) byFlag)) P ↔
+      ∀ γ w, w ∈ P.sat γ → γ.2 = .inl .unit := by
+  rw [route_eq_iff _ _ _ _ .none]
+  simp only [alwaysLeft, byFlag, realize, jumps_iff, Model.val, Model.var]
+  refine ⟨fun h γ w hw => (h.2 γ ⟨w, hw⟩).symm, fun h =>
+    ⟨?_, fun γ ⟨w, hw⟩ => (h γ w hw).symm⟩⟩
+  intro γ w _
+  change w ∈ units.at γ ((model N).val (.inl .unit) γ)
+  simp only [Model.val]
+  exact trivial
+
+/-- No heap-size cutoff determined by the programs and exit interface
+alone suffices. The first failing size for this fixed pair is exactly
+`k + 1`, however large `k` is. -/
+theorem Proofs.cutoff_iff (k j : ℕ) :
+    Der (specs N) (effects N) (.eqReg units
+      (route unitExits (realize (model N) alwaysLeft)) (route unitExits (realize (model N) byFlag))
+      (small j (threshold k))) ↔ j ≤ k := by
+  refine ⟨fun he => ?_, fun hj => ?_⟩
+  · by_contra! hn
+    obtain ⟨w, hw⟩ := exists_heap (N := N) (k + 1)
+    have := (flag_iff _).mp (sound (embed he)) ((.unit, .num 0), .inr .unit) w
+      ⟨.inr (by omega), by omega⟩
+    cases this
+  · have h := (flag_iff (small j (threshold (N := N) k))).mpr
+      (fun _ _ hw => hw.1.resolve_right (Nat.not_lt.mpr (hw.2.trans hj)))
+    exact route_der (jumps_complete ((route_eq_iff _ _ _ _ .none).mp h))
+
+/-- The full equation fails already in the standard model, so no
+sound equation table can derive it. -/
+theorem Proofs.cutoff_invalid (k : ℕ) :
+    ¬ EqReg units (route unitExits (realize (model N) alwaysLeft))
+      (route unitExits (realize (model N) byFlag)) (threshold k) := by
+  intro he
+  let γ : (model N).env inputs := ((.unit, .num 0), .inr .unit)
+  obtain ⟨w, hw⟩ := (Proofs.threshold_inputs k).2.1 γ
+  cases (flag_iff _).mp he γ w hw
 
 end SSA.FootprintCompleteness

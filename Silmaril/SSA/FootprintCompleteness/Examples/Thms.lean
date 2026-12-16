@@ -15,7 +15,7 @@ open Nom SepAlg Ref SSA.Std HeapTypicality VectorTypicality
 open scoped Pointwise
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig}
-open Silmaril.SSA.AssertionCompleteness
+open Silmaril.SSA.AssertionCompleteness (realize)
 open Example
 
 /-- Every environment admits an input, and no environment admits the empty heap. -/
@@ -53,5 +53,28 @@ theorem tag_observable {A : sig.Ty} (v : Tm sig .pure Γ A) {P : Assn (model N) 
     {γ : (model N).env Γ} {w : Heap N} (hw : w ∈ P.sat γ) :
     ¬ AgreeReg (l := .prod (.arr A) (.arr A)) (.app (.fst .stoup) v) (.app (.snd .stoup) v) P :=
   Proofs.tag_observable v hw
+
+/-- Every environment admits a heap, and the left flag admits even
+the empty heap. Adding a disjoint frame preserves this precondition. -/
+theorem threshold_inputs (k : ℕ) :
+    Upward (threshold (N := N) k) ∧ (∀ γ, ((threshold (N := N) k).sat γ).Nonempty) ∧
+      emp ∈ (threshold (N := N) k).sat ((.unit, .num 0), .inl .unit) :=
+  Proofs.threshold_inputs k
+
+/-- No heap-size cutoff determined by the programs and exit interface
+alone suffices. The first failing size for this fixed pair is exactly
+`k + 1`, however large `k` is. -/
+theorem cutoff_iff (k j : ℕ) :
+    Der (specs N) (effects N) (.eqReg units
+      (route unitExits (realize (model N) alwaysLeft)) (route unitExits (realize (model N) byFlag))
+      (small j (threshold k))) ↔ j ≤ k :=
+  Proofs.cutoff_iff k j
+
+/-- The full equation fails already in the standard model, so no
+sound equation table can derive it. -/
+theorem cutoff_invalid (k : ℕ) :
+    ¬ EqReg units (route unitExits (realize (model N) alwaysLeft))
+      (route unitExits (realize (model N) byFlag)) (threshold k) :=
+  Proofs.cutoff_invalid k
 
 end SSA.FootprintCompleteness

@@ -52,4 +52,29 @@ def after : Reg sig inputs (.arr exits.erase) :=
     (.op .alloc (.pop (S := sig) (.num 0) .unit) (.app .stoup (.inl (.var .z))))
     (.op .alloc (.pop (S := sig) (.num 0) .unit) (.app .stoup (.inr (.var .z))))
 
+/-- The size tests below use the same two programs and exit specifications
+for every cutoff. Only the precondition varies. -/
+abbrev unitExits : sig.LTy := .prod (.arr .unit) (.arr .unit)
+
+/-- All left inputs are admissible. Right inputs require more than `k` cells. -/
+def threshold (k : ℕ) : Assn (model N) inputs where
+  sat γ := {w | γ.2 = .inl .unit ∨ k < w.dom.card}
+  smul_mem π γ w h := by
+    rcases h with hl | hr
+    · left
+      change π • γ.2 = Sum.inl PUnit.unit
+      rw [hl]
+      rfl
+    · exact Or.inr (by simpa using hr)
+
+/-- Both tagged exits accept every heap. -/
+noncomputable def units : LTyR (model N) inputs unitExits :=
+  .prod (.arr .unit .top .none) (.arr .unit .top .none)
+
+/-- Always select the first exit. -/
+def alwaysLeft : Reg sig inputs (.arr unitExits.erase) := .app .stoup (.inl .unit)
+
+/-- Select the exit indicated by the input. -/
+def byFlag : Reg sig inputs (.arr unitExits.erase) := .app .stoup (.var .z)
+
 end SSA.FootprintCompleteness.Example
