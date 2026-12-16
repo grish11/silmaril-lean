@@ -18,6 +18,13 @@ variable {H : Type} {s : Store H} {as : List Nat} {dict : Words.Dictionary}
 theorem loops (b : Bounds) (ws : Words.Table) (reg : Bool) :
     Loops ws.length (Module.bodies b ws reg) := ⟨rfl, rfl⟩
 
+/-- Also applies to component instantiation, where imports arrive as typed
+addresses. -/
+theorem prepared_of_ready (hb : Module.build b ws reg pages = .ok m)
+    (h : Entry.ReadyAfter P host ⟨s, m, as.map .func⟩ ready) (ok : StoreOk ready.store)
+    (words : Words.Installed ready.store ready.instance_ ws) : Prepared b ws reg pages s as ready :=
+  Proofs.prepared_of_ready hb h ok words
+
 theorem prepared (hb : Module.build b ws reg pages = .ok m)
     (words : Words.resolveAll? s dict ws = some as)
     (h : Loaded P host ⟨s, m, as.map .func⟩ ready) : Prepared b ws reg pages s as ready :=

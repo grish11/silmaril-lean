@@ -150,6 +150,8 @@ open Silmaril.Wasm.Execution.ForthEngine.Session
 and named word resolution in a well-typed store to exact binary read-back,
 a loaded instance, and the [prepared state](Engine/Prepared.lean).
 `prepared` also applies to any successful load of the built module.
+x60prepared_of_ready hb h ok words` accepts Core initialization, a well-typed
+post-store and installed words without a separate dictionary.
 There is no start function. In registered mode, word slots start null.
 `Prepared.initialize_iff` identifies the full post-store of the first
 named call. `repeated_init_iff` proves that every positive number of

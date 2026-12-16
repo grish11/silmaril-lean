@@ -42,23 +42,29 @@ private theorem names {mi : ModuleInst}
     | false => cases extra
     | true => cases List.mem_singleton.mp extra; exact .inl rfl
 
-theorem prepared (hb : Module.build b ws reg pages = .ok m)
-    (words : Words.resolveAll? s dict ws = some as)
-    (h : Loaded P host ⟨s, m, as.map .func⟩ ready) : Prepared b ws reg pages s as ready := by
-  have al := Module.ready_allocated hb h.initialized
+theorem prepared_of_ready (hb : Module.build b ws reg pages = .ok m)
+    (h : Entry.ReadyAfter P host ⟨s, m, as.map .func⟩ ready) (ok : StoreOk ready.store)
+    (words : Words.Installed ready.store ready.instance_ ws) : Prepared b ws reg pages s as ready := by
+  have al := Module.ready_allocated hb h
+  have length : as.length = ws.length := by
+    simpa using ((Module.ready_iff hb).mp ⟨ready, h⟩).length_eq
   have bind : Initializer ready.instance_ ws.length s.funcs.length reg ready.store := by
     cases reg with
     | false => exact Register.no_initializer al rfl
     | true =>
-      exact Register.initializer_bound al (Words.resolveAll?_iff.mp words).length_eq.symm
-        ((Module.build_width hb).2 rfl) rfl rfl
+      exact Register.initializer_bound al length ((Module.build_width hb).2 rfl) rfl rfl
   have cfg := Module.checkConfig_iff.mp (Module.build_iff.mp hb).1
   refine ⟨cfg.1, (Module.build_width hb).1, cfg.2.1.2, al,
-    ⟨⟨al.installed, h.after⟩, names al.exports, bind⟩, al.words words, ?_, ?_,
+    ⟨⟨al.installed, ok⟩, names al.exports, bind⟩, words, ?_, ?_,
     Module.initial_rep pages⟩
   · rintro rfl
-    exact Module.ready_registered hb h.initialized
+    exact Module.ready_registered hb h
   · cases reg <;> exact al.memAt
+
+theorem prepared (hb : Module.build b ws reg pages = .ok m)
+    (words : Words.resolveAll? s dict ws = some as)
+    (h : Loaded P host ⟨s, m, as.map .func⟩ ready) : Prepared b ws reg pages s as ready :=
+  prepared_of_ready hb h.initialized h.after ((Module.ready_allocated hb h.initialized).words words)
 
 /-- Both modes have a canonical startup independent of the execution
 profile and host. In particular, no host progress premise is needed. -/
