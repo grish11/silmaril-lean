@@ -20,7 +20,7 @@ private theorem takes (k : Nat) (e : XEvent Nat) :
   have take : Transfer (deposit k) (.sync e.thread (.acquire k)) held := fun _ => .inr rfl
   exact .cons take (.cons ⟨rfl, fun _ _ => rfl⟩ (.cons (fun _ => .inr rfl) (.nil _)))
 
-theorem permissions (k j : Nat) (first : Bool) :
+theorem word_permissions (k j : Nat) (first : Bool) :
     Execution Transfer (deposit k) (word k j first) (deposit k) := by
   have mid : Execution Transfer (deposit k) (sections k j first) (deposit k) := by
     cases first <;> exact chain (takes _ _) (takes _ _)
@@ -37,7 +37,7 @@ private theorem mutex {w : Protocol.World Nat} (k : Nat) (e : XEvent Nat)
     simp [Ready, Protocol.next, live, v, ← free]
   exact .cons take (.cons ⟨live, addr, rfl⟩ (.cons give (.nil _)))
 
-theorem lifecycle (k j : Nat) (first : Bool) (fresh : j ≠ 0) :
+theorem word_lifecycle (k j : Nat) (first : Bool) (fresh : j ≠ 0) :
     ∃ y, Execution Ready parent (word k j first) y ∧ y.status 0 = .active ∧ y.status j = .joined := by
   let w := {parent with status := Function.update parent.status j .active}
   let x := {w with status := Function.update w.status j .finished}
@@ -61,7 +61,7 @@ private theorem serial {m u : Mem} {e : XEvent Nat} (k : Nat) (h : SCStep m e u)
     Execution Protocol.step m (critical k e) u :=
   .cons rfl (.cons h (.cons rfl (.nil _)))
 
-theorem bytes (k j : Nat) (first : Bool) :
+theorem word_bytes (k j : Nat) (first : Bool) :
     Execution Protocol.step zeroByte (word k j first) oneByte := by
   have wr := serial k (SCStep.store zeroByte j 1 [1])
   have mid : Execution Protocol.step zeroByte (sections k j first) oneByte := by

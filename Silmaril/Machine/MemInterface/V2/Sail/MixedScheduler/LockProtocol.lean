@@ -14,18 +14,18 @@ open Silmaril.X86.MemoryModel.Tso RaceUB
 
 
 /-- The byte permission returns to the mutex after each critical section. -/
-theorem permissions (k j : Nat) (first : Bool) :
+theorem word_permissions (k j : Nat) (first : Bool) :
     Execution Transfer (deposit k) (word k j first) (deposit k) :=
-  Proofs.permissions k j first
+  Proofs.word_permissions k j first
 
 /-- The parent remains active and joins the child after its finish. -/
-theorem lifecycle (k j : Nat) (first : Bool) (fresh : j ≠ 0) :
+theorem word_lifecycle (k j : Nat) (first : Bool) (fresh : j ≠ 0) :
     ∃ y, Execution Ready parent (word k j first) y ∧ y.status 0 = .active ∧ y.status j = .joined :=
-  Proofs.lifecycle k j first fresh
+  Proofs.word_lifecycle k j first fresh
 
 /-- The byte starts at zero and ends at one in either order. -/
-theorem bytes (k j : Nat) (first : Bool) :
+theorem word_bytes (k j : Nat) (first : Bool) :
     Execution Protocol.step zeroByte (word k j first) oneByte :=
-  Proofs.bytes k j first
+  Proofs.word_bytes k j first
 
 end Silmaril.Machine.MemInterface.V2.Sail.MixedScheduler
