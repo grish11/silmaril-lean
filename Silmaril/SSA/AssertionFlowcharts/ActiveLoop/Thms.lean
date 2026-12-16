@@ -73,6 +73,21 @@ theorem typings {φ : Fx} (h : Fx.detNb.le φ) (P : Assn model Γ) :
     Der (specs model) effects (.reg .part (.arr .unit .top φ) (realize model (tested silent)) P φ) :=
   Proofs.typings h P
 
+/-- Only inputs selecting the loop need to satisfy the progress invariant. -/
+theorem branch_eq (v : Tm sig .pure Γ (.sum .unit .unit))
+    (hp : (P.wk.and (.inrTop v)).Entails (ready I (.unit :: Γ))) :
+    EqReg (.arr .unit .top .none) (realize I (branch v active)) (realize I (branch v silent)) P :=
+  Proofs.by_right v hp
+
+/-- In the changing model the control equation exists exactly when
+the test never enters the loop on admissible inputs. -/
+theorem branch_control_iff (e : EffAlg model) (v : Tm sig .pure Γ (.sum .unit .unit))
+    (P : Assn model Γ) (φ : Fx) :
+    (∃ d : Der (specs model) e (.eqReg (.arr .unit .top φ)
+      (realize model (branch v active)) (realize model (branch v ActiveLoop.silent)) P), ControlEq d) ↔
+    ∀ γ, (P.sat γ).Nonempty → model.val v γ = .inl .unit :=
+  Proofs.branch_control_iff e v P φ
+
 variable (e : EffAlg model)
 
 /-- Failure of derivability for every satisfiable precondition and every
