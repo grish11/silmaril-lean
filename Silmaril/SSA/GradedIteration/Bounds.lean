@@ -44,6 +44,18 @@ def generated (q : G) {X Y : Syn S} (f : (Syn.K S).Hom X Y) : Prop :=
 @[simp] theorem direct_inst {B : S.Ty} (a : Tm S .imp [A] B) (v : Tm S .pure Γ A) :
     d.direct (a.inst v) = d.direct a := d.direct_subst a _
 
+theorem boolean_directAt (a : Tm S .imp Γ A) :
+    (boolean S).directAt false a ↔ ∃ v : Tm S .pure Γ A, Eqv v.up a :=
+  ⟨fun ⟨b, e, hb⟩ => let ⟨v, hv⟩ := (boolean_direct b).mp (bot_unique hb)
+    ⟨v, hv.symm ▸ e⟩,
+    fun ⟨v, e⟩ => ⟨_, e, ((boolean S).direct_up v).le⟩⟩
+
+theorem boolean_controlAt (t : LTm S Γ L P) :
+    (boolean S).controlAt false t ↔ ∃ s, LEqv s t ∧ LTm.Pure s := by
+  change (∃ s, LEqv s t ∧ (boolean S).control s ≤ ⊥) ↔ _
+  simp only [le_bot_iff]
+  simp only [show (⊥ : Bool) = false from rfl, boolean_control]
+
 variable {q r : G} {M N : S.LTy}
 
 theorem directAt_subst {a : Tm S .imp Γ A} {Ξ : Ctx S} (σ : Subst Γ Ξ) :
