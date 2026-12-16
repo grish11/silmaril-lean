@@ -66,6 +66,18 @@ noncomputable def Test.judgment (z : Test) : Site.J N → Site.J N
   | .eqReg L r s P => .eqReg L (cut z r) (cut z s) P
   | .eqLab L t u M => .eqLab L (cut z t) (cut z u) M
 
+/-- Keep an arbitrary component, or rewrite embedded code by any λ_lab equation. -/
+inductive Change :
+    RTm (model N) Γ l .reg → RTm (model N) Γ l .reg → Prop
+  | same (r : RTm (model N) Γ l .reg) : Change r r
+  | calcEq {r s : Reg sig Γ l} (e : LEqv r s) : Change (embed _ r) (embed _ s)
+
+/-- Run a unit-returning thread on the indicated side beside an immediate return. -/
+noncomputable def beside (left : Bool) (r : RTm (model N) Γ (.arr .unit) .reg) :
+    RTm (model N) Γ (.arr .unit) .reg :=
+  if left then .par r (.app .stoup .unit) (.app .stoup .unit)
+  else .par (.app .stoup .unit) r (.app .stoup .unit)
+
 /-- Two spellings of the ordinary unit jump, related by stoup β. -/
 def jump (wrap : Bool) : Reg sig Γ (.arr .unit) :=
   if wrap then .slet .stoup (.app .stoup .unit) else .app .stoup .unit
