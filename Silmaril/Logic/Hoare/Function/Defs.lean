@@ -73,6 +73,6 @@ def model : Pointwise F where
 
 abbrev logic : HoareLogic F := (model C).logic
 
-instance : HasHoareLogic F C := ⟨logic C⟩
+@[reducible] instance : HasHoareLogic F C := ⟨logic C⟩
 
 end Silmaril.Logic.Hoare.Function
