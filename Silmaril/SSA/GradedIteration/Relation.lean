@@ -41,6 +41,12 @@ def direct : Filtration relElgot.{u}.KD loop := filtration.comap relEquivD
 
 def label : Filtration relElgot.{u}.KL loop := filtration.comap relEquivL
 
+def directResults (q : Flags) : (direct.fiber q).Hom X A ≃ (X → Result q A) :=
+  (filtration.comapHom relEquivD q).trans (returns q)
+
+def labelHandlers (q : Flags) : (label.fiber q).Hom (X × B) A ≃ (X → B → Result q A) :=
+  (filtration.comapHom relEquivL q).trans (handlers q)
+
 /-- This closure is the least sound bound uniform over state spaces, exits and bodies. -/
 theorem iter_bound_iff :
     (∀ (X A B : Type u) (f : X × A → Set (B ⊕ A)),

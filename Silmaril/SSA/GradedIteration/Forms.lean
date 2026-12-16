@@ -88,5 +88,26 @@ theorem fix (F : Filtration M.KL c) (s : EEC.Cmp S Γ (some L.toC) P.toC)
   rw [I.kl_fix]
   exact F.sequence (F.iterate ht) (F.reidx _ hs)
 
+/-- For an arbitrary stoup, supply a map out of the unit that fills it.
+The bound on the prefix is for the initializer under this input. -/
+theorem iter_at (F : Filtration M.KD c) {Δ : EEC.Stoup S}
+    (h : I.ctx Γ ⟶ M.hom M.I (I.stp Δ)) (s : EEC.Cmp S Γ Δ X.toC)
+    (t : EEC.Cmp S Γ (some X.toC) (.oplus Y.toC X.toC))
+    (hs : F.allowed q (Model.toK₀ (I.ret X) (M.comp h (I.interpC s))))
+    (ht : F.form (I.ret X) ((I.ret Y).sum (I.ret X)) r (I.interpC t)) :
+    F.allowed (q ⊔ c r) (Model.toK₀ (I.ret Y) (M.comp h (I.interpC (.iter s t)))) := by
+  rw [EEC.Interp.interpC, ← M.assoc, EEC.Interp.it, Model.toK₀_comp_it]
+  exact F.sequence hs (F.iterate ht)
+
+/-- Dually, expose an ambient label L for an arbitrary stoup. -/
+theorem fix_at (F : Filtration M.dual.KD c) {Δ : EEC.Stoup S}
+    (h : I.ctx Γ ⟶ M.hom (I.ct L.toC) (I.stp Δ)) (s : EEC.Cmp S Γ Δ P.toC)
+    (t : EEC.Cmp S Γ (some (.with_ P.toC N.toC)) N.toC)
+    (hs : F.form (I.lab P) (I.lab L) q (M.comp h (I.interpC s)))
+    (ht : F.allowed r (I.kl (.with_ P N) N t)) :
+    F.form (I.lab N) (I.lab L) (c r ⊔ q) (M.comp h (I.interpC (.fix s t))) := by
+  rw [EEC.Interp.interpC, ← M.assoc]
+  exact F.form_comp (I.lab N) (I.lab P) (I.lab L) (F.form_it (I.lab N) (I.lab P) ht) hs
+
 end Open
 end SSA.GradedIteration

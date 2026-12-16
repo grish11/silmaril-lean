@@ -92,5 +92,14 @@ def comap {J : IndexedFreyd.{w'} V} (e : J.Equiv K.toIndexedFreyd) :
   cases hf hh := (e.fwd_case _ _).symm ▸ F.cases hf hh
   iter hc hf := (e.fwd_inv _).symm ▸ F.iter hc hf
 
+/-- The transported grade keeps *exactly* the arrows of the original grade. -/
+def comapHom {J : IndexedFreyd.{w'} V} (e : J.Equiv K.toIndexedFreyd) (q : G) :
+    ((F.comap e).fiber q).Hom X Y ≃ (F.fiber q).Hom X Y where
+  toFun f := ⟨e.fwd f.val, f.property⟩
+  invFun f := ⟨e.inv f.val, show F.allowed q (e.fwd (e.inv f.val)) from
+    (e.fwd_inv f.val).symm ▸ f.property⟩
+  left_inv f := Subtype.ext (e.inv_fwd f.val)
+  right_inv f := Subtype.ext (e.fwd_inv f.val)
+
 end Filtration
 end SSA.GradedIteration
