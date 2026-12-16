@@ -67,4 +67,22 @@ theorem exists_elgotModel_iff (L : StrongElgotMonad V) :
     fun ⟨_, H, h⟩ => ⟨realize L H h, kdEquiv L H h, klEquiv L H h,
       fun _ _ _ g => realize_itD L H h g, fun _ _ _ g => realize_itL L H h g⟩⟩
 
+variable {M T} (e : M.Kd.Equiv T.toIndexedFreyd)
+open CartesianMonoidalCategory
+
+/-- A necessary base condition. Even without cartesian closure, every
+object `T B` has an exponential by every `A` if `T` is realized. -/
+def exponential (Γ A B : V) :
+    (Γ ⊗ A ⟶ T.obj B) ≃ (Γ ⟶ M.hom M.I (M.pow A (M.cop B M.I))) :=
+  ((componentIso e B).symm.homToEquiv).trans
+    { toFun := M.cur
+      invFun := fun f => M.comp (fst Γ A ≫ f) (snd Γ A ≫ M.ev A (M.cop B M.I))
+      left_inv := M.cur_ev
+      right_inv := M.cur_eta }
+
+theorem exponential_natural {Δ Γ A B : V} (u : Δ ⟶ Γ) (f : Γ ⊗ A ⟶ T.obj B) :
+    exponential e Δ A B (u ▷ A ≫ f) = u ≫ exponential e Γ A B f := by
+  change M.cur ((u ▷ A ≫ f) ≫ _) = u ≫ M.cur (f ≫ _)
+  erw [Category.assoc, M.reidx_cur]
+
 end Silmaril.SSA.StrongIndexed

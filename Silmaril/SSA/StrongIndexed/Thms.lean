@@ -88,4 +88,14 @@ theorem iteration_iff :
   rintro ⟨L, h⟩
   rw [← direct_eq M, ← h]; exact ⟨indexedIteration L⟩
 
+/-- The criterion in `notes/lambda-iter-and-eec.md` §5.3 is exactly the
+existence of Krishnaswami's parameterized Elgot model on the same objects. -/
+theorem elgotModel_iff :
+    (∃ N : ElgotModel V, N.toModel = M) ↔
+      (∃ L : StrongElgotMonad V, L.toStrongMonad = direct M) ∧
+      (∃ L : StrongElgotMonad V, L.toStrongMonad = label M) := by
+  rw [label, ← iteration_iff M, ← iteration_iff M.dual]
+  exact ⟨fun ⟨N, h⟩ => h ▸ ⟨⟨N.itD⟩, ⟨N.itL⟩⟩,
+    fun ⟨⟨d⟩, ⟨l⟩⟩ => ⟨⟨M, d, l⟩, rfl⟩⟩
+
 end Silmaril.SSA.StrongIndexed

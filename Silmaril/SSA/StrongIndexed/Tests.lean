@@ -1,5 +1,7 @@
 module
 
+import Silmaril.SSA.StrongIndexed.Closed.Thms
+import Mathlib.CategoryTheory.Monoidal.Closed.Types
 import Silmaril.SSA.StrongIndexed.Families.Thms
 import Silmaril.SSA.StrongIndexed.Realization.Fragments
 import Silmaril.SSA.StrongIndexed.SetAlgebras.Thms
@@ -50,5 +52,36 @@ example (T : CategoryTheory.Monad (Type u)) {J : Type u} [SmallCategory J]
 example (D : Discrete ℕ ⥤ TypeModel.powerset.{0}.toMonad.Algebra) : Limits.HasColimit D :=
   letI := SetAlgebras.em_cocomplete TypeModel.powerset.{0}.toMonad
   inferInstance
+
+-- The general coequalizer construction works even for the full powerset
+-- monad. The comparison is an isomorphism of algebras on infinitely
+-- many generators.
+private abbrev PSet := TypeModel.powerset.{0}
+
+private theorem powersetCoequalizers : Limits.HasCoequalizers PSet.toMonad.Algebra :=
+  letI := SetAlgebras.em_cocomplete PSet.toMonad
+  inferInstance
+
+attribute [local instance] powersetCoequalizers
+
+noncomputable example :
+    PSet.toMonad.free.obj ℕ ≅ Closed.copower ℕ (Closed.one PSet.toStrongMonad) :=
+  Closed.freeIso PSet.toStrongMonad ℕ
+
+-- Both ends are actual Mathlib monads. Test the dual comparison
+-- and ordinary iteration for this construction.
+private noncomputable abbrev eL :=
+  klEquiv PSet (Closed.actions PSet.toStrongMonad) (Closed.hasFree PSet.toStrongMonad)
+
+noncomputable example : (labelElgot (Closed.elgotModel PSet)).toMonad ≅ PSet.toMonad :=
+  monadIso (M := (Closed.elgotModel PSet).toModel.dual) eL
+
+open scoped _root_.SSA in
+example (f : (Closed.elgotModel PSet).Kl.Hom ℕ (Bool ⊕ₒ ℕ)) :
+    let i := monadIso (M := (Closed.elgotModel PSet).toModel.dual) eL
+    (labelElgot (Closed.elgotModel PSet)).dagger f ≫ i.hom.app Bool =
+      PSet.dagger (f ≫ i.hom.app (Bool ⊕ₒ ℕ)) :=
+  monadIso_dagger (M := (Closed.elgotModel PSet).toModel.dual)
+    eL (Closed.elgotModel PSet).itL (fun g => realize_itL PSet _ _ g) f
 
 end Silmaril.SSA.StrongIndexed
