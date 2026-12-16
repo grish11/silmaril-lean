@@ -93,10 +93,60 @@ atom delivered by an earlier release, or one already in a free lock
 or stopped thread in the initial table. It constrains individual
 histories and does not construct an infinite target history.
 
+## A single boundary after the last move
+
+Import [Stationary.Thms](../../Silmaril/SSA/LocalDivergence/Stationary/Thms.lean).
+Suppose the projected body of the source is below the target body
+at every admissible entry, with the machine and invariant assumptions
+of `Pool.UnifHyp`. Start the loops beside a named environment at the
+same known names, owned part, table, thread id and optional run
+formula. Suppose the source shows `DivAt` at a specified state `q′`
+and the target fails to show it there.
+
+`reachable_separation` produces **one** source configuration at `q′`,
+reachable with the original id at a loop entry in the invariant.
+`Separation` records the entry, goodness and knowledge, a stationary
+source divergence and failure of the target even when permitted
+further moves back to `q′`. Only the tree of that id changes on the
+target side. The other threads, lock resources, run tokens, outbox
+and owned parts stay fixed. The comparison is in this reached
+**source** context. There is no claim that the original target
+reaches it.
+
+For this very context, `stationary_cuts` proves divergence of every
+target approximation ending at bottom, independently of whether the
+uncut target diverges. It uses `cut_order`, the forward full order
+for the approximations. Under all-actions locality, `autonomous_cuts`
+shows that a separation must distinguish the uncut target from
+**all** these approximations without any environment moves or
+dependence on the frame. The quantifier over approximations is inside
+the choice of reached configuration. The hypotheses impose no
+retention condition on the map or symmetry condition on the invariant.
+
+The proof follows the source prefix, unfolding a finite number of
+rounds only when necessary for the scheduled thread. The public
+`sync_actor` lets a child run while the parent is at a right return.
+For the parent, a step excludes bottom, so a finite unfolding exposes
+its first node or exit. The target can absorb the entire temporary
+source prefix by the projected finite comparison and replacement
+inside a pool. After the last move, coinduction either transfers
+divergence directly or finds a live return. Children of the original
+thread cannot themselves return on the right. This is why switching
+that one tree suffices.
+
+The synchronization and switching arguments adapt Krishnaswami's
+`lean/SSA/Thread/PoolSync.lean`. The other ingredients are
+`PoolLoopCong4.lean`, `PoolReplace.lean` and the
+[later finite comparison](ssa-pool-comparison.md#source-correspondence).
+The stationary obstruction and the proof retaining reachability on
+the source side are new. A cut may reach its artificial bottom, and
+the choices witnessing different cuts may conflict. This reduction
+alone neither establishes nor refutes unrestricted forward transfer.
+
 ## Verification
 
 ```sh
-make check CHECK_TARGETS=+Silmaril.SSA.LocalDivergence.Thms
+make check CHECK_TARGETS=+Silmaril.SSA.LocalDivergence.Stationary.Thms
 git ls-files 'Silmaril/SSA/LocalDivergence/*.lean' 'Silmaril/Proofs/SSA/LocalDivergence/*.lean' |
   sed -e 's/\.lean$//' -e 's|/|.|g' |
   LEAN_NUM_THREADS=1 lake env xargs -I% env SILMARIL_REPLAY_MODULE=% lean tools/compiler-explorer/Replay.lean
