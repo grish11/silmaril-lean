@@ -62,6 +62,14 @@ def Table.Valid (s : Table) : Prop :=
   (∀ b ∈ s.live, b.toLayout.fits b.requested ∧ b.generation < s.next) ∧
   s.live.Pairwise (fun b c => b.toLayout.disjoint c.toLayout ∧ c.generation < b.generation)
 
+/-- Retirement is permanent when the generation is below the high-water mark. -/
+def Table.Dead (s : Table) (g : Nat) : Prop :=
+  g < s.next ∧ ∀ b ∈ s.live, b.generation ≠ g
+
+/-- Preservation obligations for allocation, byte operations and other extensions. -/
+def Table.SafeAfter (s u : Table) : Prop :=
+  (s.Valid → u.Valid) ∧ (∀ g, s.Dead g → u.Dead g)
+
 def Table.lookup (s : Table) (r : Ref) : Option Block :=
   s.live.find? fun b => decide (b.generation = r.generation ∧ b.base = r.base)
 
