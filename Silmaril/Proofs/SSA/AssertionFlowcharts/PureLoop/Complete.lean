@@ -74,10 +74,41 @@ theorem post_of_valid {φ : Fx}
     (hw : w ∈ P.sat γ) (hy : Ends I v γ y (I.val x γ)) : w ∈ F.sat (γ, y) :=
   AssertionFlowcharts.Proofs.ret_post (h γ) hw (den_ret hy)
 
-theorem complete (hj : PureJoin I e) {φ : Fx}
-    (h : EqReg (.arr B F φ) (realize I (run v x)) (realize I (run u z)) P) :
-    Control sg e (.arr B F φ) (realize I (run v x)) (realize I (run u z)) P :=
-  derive hj (fun _ _ _ => post_of_valid h.1.typ)
-    (fun _ hp _ => ⟨reflects h.2.2 hp, reflects h.2.2.symm hp⟩)
+private theorem safe {φ : Fx}
+    (post : ∀ γ y w, w ∈ P.sat γ → Ends I v γ y (I.val x γ) → w ∈ F.sat (γ, y)) :
+    ValidReg .part (.arr B F φ) (realize I (run v x)) P .none := by
+  apply validReg_none_iff.mpr
+  intro γ
+  by_cases h : ∃ y, Ends I v γ y (I.val x γ)
+  · obtain ⟨y, hy⟩ := h
+    rw [den_ret hy]
+    exact Machine.Triple.ret (LTyR.supports_post _ γ) (fun w hw => post γ y w hw hy)
+  · rw [den_bot h]
+    exact fun _ _ _ _ _ => ⟨I.M.not_faults_bot, fun _ _ _ ex => (I.M.not_exits_bot ex).elim⟩
+
+theorem valid_iff {φ : Fx} :
+    EqReg (.arr B F φ) (realize I (run v x)) (realize I (run u z)) P ↔
+      (∀ γ y w, w ∈ P.sat γ → Ends I v γ y (I.val x γ) → w ∈ F.sat (γ, y)) ∧
+      (∀ γ, (P.sat γ).Nonempty → ∀ y, Ends I v γ y (I.val x γ) ↔ Ends I u γ y (I.val z γ)) := by
+  constructor
+  · intro h
+    exact ⟨fun _ _ _ => post_of_valid h.1.typ,
+      fun _ hp _ => ⟨reflects h.2.2 hp, reflects h.2.2.symm hp⟩⟩
+  · rintro ⟨post, eq⟩
+    refine ⟨safe post, safe (fun γ y w hw hh => post γ y w hw ((eq γ ⟨w, hw⟩ y).mpr hh)), ?_⟩
+    intro γ w hw _ _ _
+    by_cases h : ∃ y, Ends I v γ y (I.val x γ)
+    · obtain ⟨y, hh⟩ := h
+      rw [den_ret hh, den_ret ((eq γ ⟨w, hw⟩ y).mp hh)]
+    · have h' : ¬ ∃ y, Ends I u γ y (I.val z γ) :=
+        fun ⟨y, p⟩ => h ⟨y, (eq γ ⟨w, hw⟩ y).mpr p⟩
+      rw [den_bot h, den_bot h']
+
+theorem complete (hj : PureJoin I e) {L : LTyR I Γ (.arr B)}
+    (h : EqReg L (realize I (run v x)) (realize I (run u z)) P) :
+    Control sg e L (realize I (run v x)) (realize I (run u z)) P := by
+  cases L
+  obtain ⟨post, eq⟩ := valid_iff.mp h
+  exact derive hj post eq
 
 end Silmaril.SSA.AssertionFlowcharts.PureLoop.Proofs

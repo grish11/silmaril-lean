@@ -27,6 +27,13 @@ def body (v : Transition Γ A B) : LTm S Γ (.prod (.arr B) (.arr A)) (.lab (.ar
 def run (v : Transition Γ A B) (x : Tm S .pure Γ A) : Reg S Γ (.arr B) :=
   .app (.fix .stoup (body v)) x
 
+/-- Subdivide every round into two. The left tag first passes
+the state unchanged to the right tag. The right tag evaluates the
+original transition and reenters at the left tag on a back edge. -/
+def subdivide (v : Transition Γ A B) : Transition Γ (.sum A A) B :=
+  .case (.var .z) (.inr (.inr (.var .z)))
+    (.case (v.ren Ren.wk.lift) (.inl (.var .z)) (.inr (.inl (.var .z))))
+
 /-- A silent back edge, polymorphic in the exit type. -/
 def forever (Γ : Ctx S) (B : S.Ty) : Reg S Γ (.arr B) :=
   .app (.fix .stoup (.snd .stoup)) .unit
