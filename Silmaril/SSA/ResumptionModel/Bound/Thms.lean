@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.ResumptionModel.Bound.Defs
-
 import Silmaril.Proofs.SSA.ResumptionModel.Bound
 
 public section

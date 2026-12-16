@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.ResumptionModel.Image.Defs
-
 import Silmaril.Proofs.SSA.ResumptionModel.Image
 
 public section

@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.ResumptionModel.Segments.Defs
-
 import Silmaril.Proofs.SSA.ResumptionModel.Segments
 
 public section

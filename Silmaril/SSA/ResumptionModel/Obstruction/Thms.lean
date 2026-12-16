@@ -25,7 +25,7 @@ theorem misses_invariant (p : P) (v : Static 𝔸 Fml) (b : Transition Fml X Y E
     ∃ s : (Seg.segN 𝔸 E).T (Head 𝔸 Fml X Y), Invariant E s ∧ ∀ y : Static 𝔸 Y, b y.1 ≠ s :=
   Proofs.misses_invariant E p v b
 
-/-- The dual of `segment_final` with the bound removed. -/
+/-- The obstruction to `segment_final` when the bound is removed. -/
 theorem no_unbounded_final (p : P) (v : Static 𝔸 Fml) (b : Transition Fml X Y E)
     (hb : Covariant E b) :
     ¬ (∀ (Z : Type u) [Nominal 𝔸 Z] (a : Transition Fml X Z E),

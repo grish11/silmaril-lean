@@ -26,6 +26,19 @@ theorem dagger_eq (f : X → SSA.Tree R (Y ⊕ X)) (x : X) :
       (kleisliArrow (TypeCat.ofHom f)) ((free R).property _)).of x = SSA.Tree.dagger f x :=
   iterate_eq f _ x
 
+/-- The categorical bind is the port's tree substitution. -/
+theorem bind_eq (f : X → SSA.Tree R Y) (t : SSA.Tree R X) :
+    ((free R).obj.monad.map (TypeCat.ofHom f) ≫ (free R).obj.monad.μ.app Y) t = SSA.Tree.bind t f :=
+  (ConcreteCategory.congr_hom ((trees R).monad_extend typeCoproducts (TypeCat.ofHom f)) t).trans
+    (extend_eq f t)
+
+/-- A morphism preserves the canonical tensorial strength on types. -/
+theorem preserves_strength (S : Maybe.TotalElgot (typeCoproducts : Coproducts (Type u)))
+    (k : free R ⟶ S) (x : X) (t : SSA.Tree R Y) :
+    k.hom.hom.app (X × Y) ((free R).obj.monad.map (TypeCat.ofHom (Prod.mk x)) t) =
+      S.obj.monad.map (TypeCat.ofHom (Prod.mk x)) (k.hom.hom.app Y t) :=
+  k.hom.hom.toNatTrans.naturality_apply (TypeCat.ofHom (Prod.mk x)) t
+
 /-- Any assignment of a meaning to each action instance extends uniquely. -/
 theorem freeInstances (S : Maybe.TotalElgot (typeCoproducts : Coproducts (Type u)))
     (g : ∀ a : Act, S.obj.monad.obj (R a)) :

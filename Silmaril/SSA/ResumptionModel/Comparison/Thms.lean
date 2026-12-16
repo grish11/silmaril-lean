@@ -5,7 +5,6 @@ import Silmaril.Proofs.SSA.ResumptionModel.Comparison
 
 /-! The comparison uses Krishnaswami's lifting and reflection of runs through a pure bind. -/
 
-
 public section
 
 namespace Silmaril.SSA.ResumptionModel

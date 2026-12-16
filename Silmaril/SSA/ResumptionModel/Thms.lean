@@ -2,8 +2,7 @@ module
 
 public import Silmaril.SSA.ResumptionModel.Free.Thms
 public import Silmaril.SSA.ResumptionModel.Image.Thms
-public import Silmaril.SSA.ResumptionModel.Obstruction.Thms
-public import Silmaril.SSA.ResumptionModel.Monads.Thms
+public import Silmaril.SSA.ResumptionModel.Realizable.Thms
 
 /-!
 # Resumptions in Neel Krishnaswami's *ssa-v2*

@@ -5,7 +5,6 @@ import Silmaril.Proofs.SSA.ResumptionModel.Closure
 
 /-! Bounding even the totalized operations lets us restrict the original monad directly. -/
 
-
 public section
 
 namespace Silmaril.SSA.ResumptionModel
@@ -14,8 +13,6 @@ open _root_.SSA _root_.SSA.Nom
 universe u
 variable {𝔸 P L X Y : Type u} [DecidableEq 𝔸] [Infinite 𝔸]
   [Nominal 𝔸 P] [Nominal 𝔸 L] [Nominal 𝔸 X] [Nominal 𝔸 Y] {K : Type*} [Infinite K]
-
-variable {δ : Seg.DeadAt 𝔸 P L}
 
 variable {E : Seg.NEnv 𝔸 P L}
 
