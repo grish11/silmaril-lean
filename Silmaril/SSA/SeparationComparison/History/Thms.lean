@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.SeparationComparison.History.Defs
 import Silmaril.Proofs.SSA.SeparationComparison.History.Atomic
+import Silmaril.Proofs.SSA.SeparationComparison.History.Pair
 
 /-! Atomic invariant restoration on two cells of Neel Krishnaswami's
 release/acquire machine. See `NOTICES/KrishnaswamiSSA`. -/
@@ -34,5 +35,24 @@ theorem cas_safe {test v : V} (hv : P v) (hu : h.1.val τ = some (.view U))
       (fun _ => Post τ U fun b K => (b = true ∧ P test ∧ U.ts x < K.ts x) ∨
         (b = false ∧ ∃ u, P u ∧ u ≠ test)) :=
   Proofs.cas_safe hv hu sa
+
+variable {ρ : A} {T : View A} {k z : WStore A V}
+
+/-- A writer and a reader preserve the same shared invariant in any order. -/
+theorem pair_safe {v : V} (hv : P v)
+    (hu : h.1.val τ = some (.view U)) (ht : k.1.val ρ = some (.view T)) (j : Join h k z)
+    (sw : supp (⟨RKind.write, (τ, x, v)⟩ : (raSig A V).Act) ⊆ D)
+    (sr : supp (⟨RKind.read, (ρ, x)⟩ : (raSig A V).Act) ⊆ D) :
+    (raW A V).Safe (Shared x P) D (pair τ ρ x v) z (fun _ =>
+      parPost A (Post τ U fun _ K => U.ts x < K.ts x) (Post ρ T fun b _ => P b)) :=
+  Proofs.pair_safe hv hu ht j sw sr
+
+/-- Starting from the zero views, every exit reads either the old or the new value. -/
+theorem pair_bound (hn : τ ≠ ρ) (ht : τ ≠ x) (hr : ρ ≠ x) (m n : ℕ)
+    {g w : WStore A (Val A)} (frame : Join (initial τ ρ x m) g w) :
+    let M := raW A (Val A)
+    let c := pair τ ρ x (.num n : Val A)
+    ¬ M.Faults c w ∧ ∀ B u v w', M.Exits c w B (u, v) w' → v = .num m ∨ v = .num n :=
+  Proofs.pair_bound hn ht hr m n frame
 
 end SSA.SeparationComparison.History
