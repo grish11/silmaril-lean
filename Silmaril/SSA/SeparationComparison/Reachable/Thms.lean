@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.SeparationComparison.Reachable.Defs
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Part
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Publish
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Backed
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Current
@@ -14,6 +15,29 @@ namespace SSA.SeparationComparison.Reachable
 open Nom Machine RA SepAlg HeapLaws Silmaril.SSA.RARawTriples
 
 variable {A V X : Type} [DecidableEq A] [Infinite A] [Nominal A V] [Nominal A X]
+
+section Part
+
+open Silmaril.SSA.RAMovingFrame
+
+variable {τ ρ x y : A} {v : Val A} {w k : WStore A (Val A)} {B : Finset A}
+
+/-- Every initialized publication exit separates all six equations both on the current single-cell part and on the stale whole. -/
+theorem six_reachable (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y)
+    (e : (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) B x w) :
+    let M := raW A (Val A)
+    ¬ Current w.val τ ∧ ∃ h g, Join h g w ∧ SC h.val τ (Heap.single x v).val ∧
+      ∀ z : WStore A (Val A), z = h ∨ z = w →
+        M.out (lower τ (read x)) z ≠ M.out (Tree.ret v) z ∧
+        M.out (lower τ (write x v)) z ≠ M.out (Tree.ret Tick.tick) z ∧
+        ∀ b c : Val A,
+          M.out (lower τ ((write x b).bind fun _ => write x c)) z ≠ M.out (lower τ (write x c)) z ∧
+          M.out (lower τ ((write x b).bind fun _ => free x)) z ≠ M.out (lower τ (free x)) z ∧
+          M.out (lower τ (allocWrite b c)) z ≠ M.out (lower τ (alloc c)) z ∧
+          M.out (lower τ ((alloc b).bind free)) z ≠ M.out (Tree.ret Tick.tick) z :=
+  Proofs.six_reachable tr ty ry e
+
+end Part
 
 section Publish
 
