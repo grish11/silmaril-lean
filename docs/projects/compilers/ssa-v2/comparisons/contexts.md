@@ -70,8 +70,13 @@ concern the **outer** flag only. The other laws work at either flag.
 W2 and pool equality for every valid signature axiom. It does **not**
 supply a missing signature law. In particular the two general action
 schemata involving havoc in §4.8 are absent from both `CLaw` and
-`Std.ax`. The heap instances above do not quantify over an independent
-assertion.
+`Std.ax`. New [motion proofs][motion] validate them **semantically**.
+
+| Independent action and determinate havoc | Evidence |
+| --- | --- |
+| Exchange | `commute` exchanges the action with havoc along moving frames. The known names support the input, family and action. The action is defined on the remainder, local and never blocked when defined. Require W1, equivariance, no invention and `NoFree` (a part cannot gain compatible frames). No availability assumption on the inhale. |
+| Absorb an earlier havoc | `past` uses W2 in place of `NoFree`. Move the final exhale left across the action, cancel the first havoc against it, then move the exhale back. |
+| Region equations | `commute_region`, `past_region` use a valid spec and the separate footprint and action precondition. `standard_commute` (except free) and `standard_past` (all five primitives) give both `TEqAt` and `PoolEqAt` on valid endpoints, including threaded suffixes. |
 
 ### Historical L2 and the earlier parallel calculus
 
@@ -120,10 +125,13 @@ mediators, [`variant`][derived] supplies a decreasing case only.
 Room-preserving simulation without a variant, unrestricted fix-ignores,
 independence beyond [local total exchange](../../../../../Silmaril/SSA/ThreadLaws/Commute/README.md),
 nonlocal fork motion, pool-only determinism and replacement effects
-remain research questions. In particular a deterministic child gives
-no deterministic fork generator. The [later effect examples](../corrections.md#beyond-dc29232)
-and [lock round trip](../../ssa-outer-soundness.md) distinguish the
-pinned predicates from properties invariant under all outer equations.
+remain research questions. Parallel §9.3 concerns deterministic **view
+operations**. Fork-plan decision 31 withholds determinism from thread
+generators even with deterministic children. Krishnaswami’s [later
+tree examples](../corrections.md#beyond-dc29232) remove creation and
+destruction to separate read-only and determinism, and acquisition
+and release to separate nonblocking. The [typed lock round trip](../../ssa-outer-soundness.md)
+separates all three at once.
 
 ## Fairness
 
@@ -162,7 +170,7 @@ example : SSA.Ref.ContextHoles.Covers (L Δ) pre id (.reg (L Γ) context initial
 [api]: ../../../../../Silmaril/SSA/ContextsComparison/Thms.lean
 [replay]: ../../../../../Silmaril/Proofs/SSA/ContextsComparison/Replay.lean
 
-For Laws, build the six additional headers with `lake --wfail build`
+For Laws, build the seven additional headers with `lake --wfail build`
 and a leading `+` on each module name. This example instantiates the
 historical observer with a satisfiable formula.
 
@@ -174,6 +182,7 @@ import Silmaril.SSA.ContextsComparison.UpTo.Thms
 import Silmaril.SSA.ContextsComparison.Derived.Thms
 import Silmaril.SSA.ContextsComparison.Historical.Thms
 import Silmaril.SSA.ContextsComparison.Parallel.Thms
+import Silmaril.SSA.ContextsComparison.Motion.Thms
 import Silmaril.SSA.ContextsComparison.Stores.Thms
 
 open SSA SSA.Nom SSA.SepAlg SSA.ContextsComparison
@@ -182,6 +191,11 @@ open scoped ProdAlg
 #check Derived.variant
 #check UpTo.use_lab
 #check Stores.dead_store
+#check Motion.standard_commute
+#check Motion.standard_past
+example (v : SSA.Val ℕ) : Motion.NoFree (SSA.Std.mach ℕ) ⟨SSA.Std.SEOp.alloc, v⟩ :=
+  Motion.standard_noFree _ (by intro h; cases h)
+
 #check Parallel.tests
 #check Parallel.free_havoc
 #print axioms Laws.nb_base
@@ -224,3 +238,5 @@ example (h : CDer (specs ℕ) (eff ℕ) (ax ℕ)
       ((liftA (thr ℕ) (ptAny l)).star F)) :=
   Stores.dead_read h
 ```
+
+[motion]: ../../../../../Silmaril/SSA/ContextsComparison/Motion/Thms.lean
