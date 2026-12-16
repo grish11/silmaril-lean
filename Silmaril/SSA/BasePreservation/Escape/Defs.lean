@@ -82,4 +82,18 @@ inductive Covered : Site.J N → Prop
       Covered s.equation
   | certified (s : Site N) : Producer s.Q s.c s.P → Covered s.left → Covered s.right → Covered s.equation
 
+/-- Data forced by *any* failure of weakening. The three premises still
+admit every substitution. Only the changed fresh exit asks for a new proof. -/
+structure Obstruction (N : Type) [DecidableEq N] [Infinite N] where
+  site : Site N
+  added : sig.Ty
+  produce : ∀ {Δ} (σ : Subst site.Γ Δ), Proven (subst (heapSubst N) site.produce σ)
+  left : ∀ {Δ} (σ : Subst site.Γ Δ), Proven (subst (heapSubst N) site.left σ)
+  right : ∀ {Δ} (σ : Subst site.Γ Δ), Proven (subst (heapSubst N) site.right σ)
+  before : Proven site.equation
+  after : ¬ Proven (wk added site.equation)
+  collision : Collision site.Q (Subst.ofRen (Ren.wk (A := added)))
+  noTarget : ∀ ε : Fx, ε.nb → ¬ Proven (site.target (Subst.ofRen (Ren.wk (A := added))) ε)
+  noCertificate : ¬ Producer site.Q site.c site.P
+
 end SSA.BasePreservation.Escape
