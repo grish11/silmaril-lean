@@ -42,4 +42,14 @@ def Published [DecidableEq A] (τ y x : A) (v : Val A) (w : WStore A (Val A)) : 
     w.val.val x = some (.hist (Hist.empty.add 0 (v, P))) ∧
     w.val.val y = some (.hist ((Hist.empty.add 0 (.num 0, View.zero)).add t (.num 1, P)))
 
+/-- Allocate the old location and copy the initial view to a fresh peer key.
+The pair records the location first and the peer second. -/
+noncomputable def setup (τ : A) : Tree (raSig A (Val A)).R (A × A) :=
+  Machine.two (⟨.alloc, (τ, .num 0)⟩ : (raSig A (Val A)).Act) ⟨.fork, τ⟩ Prod.mk
+
+/-- A fixed schedule from one view, with both locations and the peer key bound.
+The raw fork copies a view. It is not a thread-pool spawn. -/
+noncomputable def program (τ : A) (v : Val A) (acq : Bool) : Tree (raSig A (Val A)).R (Val A) :=
+  (setup τ).bind fun p => (publish p.2 p.1 v).bind (probe τ p.1 acq)
+
 end SSA.SeparationComparison.Reachable

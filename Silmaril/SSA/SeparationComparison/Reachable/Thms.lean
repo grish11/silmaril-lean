@@ -6,6 +6,7 @@ import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Current
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Publish
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Part
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Context
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Setup
 
 /-! Reachable release/acquire executions and exact heap equations for
 Neel Krishnaswami's *ssa-v2*, parallel §§9.2–9.6. New Silmaril proofs.
@@ -105,6 +106,12 @@ theorem context_not_refAt (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : 
     ¬ (raW A (Val A)).RefAt ((publish ρ y v).bind (probe τ y false))
       ((publish ρ y v).bind (probe τ y true)) (seed τ ρ y) :=
   Proofs.context_not_refAt tr ty ry v
+
+/-- A fresh allocation and view copy realize the two-key seed from one view on the empty heap. -/
+theorem setup_exists (τ : A) (D : Finset A) :
+    ∃ y ρ, τ ≠ ρ ∧ τ ≠ y ∧ ρ ≠ y ∧ Disjoint ({y, ρ} : Finset A) D ∧
+      (raW A (Val A)).Exits (setup τ) (start {τ} Heap.empty) {y, ρ} (y, ρ) (seed τ ρ y) :=
+  Proofs.setup_exists τ D
 
 end Publish
 
