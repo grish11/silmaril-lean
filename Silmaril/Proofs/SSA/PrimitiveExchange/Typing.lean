@@ -22,10 +22,10 @@ private theorem jump {t : RTm model Γ l (.lab U)} {P : Assn model Γ}
     D (.reg .part L (.app t .unit) P ε) :=
   .conseq (.app h .unit hle) (fun _ _ _ => Set.mem_univ _)
 
-private theorem command {c : Cmd} {r : RTm model (.sum .unit .unit :: Γ) l .reg}
+private theorem command {m : Mode} {c : Cmd} {r : RTm model (.sum .unit .unit :: Γ) l .reg}
     (hc : Generator.act (.cmd c) ∈ ε)
-    (h : D (.reg .part L.wk r .top ε)) :
-    D (.reg .part L (.op (Op.cmd c) .unit r) .top ε) := by
+    (h : D (.reg m L.wk r .top ε)) :
+    D (.reg m L (.op (Op.cmd c) .unit r) .top ε) := by
   apply Der.subEffectReg (ε := effects.seq (Γ := Γ) (grade c) ε)
   · refine Der.conseq
       (Der.op (Sg := specs) (𝓔 := effects) (L := L) (f := Op.cmd c) (F := .emp) (ε := ε) .unit .unit
@@ -52,6 +52,11 @@ private theorem deriveCommit (hc : Generator.act (.cmd .seal) ∈ ε)
   command hc (jump .stoup hle)
 
 private theorem pure_le (φ : Fx) : Fx.one.le φ := ⟨fun _ => trivial, fun _ => trivial, fun _ => trivial⟩
+
+theorem runCmd_typed (c : Cmd) :
+    Der specs effects (.reg .tot (.arr (.sum .unit .unit) .top Fx.one) (runCmd c) .top (grade c)) := by
+  refine command rfl ?_
+  exact .conseq (.app .stoup (.var .z) (pure_le _)) (fun _ _ _ => Set.mem_univ _)
 
 theorem loop_typed : Der specs effects (.reg .part exits loop .top (grade .tick)) :=
   deriveLoop rfl (pure_le _)
@@ -103,6 +108,9 @@ theorem different_outcomes :
 
 theorem not_exchange : ¬ EqReg exits before after inputs :=
   fun h => different_outcomes (h.2.2 PUnit.unit _ (inputs_sat _) _ _ (join_emp _))
+
+theorem not_derivable : ¬ Der specs effects (.eqReg exits before after inputs) :=
+  fun d => not_exchange (sound d)
 
 theorem not_i9 : ¬ LocalOutcomes.I9 specs := by
   intro h
