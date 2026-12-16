@@ -35,25 +35,37 @@ instance (priority := low) {K : Type _} (F : K) (T : Type) [Family.{_,0,0} F]
     [h : SlotMap F (CReflect.StructLike.fields T)] (v : (CReflect.shapeOf T).variants.Index) :
     SlotMap F ((CReflect.shapeOf T).fields v) := h
 
-variable (F : Type) (ms : Fin n → ReflectedField T) (index : τ → Fin n)
+variable (ms : Fin n → ReflectedField T) (index : τ → Fin n)
 
-abbrev family : Family F := ⟨τ, fun t => (ms (index t)).type⟩
-abbrev labels : @Labels _ F (family F ms index) :=
-  @Labels.mk _ _ (family F ms index) (fun t => some (ms (index t)).name)
-theorem named : @Named _ F (family F ms index) (labels F ms index) := fun _ => rfl
+abbrev fieldFamily : FamilyClass (Descriptor T "field") :=
+  .const _ τ fun t => (ms (index t)).type
 
-abbrev intersection : @Intersection _ T F (family F ms index) :=
-  @Intersection.mk _ _ _ (family F ms index) (fun t => (ms (index t)).get)
+abbrev fieldLabels : @LabelsFamilyClass _ (fieldFamily ms index) := by
+  letI := fieldFamily ms index
+  exact ⟨fun _ => ⟨fun t => some (ms (index t)).name⟩⟩
 
 variable (atIndex : Fin n → τ)
   (left : ∀ t, atIndex (index t) = t) (right : ∀ i, index (atIndex i) = i)
 
-abbrev order : @Ordered _ F (family F ms index) :=
-  @Ordered.mk _ _ (family F ms index) n index atIndex left right
+abbrev fieldOrder : @OrderedFamilyClass _ (fieldFamily ms index) := by
+  letI := fieldFamily ms index
+  exact ⟨fun _ => ⟨n, index, atIndex, left, right⟩⟩
+
+variable (F : Descriptor T "field")
+
+abbrev family := @FamilyClass.family _ (fieldFamily ms index) F
+
+theorem named :
+    @Named _ F (family ms index F) ((fieldLabels ms index).labels F) := fun _ => rfl
+
+abbrev intersection : @Intersection _ T F (family ms index F) :=
+  @Intersection.mk _ _ _ (family ms index F) (fun t => (ms (index t)).get)
+
 theorem slotMap :
-    @SlotMap _ F (family F ms index) (labels F ms index) (order F ms index atIndex left right)
-      (structLike ms).fields :=
-  @SlotMap.mk _ F (family F ms index) (labels F ms index) (order F ms index atIndex left right)
+    @SlotMap _ F (family ms index F) ((fieldLabels ms index).labels F)
+      ((fieldOrder ms index atIndex left right).ordered F) (structLike ms).fields :=
+  @SlotMap.mk _ F (family ms index F) ((fieldLabels ms index).labels F)
+    ((fieldOrder ms index atIndex left right).ordered F)
     _ rfl (fun _ => rfl) (fun _ _ h => (Option.some.inj h).symm)
 
 end Silmaril.ByteStruct.ReflectedField

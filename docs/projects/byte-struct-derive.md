@@ -116,8 +116,8 @@ change the bytes even when the underlying value is unchanged.
 ## Projecting and rebuilding C record values
 
 `@[c_struct]` creates a field tag for each direct data field. Tags belong to
-the record declaration. Its family key retains the parameters that determine
-the types of those fields. For example, `Box.FieldTag.item` identifies the
+the record declaration. The family key is a value of type
+`Descriptor (Box T) "field"` in this example. `Box.FieldTag.item` identifies the
 same position in every `Box T`.
 
 ```lean

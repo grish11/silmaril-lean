@@ -13,6 +13,12 @@ Import `ValueFamily.Layout` to query an existing C binding by the same tags. -/
 namespace Silmaril.ByteStruct.Reflection.ValueExamples
 open ValueFamily PrivateImport Examples ScalarABI
 
+def readAt {K T : Type} [FamilyClass K] [OrderedFamilyClass K] [LabelsFamilyClass K]
+    (key : K) [GetField T key] (i : Fin (Ordered.count key)) (x : T) : El key (fromFin key i) :=
+  getField key (fromFin key i) x
+
+example (T : Type) (b : Box T) : readAt (Box.FieldFamily T) Box.field.item b = b.item := rfl
+
 -- The generator was a private import at the declaration site.
 example (T : Type) : El (Box.FieldFamily T) Box.FieldTag.item = T := rfl
 example (T : Type) : ProjectFieldTo (Box T) (Box.FieldFamily T) Box.FieldTag.item T :=

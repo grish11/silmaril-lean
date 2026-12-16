@@ -318,10 +318,14 @@ private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := d
   let keyType := ind.type.instantiateLevelParams ind.levelParams (ind.levelParams.map fun _ => .zero)
   let ty := mkConst tag
   let ctors := r.fields.toList.map fun f => { name := tag ++ f.name, type := ty : Constructor }
-  addDecl (.inductDecl [] ind.numParams [{ name := key, type := keyType, ctors := [] }] false)
+  forallBoundedTelescope keyType ind.numParams fun params _ => do
+    let owner := mkAppN r.type.getAppFn params
+    let desc ← mkAppOptM ``ValueFamily.Descriptor.mk #[some owner, some (mkStrLit "field")]
+    discard <| emit { r with params } `FieldFamily desc
+  setReducibilityStatus key .reducible
   addDecl (.inductDecl [] 0 [{ name := tag, type := mkSort 1, ctors }] false)
   mkCasesOn tag
-  compileDecls #[key, tag]
+  compileDecls #[tag]
   mkRecOn tag
   mkCtorIdx tag
   mkCtorElim tag
@@ -349,15 +353,15 @@ private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := d
 
   discard <| emit base `instFieldTagDecEq (← mkAppM ``ReflectedField.tagDecEq #[index, atIndex, left]) true
   let family := mkAppN (mkConst key) r.params
-  let args := #[family, ms, index]
+  let args := #[ms, index]
   let all := args ++ #[atIndex, left, right]
-  let inst ← mkAppM ``ReflectedField.family args
-  discard <| emit r `instFieldFamily inst true
-  discard <| emit r `instFieldLabels (← mkAppM ``ReflectedField.labels args) true
-  discard <| emit r `fieldsNamed (← mkAppM ``ReflectedField.named args)
-  discard <| emit r `instFieldOrder (← mkAppM ``ReflectedField.order all) true
-  discard <| emit r `instFieldSlotMap (← mkAppM ``ReflectedField.slotMap all) true
-  let proj ← emit r `instIntersection (← mkAppM ``ReflectedField.intersection args) true
+  discard <| emit r `instFieldFamily (← mkAppM ``ReflectedField.fieldFamily args) true
+  discard <| emit r `instFieldLabels (← mkAppM ``ReflectedField.fieldLabels args) true
+  discard <| emit r `instFieldOrder (← mkAppM ``ReflectedField.fieldOrder all) true
+  let inst ← mkAppM ``ReflectedField.family (args.push family)
+  discard <| emit r `fieldsNamed (← mkAppM ``ReflectedField.named (args.push family))
+  discard <| emit r `instFieldSlotMap (← mkAppM ``ReflectedField.slotMap (all.push family)) true
+  let proj ← emit r `instIntersection (← mkAppM ``ReflectedField.intersection (args.push family)) true
   -- Instance search need not unfold a reflected table to recognize the
   -- declared codomain when a caller asks for a concrete ProjectFieldTo.
   for f in r.fields do
