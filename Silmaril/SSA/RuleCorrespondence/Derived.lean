@@ -79,4 +79,35 @@ theorem across (f : SEOp) (x : Tm sig .pure Γ (sig.esrc f)) (e : Tm sig .pure �
       ((((specs 𝔸).sp f).preAt x e).star ((pt l v).star F))) :=
   Proofs.across f x e l v t h h'
 
+/-- Result of the first read. Used with `after_action` for both
+read/read (substitute the first result) and read/write (write it back). -/
+theorem read_cell (l : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val)) :
+    ((((specs 𝔸).sp SEOp.read).postAt l v).star F.wk).Entails ((pt l.wk (.var .z)).star .top) :=
+  Proofs.read_cell l v
+
+/-- After a write, the stored value is the weakened operand. -/
+theorem written_cell (l : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val)) :
+    ((((specs 𝔸).sp SEOp.write).postAt (.pair l v) .unit).star F.wk).Entails
+      ((pt l.wk v.wk).star .top) :=
+  Proofs.written_cell l v
+
+/-- After allocation, the new address is the newest variable. -/
+theorem allocated_cell (v : Tm sig .pure Γ (.base .val)) :
+    ((((specs 𝔸).sp SEOp.alloc).postAt v .unit).star F.wk).Entails
+      ((pt (.var .z) v.wk).star .top) :=
+  Proofs.allocated_cell v
+
+/-- Base §3.9. Reading a cell and writing back its contents can have
+the effect of just the read and the tail. The mode comes from the
+original typing. The shorter program needs only a partial typing. -/
+theorem write_back_effect {m : Mode} (l : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val))
+    (t : RTm (model 𝔸) (.base .val :: Γ) k .reg) (a b : E.E Γ)
+    (body : Der (baseSpecs 𝔸) E (.reg m L.wk (.op SEOp.write (.pair l.wk (.var .z)) t.wk)
+      ((((specs 𝔸).sp SEOp.read).postAt l v).star F.wk) (E.wk a)))
+    (tail : Der (baseSpecs 𝔸) E (.reg .part L.wk t
+      ((((specs 𝔸).sp SEOp.read).postAt l v).star F.wk) (E.wk b))) :
+    Der (baseSpecs 𝔸) E (.reg m L (.op SEOp.read l (.op SEOp.write (.pair l.wk (.var .z)) t.wk))
+      ((pt l v).star F) (E.seq (E.act SEOp.read l) b)) :=
+  Proofs.write_back_effect l v t a b body tail
+
 end SSA.RuleCorrespondence
