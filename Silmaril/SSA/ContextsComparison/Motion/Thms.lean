@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.ContextsComparison.Motion.Defs
+import Silmaril.Proofs.SSA.ContextsComparison.Motion.Exhale
 import Silmaril.Proofs.SSA.ContextsComparison.Motion.Inhale
 
 /-! # Exchange and absorption of havoc along moving frames -/
@@ -29,5 +30,14 @@ theorem exchange_inhale (hW : NomSepAlg.W1 𝔸 W) (hI : (gm).NoInvent)
     (hQ : supp Q ⊆ D) (ha : supp a ⊆ D) (hh : supp h ⊆ D) :
     (gm).AgreeNom D (two (inhA S i Q) a fun _ y => y) (two a (inhA S i Q) fun y _ => y) h :=
   Proofs.exchange_inhale hW hI la nf ok hQ ha hh
+
+/-- A determinate exhale exchanges with an independent local action,
+which may free. When defined the action must always have a response. -/
+theorem exchange_exhale (hW : NomSepAlg.W1 𝔸 W) (hE : (gm).Equivariant) (hI : (gm).NoInvent)
+    (la : (gm).LocalAct a) (nb : ∀ w O, (gm).step a w = some O → O.Nonempty)
+    (hd : Q.Determinate) {x : El i} (hp : p ∈ Q.sat x) (j : Join u p h) (ok : (gm).step a u ≠ none)
+    (hQ : supp Q ⊆ D) (ha : supp a ⊆ D) (hh : supp h ⊆ D) :
+    (gm).AgreeNom D (two (exhA S i Q) a fun _ y => y) (two a (exhA S i Q) fun y _ => y) h :=
+  Proofs.exchange_exhale hW hE hI la nb hd hp j ok hQ ha hh
 
 end SSA.ContextsComparison.Motion
