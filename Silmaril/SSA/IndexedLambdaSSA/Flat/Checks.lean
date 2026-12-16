@@ -26,6 +26,14 @@ example (a : Operand .mixed Nat 1) (r : Fin 2 → Flat .mixed Nat 1 2) :
 example : (Flat.switch mixed (.bv 0) (fun _ : Fin 3 => .br 0 (.bv 1)) : Flat .mixed Nat 1 1).expand 0 =
     .case (.bv 0) (.br 0 (.bv 1)) (.case (.bv 0) (.br 0 (.bv 2)) (.br 0 (.bv 2))) := rfl
 
+/-- Across the block and arm binders, substitution replaces only the capture. -/
+private def captured : FiniteCFG .mixed Nat 1 1 1 :=
+  ⟨.br 0 (.bv 0), fun _ => .switch mixed (.bv 0) (fun _ : Fin 3 => .br 1 (.bv 2))⟩
+
+example : ((captured.subst (fun _ => .op 7 (.bv (0 : Fin 1)))).expand 0).block 0 =
+    .case (.bv 0) (.br 1 (.op 7 (.bv 2)))
+      (.case (.bv 0) (.br 1 (.op 7 (.bv 3))) (.br 1 (.op 7 (.bv 3)))) := rfl
+
 private def trace (op : Nat) (_ : Value Unit) (s : List Nat) (v : Value Unit) (t : List Nat) :=
   v = .unit ∧ t = op :: s
 

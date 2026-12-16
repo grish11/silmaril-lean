@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.IndexedLambdaSSA.Flat.Signatures
-public import Silmaril.SSA.IndexedLambdaSSA.Flat.Semantics.Thms
+public import Silmaril.SSA.IndexedLambdaSSA.Flat.Substitution.Thms
 import Silmaril.Proofs.SSA.IndexedLambdaSSA.Flat.Table
 
 /-!
