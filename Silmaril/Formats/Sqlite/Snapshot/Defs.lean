@@ -61,6 +61,11 @@ namespace Sources
 
 def range : ReadRange Blob α := ReadRange.ofPartial (fun b => reader b.out)
 
+/-- Read an observation itself, avoiding a global identity instance on its carrier. -/
+abbrev Reads {S : Type} [Blob.Image S] (s : S) (x : α) : Prop :=
+  letI := Image.ofFn (id : α → α)
+  ReadBoth (range reader) s x
+
 variable {reader}
 
 instance : Blob.Image (Sources reader) := ⟨fun x b => reader b.out = some x.value⟩

@@ -55,5 +55,17 @@ theorem readBoth_sources (s : Sources reader) (ht : CanonImage t s.value) (hs : 
     ReadBoth (range reader) s t :=
   ⟨fun _ h => ⟨_, (ReadRange.ofPartial_at _).mpr h, ht⟩, hs⟩
 
+theorem reads_iff (s : S) (x : α) : Reads reader s x ↔ reader (Blob.bytes s) = some x :=
+  letI := Image.ofFn (id : α → α)
+  readBoth_iff s (show CanonImage x x from ⟨rfl, id⟩)
+
+theorem reads_iff_image (s : S) (x : α) :
+    Reads reader s x ↔ (image reader).IsImage x (Blob.toBlob s) :=
+  (reads_iff s x).trans (mem_iff (Sources.mk (reader := reader) x)).symm
+
+theorem reads_sources (s : Sources reader) (hs : Blob.HasImage s) : Reads reader s s.value :=
+  letI := Image.ofFn (id : α → α)
+  readBoth_sources s ⟨rfl, id⟩ hs
+
 end Sources
 end Silmaril.Formats.Sqlite
