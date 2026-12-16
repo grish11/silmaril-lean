@@ -84,4 +84,15 @@ theorem renamed (e : M.Equivariant) (h : x ∉ supp w) :
   obtain ⟨rfl, rfl, k, t⟩ := pool_iff.mp r
   exact ⟨y, fun l => t (l ▸ Finset.mem_insert_self ..), k, r, j⟩
 
+theorem literal_iff (M : Machine 𝔸 S W) (L : FMap 𝔸 LockSt) (w : W) :
+    (∀ B x v, M.withSched.Exits (run (pool 𝔸 S L)) w B x v →
+      PoolExits M (pool 𝔸 S L) w B x v) ↔ L.dom ⊆ supp w := by
+  constructor
+  · intro h x j
+    by_contra t
+    exact (pool_iff.mp (h {x} x w (scheduler_iff.mpr ⟨rfl, rfl, t⟩))).2.2.2 j
+  · intro h B x v j
+    obtain ⟨r, s, t⟩ := scheduler_iff.mp j
+    exact pool_iff.mpr ⟨r, s, t, fun l => t (h l)⟩
+
 end SSA.PoolNames.Proofs
