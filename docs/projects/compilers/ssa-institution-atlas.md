@@ -185,6 +185,18 @@ reflect consequence in a common family. An arbitrary continuation
 can discard information. See the [notation guide](ssa-label-syntax.md)
 and [higher-order EEC†](ssa-higher-eec.md) for stored procedures.
 
+For **inverse sentence maps** import
+[`Silmaril.SSA.FreydInstitution.Thms`](ssa-freyd-institution.md).
+Quotient each operand by derivable equality. Use
+`FreydInstitution.Models.dispatchEquivalence` for impure λ_iter and a
+single exit of shape `.arr A`. For all shapes use `Models.equivalence`
+or `linkedEquivalence` and index the direct judgment by the original
+exit tree and region/label index. The inverse restores dispatch and
+tabulates the label argument. It acts by identity on the entire model
+category. Forgetting the indices leaves a retraction. For instance,
+two unit exits and one exit carrying a sum of units erase to the
+same type (`D_not_injective`).
+
 ### Which models?
 
 - `.categorical` ranges over indexed Elgot Freyd backgrounds in the chosen
@@ -228,6 +240,43 @@ subsumption. A proof of typability alone cannot invert that loss.
 | Compare executions | `Observations.regionsIso` and `termsIso` change spelling modulo expansion. `singleExitIso` compares λSSA with LetIter modulo equal returns, faults and divergence in all native operational models, over discrete scopes. Categorical multi-exit `Institution.encode` is a comorphism with a diagonal-centrality hypothesis. |
 | Compile intrinsic terms | [`Silmaril.Calculi.SSABridge`](../ssa-krishnaswami-bridge.md). `toIter` gives positional code and `derivation` exact typing. `toRegion` compiles with exit zero. `exits_representable` uses encoding and decoding to recover multiple exits observationally. |
 | Work with flat blocks | Native `FiniteCFG` and named mutable RTL have [distinct interfaces](../logic/lambda-iter-family.md). [`PhiView`](ssa-phi-view.md) recovers columns from certified block arguments, per edge occurrence. Its variable tuples have a unit tail. The [ordinary SSA nesting API](ssa-nesting.md) instead uses a dominance derivation. |
+
+### Validate the compiled code
+
+The [compiled institutions](ssa-compiled-institution.md) use relational
+interpretations and their isomorphisms. `Backend.institutions .iter ε`
+covers positional LetIter at the translated type, with syntactic purity
+required at the lower bound. `Backend.institutions .region ε` and
+`CPS.institutions ε` cover the single-exit compiler image. The inverse
+identifies source equations with **the same judgment and identical
+ordered pairs of compiled terms**. Two different groupings of lets
+can have identical CPS code. Even an exactly typed immediate jump with
+unit can fall outside the image.
+
+Here is a certificate for two graphs over the same inputs and exits,
+even if one compiler links before translating λ_lab and the other
+links after. [`link_graph`][nest] proves the λ_iter equation.
+Choose `.iter` or `.region` for `b` to test the two native programs.
+The whole exit variant is a single result in this test.
+
+```lean
+module
+import Silmaril.SSA.InstitutionAtlas.Nesting
+import Silmaril.Calculi.CompiledInstitution.Thms
+
+open SSA SSA.Indexed Silmaril.SSA.CalculusInstitution
+open Silmaril.SSA.CompiledInstitution Silmaril.SSA.FreydInstitution
+
+example {S T : Sig} {Γ J : Ctx S} (f : SigMap S T)
+    (g : Flat .mixed S Γ J) (h : Flat .binary S Γ J)
+    (ok : Provable.graph g = Provable.graph h)
+    (b : Backend) (M : Silmaril.SSA.CompiledInstitution.Model T) :
+    let eqn : Source .imp T :=
+      ⟨(f.ctx Γ, (f.lty (lty J)).erase),
+        (f.ltm g.region.expand.tr).D, mapCode f (lty J) .reg h.region.expand.tr.D⟩
+    b.test M (b.compile eqn) :=
+  b.sound M _ (Silmaril.SSA.InstitutionAtlas.link_graph f g h ok)
+```
 
 ### Preserve the exit number
 
@@ -379,7 +428,7 @@ With the repository’s pinned toolchain, save any one Lean block as
 ```sh
 lake build --wfail +Silmaril.SSA.InstitutionAtlas.Thms +Silmaril.SSA.LabelSyntax.Translation.Thms \
   +Silmaril.Calculi.SSABridge.LabelModel.Thms +Silmaril.Calculi.IndexedKrishnaswami.Thms \
-  +Silmaril.Calculi.MLIRSSA.CF.Validation
+  +Silmaril.Calculi.MLIRSSA.CF.Validation +Silmaril.Calculi.CompiledInstitution.Thms
 lake env lean -DwarningAsError=true Client.lean
 lake env leanchecker --fresh Silmaril.SSA.InstitutionAtlas.Thms
 ```
