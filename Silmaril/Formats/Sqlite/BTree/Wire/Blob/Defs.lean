@@ -41,7 +41,7 @@ instance : Blob.DynSized PayloadView :=
 four-byte minimum. The supplied usable size controls the local/spill split. -/
 def decodeCell? (usable : Nat) (kind : PageKind) (b : ByteArray) : Option CellView :=
   (readCellView? (.ofByteArray b) usable kind 0).filter fun c =>
-    c.coherentOk usable && c.span.stop == b.size
+    c.coherentOk usable && c.span.length == b.size
 
 abbrev CellBytes (usable : Nat) (kind : PageKind) (len : Nat) :=
   WireBytes len (decodeCell? usable kind)
@@ -116,7 +116,11 @@ instance : Blob.Image LogicalPage := ⟨fun x b =>
 instance : Blob.Image Header := ⟨fun x b =>
   ∃ f n, ∃ p : Local.Page f n, p.view.header = x ∧ Blob.IsImage p.headerBytes b⟩
 
+/-- A cell may be addressed inside a checked page, or read at offset zero
+as a complete detached span. Interior cells need not retain the spelling of
+the rowid varint. -/
 instance : Blob.Image CellView := ⟨fun x b =>
+  (∃ u k, decodeCell? u k b.out = some x) ∨
   ∃ f n, ∃ p : Local.Page f n, ∃ c : Local.Cell p, c.view = x ∧ Blob.IsImage c b⟩
 
 end BTree.Wire

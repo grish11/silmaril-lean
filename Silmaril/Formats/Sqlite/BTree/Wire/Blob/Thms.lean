@@ -16,7 +16,7 @@ theorem PayloadView.assembled_size (v : PayloadView) {file page : File.View}
 
 theorem decodeCell?_iff (u : Nat) (k : PageKind) (b : ByteArray) (c : CellView) :
     decodeCell? u k b = some c ↔ readCellView? (.ofByteArray b) u k 0 = some c ∧
-      c.coherentOk u = true ∧ c.span.stop = b.size := by
+      c.coherentOk u = true ∧ c.span.length = b.size := by
   simp [decodeCell?, Option.filter_eq_some_iff]
 
 namespace Local
@@ -56,7 +56,7 @@ theorem Page.header_image (q : Page f n) : Blob.IsImage q.view.header (Blob.toBl
   ⟨f, n, q, rfl, rfl⟩
 
 theorem Cell.image (c : Cell p) : Blob.IsImage c.view (Blob.toBlob c) :=
-  ⟨f, n, p, c, rfl, rfl⟩
+  .inr ⟨f, n, p, c, rfl, rfl⟩
 
 end Local
 
@@ -67,7 +67,14 @@ theorem Header.image_size {h : Header} {b : Blob} (hb : Blob.IsImage h b) :
 
 theorem CellView.image_size {c : CellView} {b : Blob} (hb : Blob.IsImage c b) :
     b.length = c.span.length := by
-  obtain ⟨_, _, _, _, rfl, mem⟩ := hb
-  exact Blob.DynSized.size_eq mem
+  rcases hb with ⟨u, k, read⟩ | ⟨_, _, _, _, rfl, mem⟩
+  · exact ((decodeCell?_iff _ _ _ _).mp read).2.2.symm
+  · exact Blob.DynSized.size_eq mem
+
+theorem CellBytes.image {u len : Nat} {k : PageKind} (c : CellBytes u k len) :
+    Blob.IsImage c.value (Blob.toBlob c) := by
+  left
+  refine ⟨u, k, ?_⟩
+  rw [Blob.toBlob_eq_ofBytes, Blob.out_ofBytes]; exact c.decoded
 
 end Silmaril.Formats.Sqlite.BTree.Wire
