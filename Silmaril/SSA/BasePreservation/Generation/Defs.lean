@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.BasePreservation.Live.Thms
+public import Silmaril.SSA.BasePreservation.Parameters.Thms
 
 /-!
 # Obtaining a live name by explicit generation
@@ -44,4 +45,31 @@ inductive Generate : {Γ : Ctx sig} → {l : sig.LTy} →
   | new {Γ l} {r t : RTm (model N) (Addr :: Γ) l .reg} :
       Generate r t → Generate (.new r) (.new t)
 
+namespace Test
+
+variable (N)
+
+/-- The earlier live producer with no stronger typing after adding an address. -/
+noncomputable def code : Parameters.Code N [] where
+  A := Addr
+  P := .emp
+  Q := returnedName N []
+  c := ghostProducer N []
+  ε := .detNb
+  nb := trivial
+  exactPre := fun _ _ h _ k => h.trans k.symm
+  uniquePost := ⟨fun _ _ _ _ _ h k => h.2.trans k.2.symm,
+    fun _ _ _ _ _ _ _ _ _ _ h k => h.1.trans k.1.symm⟩
+
+/-- The left thread returns the produced address. The right thread
+returns the caller's address. The continuation pairs the two. -/
+noncomputable def call : Parameters.Call (code N) [Addr] where
+  args := Subst.ofRen Ren.wk
+  l := .arr (.prod Addr Addr)
+  L := .arr (.prod Addr Addr) .top .one
+  F := .emp
+  r := .par (.app .stoup (.var .z)) (.app .stoup (.var (.s .z)))
+    (.app .stoup (.pair (.var (.s .z)) (.var .z)))
+
+end Test
 end SSA.BasePreservation.Generation
