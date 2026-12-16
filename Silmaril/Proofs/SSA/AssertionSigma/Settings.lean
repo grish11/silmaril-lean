@@ -114,4 +114,46 @@ theorem enumerable_not_countably_closed :
     simp [S]
   exact ⟨S, fun _ ⟨c, _, e⟩ => e ▸ enumerable_singleton c, (Set.to_countable _).image _, e.symm ▸ h⟩
 
+/-- In §8's nominal poset, a fixed support permits both renaming unknown
+names and extension of the renamed observation. -/
+theorem mem_hull_supported_upper [Preorder Y] [MulAction (FinPerm Atom) Y]
+    (mono : ∀ π : FinPerm Atom, Monotone (fun y : Y => π • y)) (S : Set Atom)
+    {K : Set Y} {y : Y} :
+    y ∈ hull (supported S ∩ upper Y) K ↔
+      ∃ z ∈ K, ∃ π : FinPerm Atom, (∀ a ∈ S, π a = a) ∧ π • y ≤ z := by
+  let U := {z | ∃ π : FinPerm Atom, (∀ a ∈ S, π a = a) ∧ π • y ≤ z}
+  have stable (π : FinPerm Atom) (h : ∀ a ∈ S, π a = a) (z : Y) (hz : z ∈ U) :
+      π • z ∈ U := by
+    obtain ⟨τ, g, l⟩ := hz
+    exact ⟨π * τ, fun a b => by rw [FinPerm.mul_apply, g a b, h a b],
+      by rw [mul_smul]; exact mono π l⟩
+  have su : U ∈ supported S := by
+    intro π g
+    ext z
+    rw [Set.mem_smul_set_iff_inv_smul_mem]
+    exact ⟨fun a => by simpa using stable π g _ a,
+      fun a => stable π⁻¹ (fun i hi => FinPerm.inv_apply_of_fixes (g i hi)) _ a⟩
+  have up : U ∈ upper Y := fun _ _ l ⟨π, g, h⟩ => ⟨π, g, h.trans l⟩
+  constructor
+  · intro h
+    exact h U ⟨su, up⟩ ⟨1, fun _ _ => rfl, by simp⟩
+  · rintro ⟨z, a, π, g, h⟩ V ⟨v, u⟩ b
+    have e : π • y ∈ V := by rw [← v π g]; simpa
+    exact ⟨z, a, u h e⟩
+
+/-- If support varies freely, the nominal restriction adds no
+identifications beyond the order, even for nondeterminism. -/
+theorem hull_nominal_upper [Preorder Y] [Nominal Atom Y]
+    (mono : ∀ π : FinPerm Atom, Monotone (fun y : Y => π • y)) (K : Set Y) :
+    hull (nominal Atom Y ∩ upper Y) K = hull (upper Y) K := by
+  ext y
+  constructor
+  · intro h
+    obtain ⟨S, s⟩ := Nominal.exists_supports (𝔸 := Atom) y
+    have k : y ∈ hull (supported (S : Set Atom) ∩ upper Y) K :=
+      fun Q q => h Q ⟨⟨S, q.1⟩, q.2⟩
+    obtain ⟨z, a, π, g, l⟩ := (mem_hull_supported_upper mono _).mp k
+    exact mem_hull_upper.mpr ⟨z, a, (s π g) ▸ l⟩
+  · exact fun h Q q => h Q q.2
+
 end Silmaril.SSA.AssertionSigma.Proofs

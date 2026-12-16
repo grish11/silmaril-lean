@@ -73,4 +73,20 @@ theorem enumerable_not_countably_closed :
     ∃ S ⊆ enumerable Nat.Partrec.Code, S.Countable ∧ ⋃₀ S ∉ enumerable Nat.Partrec.Code :=
   Proofs.enumerable_not_countably_closed
 
+/-- In §8's nominal poset, a fixed support permits both renaming unknown
+names and extension of the renamed observation. -/
+theorem mem_hull_supported_upper [Preorder Y] [MulAction (FinPerm Atom) Y]
+    (mono : ∀ π : FinPerm Atom, Monotone (fun y : Y => π • y)) (S : Set Atom)
+    {K : Set Y} {y : Y} :
+    y ∈ hull (supported S ∩ upper Y) K ↔
+      ∃ z ∈ K, ∃ π : FinPerm Atom, (∀ a ∈ S, π a = a) ∧ π • y ≤ z :=
+  Proofs.mem_hull_supported_upper mono S
+
+/-- If support varies freely, the nominal restriction adds no
+identifications beyond the order, even for nondeterminism. -/
+theorem hull_nominal_upper [Preorder Y] [Nominal Atom Y]
+    (mono : ∀ π : FinPerm Atom, Monotone (fun y : Y => π • y)) (K : Set Y) :
+    hull (nominal Atom Y ∩ upper Y) K = hull (upper Y) K :=
+  Proofs.hull_nominal_upper mono K
+
 end Silmaril.SSA.AssertionSigma
