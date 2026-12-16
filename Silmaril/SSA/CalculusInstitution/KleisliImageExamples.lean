@@ -1,7 +1,6 @@
 module
 
-public import Silmaril.SSA.CalculusInstitution.KleisliImageIndexed
-public import Silmaril.SSA.CalculusInstitution.KleisliImageLimit
+public import Silmaril.SSA.CalculusInstitution.KleisliImage
 public import Silmaril.SSA.Krishnaswami.Model.RelMonad.Thms
 
 /-!
@@ -48,6 +47,14 @@ def packetInterp : Interp packetSig rel.{0} where
 
 def packetModel : Image Type packetSig :=
   ⟨⟨rel, ((ofMonad powerset.toStrongMonad).pull relEquiv).representable⟩, packetInterp⟩
+
+/-- The pure functor into relations has a right adjoint. For stationary
+sequences of relations no right adjoint exists. -/
+theorem adjoint_contrast :
+    (J rel.{0}.toIndexedFreyd).IsLeftAdjoint ∧
+      ¬ (J (sequences rel.{0}).toIndexedFreyd).IsLeftAdjoint :=
+  ⟨isLeftAdjoint_iff.mpr packetModel.bg.property,
+    fun h => rel_unrepresented (isLeftAdjoint_iff.mp h PUnit)⟩
 
 abbrev terms := expressions .mixed .imp
 
