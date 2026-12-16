@@ -7,7 +7,8 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y Z : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y Z : Family A H}
 
 theorem iter_fix (f : K X (plus Y X)) : iter f = step f (iter f) := by
   have h := iter_union f
@@ -92,7 +93,7 @@ theorem iter_codiagonal (f : K X (plus (plus Y X) X)) :
     rw [← he]
     exact below_refl _
 
-theorem iter_forever (X Y : Obj A) : iter (ret true (injR Y X)) = zero X Y := by
+theorem iter_forever (X Y : Family A H) : iter (ret true (injR Y X)) = zero X Y := by
   apply below_antisymm _ (zero_below _)
   apply iter_least
   rw [step, ret_kc, injR_copair]

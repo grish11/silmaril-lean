@@ -26,7 +26,7 @@ def read : Hom (pts A) (T b (tensor (Values A) (pts A))) :=
 
 def write : Hom (tensor (Values A) (pts A)) (T b (pts A)) where
   toFun p := ⟨p.fp, Out.ok ∅ (p.snd.1, p.fst), .success ∅ _ (by
-    rw [Heap.join_dom p.join]
+    rw [domain_heap p.fp, Heap.join_dom p.join]
     exact Finset.sdiff_subset.trans (by simp [pts]))⟩
   map_smul π p := Local.ext rfl (by
     change _ = π • Out.ok ∅ (p.snd.1, p.fst)

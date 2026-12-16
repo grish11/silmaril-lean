@@ -11,6 +11,10 @@ namespace Silmaril.SSA.HeapLocal
 open _root_.SSA _root_.SSA.Nom HeapSlice
 variable {A : Type} [DecidableEq A] [Infinite A] {b : Bool}
 
+theorem private_cell {V : Type} [Nominal A V] (v : V) {l m : A}
+    (hl : l ∉ supp v) (hm : m ∉ supp v) : Out.ok {l} (l, v) = Out.ok {m} (m, v) :=
+  Proofs.private_cell v hl hm
+
 theorem cell_eq (v : Val A) {l m : A} (hl : l ∉ supp v) (hm : m ∉ supp v) :
     cell A b v l = cell A b v m :=
   Proofs.cell_eq v hl hm

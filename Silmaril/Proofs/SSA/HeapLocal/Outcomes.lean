@@ -7,11 +7,12 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y : Obj A} {b : Bool}
-  {B D : Finset A} {x y : X} {h : Heap A} {o : Out A X}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y : Family A H} {b : Bool}
+  {B D : Finset A} {x y : X} {h : H} {o : Out A X}
 
 private theorem domain_subset (e : Res.mk B x = Res.mk D y) :
-    (X.fp x).dom \ B ⊆ (X.fp y).dom \ D := by
+    domain A (X.fp x) \ B ⊆ domain A (X.fp y) \ D := by
   obtain ⟨π, he, hf⟩ := Res.mk_eq_mk.mp e
   intro a ha
   obtain ⟨ha, hn⟩ := Finset.mem_sdiff.mp ha
@@ -19,15 +20,15 @@ private theorem domain_subset (e : Res.mk B x = Res.mk D y) :
   rw [fix hn] at names
   apply Finset.mem_sdiff.mpr
   refine ⟨?_, fun hz => hn (names.mpr hz)⟩
-  have hy := (SSA.smul_mem_dom (π := π)).mpr ha
+  have hy := (Store.smul_mem_dom (π := π)).mpr ha
   rw [fix hn, ← X.fp_smul, show π • x = y from he] at hy
   exact hy
 
 theorem domain_eq (e : Res.mk B x = Res.mk D y) :
-    (X.fp x).dom \ B = (X.fp y).dom \ D := by
+    domain A (X.fp x) \ B = domain A (X.fp y) \ D := by
   exact Finset.Subset.antisymm (domain_subset e) (domain_subset e.symm)
 
-theorem success_iff : Outcome b X h (Out.ok B x) ↔ (X.fp x).dom \ B ⊆ h.dom := by
+theorem success_iff : Outcome b X h (Out.ok B x) ↔ domain A (X.fp x) \ B ⊆ domain A h := by
   refine ⟨?_, .success B x⟩
   generalize eq : Out.ok B x = q
   intro hq
@@ -54,8 +55,8 @@ theorem outcome_smul (π : FinPerm A) (ho : Outcome b X h o) :
     intro a ha
     obtain ⟨l, rfl⟩ := π.toPerm.surjective a
     obtain ⟨hl, hn⟩ := Finset.mem_sdiff.mp ha
-    exact SSA.smul_mem_dom.mpr (hx (Finset.mem_sdiff.mpr
-      ⟨SSA.smul_mem_dom.mp hl, fun hm => hn (Finset.mem_map.mpr ⟨l, hm, rfl⟩)⟩))
+    exact Store.smul_mem_dom.mpr (hx (Finset.mem_sdiff.mpr
+      ⟨Store.smul_mem_dom.mp hl, fun hm => hn (Finset.mem_map.mpr ⟨l, hm, rfl⟩)⟩))
 
 theorem outcome_bind (ho : Outcome b X h o) {f : X → Out A Y}
     (he : ∀ (π : FinPerm A) x, π • f x = f (π • x))

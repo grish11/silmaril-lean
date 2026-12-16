@@ -9,7 +9,8 @@ public section
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y Z : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y Z : Family A H}
 
 theorem iter_fix (f : K X (plus Y X)) : iter f = step f (iter f) :=
   Proofs.iter_fix f
@@ -34,7 +35,7 @@ theorem iter_codiagonal (f : K X (plus (plus Y X) X)) :
     iter (iter f) = iter (kc f (ret true (foldLoop Y X))) :=
   Proofs.iter_codiagonal f
 
-theorem iter_forever (X Y : Obj A) : iter (ret true (injR Y X)) = zero X Y :=
+theorem iter_forever (X Y : Family A H) : iter (ret true (injR Y X)) = zero X Y :=
   Proofs.iter_forever X Y
 
 end Silmaril.SSA.HeapLocal

@@ -9,7 +9,8 @@ public import Silmaril.SSA.HeapLocal.Order.Thms
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y Z : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y Z : Family A H}
 
 @[simp] theorem zero_kc (g : K Y Z) : kc (zero X Y) g = zero X Z :=
   Hom.ext fun _ => Local.ext rfl rfl
@@ -49,10 +50,10 @@ noncomputable def changeExit (f : K X (plus Y X)) (g : K Y Z) : K X (plus Z X) :
   kc f (copair (kc g (ret true (injL Z X))) (ret true (injR Z X)))
 
 /-- Fold the two recursive alternatives into one. -/
-def foldLoop (Y X : Obj A) : Hom (plus (plus Y X) X) (plus Y X) :=
+def foldLoop (Y X : Family A H) : Hom (plus (plus Y X) X) (plus Y X) :=
   copair (Hom.id _) (injR Y X)
 
-def changeLoop (Y : Obj A) (u : Hom X Z) : Hom (plus Y X) (plus Y Z) :=
+def changeLoop (Y : Family A H) (u : Hom X Z) : Hom (plus Y X) (plus Y Z) :=
   copair (injL Y Z) (u.comp (injR Y Z))
 
 end Silmaril.SSA.HeapLocal

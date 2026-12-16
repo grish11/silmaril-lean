@@ -7,7 +7,8 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X X' Y Y' Z : Obj A} (b : Bool)
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X X' Y Y' Z : Family A H} (b : Bool)
 
 theorem strength_natural (f : Hom X X') (g : Hom Y Y') :
     (strength b X Y).comp (map b (tensorMap f g)) =
@@ -22,17 +23,17 @@ theorem strength_natural (f : Hom X X') (g : Hom Y Y') :
     exact congrArg (Out.ok B) (Split.Pair.ext rfl rfl)
 
 /-- (S1) Compatibility with the left unitor. -/
-theorem strength_unitor (Y : Obj A) :
-    (strength b (HeapSlice.unit A (Heap A)) Y).comp (map b ((laws A (Heap A)).leftUnitor Y).hom) =
-      ((laws A (Heap A)).leftUnitor (T b Y)).hom := by
-  let l := (laws A (Heap A)).leftUnitor
+theorem strength_unitor (Y : Family A H) :
+    (strength b (HeapSlice.unit A H) Y).comp (map b ((laws A H).leftUnitor Y).hom) =
+      ((laws A H).leftUnitor (T b Y)).hom := by
+  let l := (laws A H).leftUnitor
   refine Hom.ext fun p => Local.ext ((l (T b Y)).hom.map_fp p).symm ?_
   rcases Out.fresh p.snd.run (supp (𝔸 := A) p.fst) with e | ⟨B, y, e, h⟩
   · exact (map_fail (l Y).hom (strength_fail p e)).trans e.symm
   · exact (map_ok (l Y).hom (strength_ok p e h)).trans e.symm
 
 /-- (S2) Compatibility with reassociation. -/
-theorem strength_assoc (X Y Z : Obj A) :
+theorem strength_assoc (X Y Z : Family A H) :
     (strength b (tensor X Y) Z).comp (map b (reassoc X Y Z)) =
       ((reassoc X Y (T b Z)).comp (tensorMap (Hom.id X) (strength b Y Z))).comp
         (strength b X (tensor Y Z)) := by
@@ -48,7 +49,7 @@ theorem strength_assoc (X Y Z : Obj A) :
     exact congrArg (Out.ok B) (Split.Pair.ext rfl (Split.Pair.ext rfl rfl))
 
 /-- (S3) Compatibility with the monad unit. -/
-theorem strength_unit (X Y : Obj A) :
+theorem strength_unit (X Y : Family A H) :
     (tensorMap (Hom.id X) (HeapLocal.unit b Y)).comp (strength b X Y) = HeapLocal.unit b (tensor X Y) := by
   refine Hom.ext fun p => Local.ext rfl ?_
   let q := tensorMap (Hom.id X) (HeapLocal.unit b Y) p
@@ -56,7 +57,7 @@ theorem strength_unit (X Y : Obj A) :
   exact congrArg (Out.ok ∅) (Split.Pair.ext rfl rfl)
 
 /-- (S4) Compatibility with Kleisli extension, including partial computations. -/
-theorem strength_extend (X : Obj A) (f : Hom Y (T b Z)) :
+theorem strength_extend (X : Family A H) (f : Hom Y (T b Z)) :
     (tensorMap (Hom.id X) (extend f)).comp (strength b X Z) =
       (strength b X Y).comp (extend ((tensorMap (Hom.id X) f).comp (strength b X Z))) := by
   refine Hom.ext fun p => Local.ext rfl ?_
@@ -64,7 +65,7 @@ theorem strength_extend (X : Obj A) (f : Hom Y (T b Z)) :
   let q := tensorMap (Hom.id X) (extend f) p
   rcases Out.fresh p.snd.run (supp (𝔸 := A) p.fst) with e | ⟨B, y, e, h⟩
   · exact (strength_fail q (extend_fail f e)).trans (extend_fail g (strength_fail p e)).symm
-  · let w := pair p.fst y (fresh_sep p.join.1 e (h.mono_right (dom_support X p.fst)))
+  · let w := joint p.fst y (fresh_sep (separate_inputs p) e (h.mono_right (dom_support X p.fst)))
     let r := tensorMap (Hom.id X) f w
     have e₁ : q.snd.run = Out.hide B (f y).run := extend_ok f e
     have e₂ : (extend g (strength b X Y p)).run = Out.hide B (strength b X Z r).run :=

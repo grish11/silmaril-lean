@@ -9,11 +9,11 @@ public import Silmaril.Semantics.Calco2019.CompleteElgot.Thms
 
 namespace Silmaril.SSA.HeapLocal
 
-open HeapSlice CategoryTheory Limits
+open _root_.SSA HeapSlice CategoryTheory Limits
 variable (A : Type) [DecidableEq A]
 
 /-- The actual coproducts in the heap slice. -/
-def sums : Calco2019.Coproducts (Obj A) where
+def sums (H : Type := Heap A) [NomSepAlg A H] : Calco2019.Coproducts (Family A H) where
   sum := plus
   inl := injL _ _
   inr := injR _ _
@@ -23,26 +23,26 @@ def sums : Calco2019.Coproducts (Obj A) where
 
 variable [Infinite A]
 
-abbrev KleisliObj (b : Bool) := Kleisli (monad A b)
+abbrev KleisliObj (b : Bool) (H : Type := Heap A) [NomSepAlg A H] [Store A H] := Kleisli (monadOver A H b)
 
-noncomputable abbrev kSums := (sums A).kleisli (monad A true)
+noncomputable abbrev kSums (H : Type := Heap A) [NomSepAlg A H] [Store A H] := (sums A H).kleisli (monadOver A H true)
 
-variable {A} {b : Bool} {X Y Z : KleisliObj A b}
+variable {A} {H : Type} [NomSepAlg A H] [Store A H] {b : Bool} {X Y Z : KleisliObj A b H}
 
 def arrow (f : X ⟶ Y) : Arr b X.of Y.of := f.of
 
 theorem arrow_comp (f : X ⟶ Y) (g : Y ⟶ Z) : arrow (f ≫ g) = kc (arrow f) (arrow g) :=
-  congrArg (arrow f).comp ((triple A b).monad_extend g.of)
+  congrArg (arrow f).comp ((tripleOver A H b).monad_extend g.of)
 
-theorem arrow_id (X : KleisliObj A b) : arrow (𝟙 X) = HeapLocal.unit b X.of := rfl
+theorem arrow_id (X : KleisliObj A b H) : arrow (𝟙 X) = HeapLocal.unit b X.of := rfl
 
-theorem arrow_pure {U V : Obj A} (f : U ⟶ V) :
-    arrow ((Kleisli.Adjunction.toKleisli (monad A b)).map f) = ret b f := rfl
+theorem arrow_pure {U V : Family A H} (f : U ⟶ V) :
+    arrow ((Kleisli.Adjunction.toKleisli (monadOver A H b)).map f) = ret b f := rfl
 
-variable {P Q : KleisliObj A true}
+variable {P Q : KleisliObj A true H}
 
-noncomputable def dagger (f : P ⟶ (kSums A).sum Q P) : P ⟶ Q := ⟨iter (arrow f)⟩
+noncomputable def dagger (f : P ⟶ (kSums A H).sum Q P) : P ⟶ Q := ⟨iter (arrow f)⟩
 
-theorem arrow_dagger (f : P ⟶ (kSums A).sum Q P) : arrow (dagger f) = iter (arrow f) := rfl
+theorem arrow_dagger (f : P ⟶ (kSums A H).sum Q P) : arrow (dagger f) = iter (arrow f) := rfl
 
 end Silmaril.SSA.HeapLocal

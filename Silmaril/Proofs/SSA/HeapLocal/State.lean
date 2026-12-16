@@ -7,9 +7,9 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom
-variable {A U : Type} [DecidableEq A] [Infinite A] [Nominal A U]
+variable {A H U : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Nominal A U]
 
-theorem global_supported (π : FinPerm A) (c : Global A U) :
+theorem global_supported (π : FinPerm A) (c : Global A U H) :
     FsFun A (fun h => π • c.val (π⁻¹ • h)) := by
   obtain ⟨s, hs⟩ := c.property
   refine ⟨s.map π.toEmbedding, fun σ hσ w => ?_⟩

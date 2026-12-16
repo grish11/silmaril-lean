@@ -8,19 +8,20 @@ public import Silmaril.SSA.HeapLocal.Kleisli.Defs
 
 namespace Silmaril.SSA.HeapLocal.KleisliTensor
 
-open HeapSlice CategoryTheory MonoidalCategory
+open _root_.SSA HeapSlice CategoryTheory MonoidalCategory
 variable (A : Type) [DecidableEq A] [Infinite A] (b : Bool)
 
 /-- The tensor on arrows applies parallel composition to the two local results. -/
-@[instance_reducible] noncomputable def monoidal : MonoidalCategory (KleisliObj A b) where
+@[instance_reducible] noncomputable def monoidal
+    (H : Type := Heap A) [NomSepAlg A H] [Store A H] : MonoidalCategory (KleisliObj A b H) where
   tensorObj := obj
   tensorHom := both
   whiskerLeft X {_ _} f := left X f
   whiskerRight := right
-  tensorUnit := (J A b).obj (𝟙_ (Obj A))
+  tensorUnit := (J A b H).obj (𝟙_ (Family A H))
   associator := assoc
-  leftUnitor X := (J A b).mapIso (λ_ X.of)
-  rightUnitor X := (J A b).mapIso (ρ_ X.of)
+  leftUnitor X := (J A b H).mapIso (λ_ X.of)
+  rightUnitor X := (J A b H).mapIso (ρ_ X.of)
   tensorHom_def f g := by
     apply arrow_ext; rw [arrow_comp]
     exact ktensor_right_left (arrow f) (arrow g)
@@ -44,27 +45,30 @@ variable (A : Type) [DecidableEq A] [Infinite A] (b : Bool)
     exact rctx_unitor (arrow f)
   pentagon W X Y Z := by
     simp only [assoc, Functor.mapIso_hom, right_map, left_map, ← Functor.map_comp]
-    exact congrArg (J A b).map (MonoidalCategory.pentagon W.of X.of Y.of Z.of)
+    exact congrArg (J A b H).map (MonoidalCategory.pentagon W.of X.of Y.of Z.of)
   triangle X Y := by
     simp only [assoc, Functor.mapIso_hom, right_map, left_map, ← Functor.map_comp]
-    exact congrArg (J A b).map (MonoidalCategory.triangle X.of Y.of)
+    exact congrArg (J A b H).map (MonoidalCategory.triangle X.of Y.of)
 
-theorem forward_hexagon (X Y Z : KleisliObj A b) :
+theorem forward_hexagon {H : Type} [NomSepAlg A H] [Store A H]
+    (X Y Z : KleisliObj A b H) :
     (assoc X Y Z).hom ≫ (braid X (obj Y Z)).hom ≫ (assoc Y Z X).hom =
       right (braid X Y).hom Z ≫ (assoc Y X Z).hom ≫ left Y (braid X Z).hom := by
   simp only [assoc, braid, Functor.mapIso_hom, right_map, left_map, ← Functor.map_comp]
-  exact congrArg (J A b).map (BraidedCategory.hexagon_forward X.of Y.of Z.of)
+  exact congrArg (J A b H).map (BraidedCategory.hexagon_forward X.of Y.of Z.of)
 
-theorem reverse_hexagon (X Y Z : KleisliObj A b) :
+theorem reverse_hexagon {H : Type} [NomSepAlg A H] [Store A H]
+    (X Y Z : KleisliObj A b H) :
     (assoc X Y Z).inv ≫ (braid (obj X Y) Z).hom ≫ (assoc Z X Y).inv =
       left X (braid Y Z).hom ≫ (assoc X Z Y).inv ≫ right (braid X Z).hom Y := by
   simp only [assoc, braid, Functor.mapIso_inv, Functor.mapIso_hom, right_map, left_map, ← Functor.map_comp]
-  exact congrArg (J A b).map (BraidedCategory.hexagon_reverse X.of Y.of Z.of)
+  exact congrArg (J A b H).map (BraidedCategory.hexagon_reverse X.of Y.of Z.of)
 
 /-- The pure swap witnesses symmetry of the separating tensor. -/
-@[instance_reducible] noncomputable def symmetric :
-    @SymmetricCategory (KleisliObj A b) _ (monoidal A b) := by
-  letI := monoidal A b
+@[instance_reducible] noncomputable def symmetric
+    (H : Type := Heap A) [NomSepAlg A H] [Store A H] :
+    @SymmetricCategory (KleisliObj A b H) _ (monoidal A b H) := by
+  letI := monoidal A b H
   exact {
     braiding := braid
     braiding_naturality_right X {_ _} g := by

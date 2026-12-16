@@ -7,25 +7,26 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {b : Bool} {X X' Y Y' Z Z' : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {b : Bool} {X X' Y Y' Z Z' : Family A H}
 
 theorem ctx_unitor (f : Arr b X Y) :
-    kc (ctx (HeapSlice.unit A (Heap A)) f) (ret b ((laws A (Heap A)).leftUnitor Y).hom) =
-      kc (ret b ((laws A (Heap A)).leftUnitor X).hom) f := by
+    kc (ctx (HeapSlice.unit A H) f) (ret b ((laws A H).leftUnitor Y).hom) =
+      kc (ret b ((laws A H).leftUnitor X).hom) f := by
   rw [ret_kc]
   exact congrArg (tensorMap (Hom.id _) f).comp (strength_unitor b Y)
 
 theorem rctx_unitor (f : Arr b X Y) :
-    kc (rctx f (HeapSlice.unit A (Heap A))) (ret b ((laws A (Heap A)).rightUnitor Y).hom) =
-      kc (ret b ((laws A (Heap A)).rightUnitor X).hom) f := by
-  let I := HeapSlice.unit A (Heap A)
-  let l := (laws A (Heap A)).leftUnitor
+    kc (rctx f (HeapSlice.unit A H)) (ret b ((laws A H).rightUnitor Y).hom) =
+      kc (ret b ((laws A H).rightUnitor X).hom) f := by
+  let I := HeapSlice.unit A H
+  let l := (laws A H).leftUnitor
   rw [rctx_swap, kc_assoc, kc_assoc, ret_ret]
   change kc (ret b (swap X I)) (kc (ctx I f) (ret b (l Y).hom)) = _
   rw [ctx_unitor, ← kc_assoc, ret_ret]
   rfl
 
-private theorem third (X Y : Obj A) (f : Arr b Z Z') :
+private theorem third (X Y : Family A H) (f : Arr b Z Z') :
     kc (ctx (tensor X Y) f) (ret b (reassoc X Y Z')) =
       kc (ret b (reassoc X Y Z)) (ctx X (ctx Y f)) := by
   rw [ret_kc]
@@ -36,7 +37,7 @@ private theorem third (X Y : Obj A) (f : Arr b Z Z') :
   exact congrArg (fun u => (u.comp (tensorMap (Hom.id X) (strength b Y Z'))).comp
     (strength b X (tensor Y Z'))) e
 
-private theorem first (f : Arr b X X') (Y Z : Obj A) :
+private theorem first (f : Arr b X X') (Y Z : Family A H) :
     kc (rctx (rctx f Y) Z) (ret b (reassoc X' Y Z)) =
       kc (ret b (reassoc X Y Z)) (rctx f (tensor Y Z)) := by
   rw [ret_kc]
@@ -52,7 +53,7 @@ private theorem first (f : Arr b X X') (Y Z : Obj A) :
     refine Eq.trans ?_ (costrength_ok w e h.2).symm
     exact congrArg (Out.ok B) (Split.Pair.ext rfl (Split.Pair.ext rfl rfl))
 
-private theorem middle (X : Obj A) (g : Arr b Y Y') (Z : Obj A) :
+private theorem middle (X : Family A H) (g : Arr b Y Y') (Z : Family A H) :
     kc (rctx (ctx X g) Z) (ret b (reassoc X Y' Z)) =
       kc (ret b (reassoc X Y Z)) (ctx X (rctx g Z)) := by
   rw [ret_kc]

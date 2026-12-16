@@ -7,9 +7,10 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {b : Bool} {X X' X'' Y Y' Y'' : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {b : Bool} {X X' X'' Y Y' Y'' : Family A H}
 
-theorem rctx_kc (f : Arr b X X') (g : Arr b X' X'') (Y : Obj A) :
+theorem rctx_kc (f : Arr b X X') (g : Arr b X' X'') (Y : Family A H) :
     rctx (kc f g) Y = kc (rctx f Y) (rctx g Y) := by
   simp only [rctx_swap, ctx_kc, kc_assoc]
   rw [← kc_assoc (ret b (swap Y X')), cancel_swap, unit_kc]
@@ -45,11 +46,11 @@ theorem ktensor_comp (f : Arr b X X') (g : Arr b Y Y') (h : Arr b X' X'') (k : A
   simp only [ktensor_right_left, rctx_kc, ctx_kc, kc_assoc]
   rw [← kc_assoc (ctx _ g), ← ktensor_left_right, ktensor_right_left, kc_assoc]
 
-theorem rctx_braid (f : Arr b X X') (Y : Obj A) :
+theorem rctx_braid (f : Arr b X X') (Y : Family A H) :
     kc (rctx f Y) (ret b (swap X' Y)) = kc (ret b (swap X Y)) (ctx Y f) := by
   rw [rctx_swap, kc_assoc, kc_assoc, cancel_swap, kc_unit]
 
-theorem ctx_braid (X : Obj A) (g : Arr b Y Y') :
+theorem ctx_braid (X : Family A H) (g : Arr b Y Y') :
     kc (ctx X g) (ret b (swap X Y')) = kc (ret b (swap X Y)) (rctx g X) := by
   rw [rctx_swap, ← kc_assoc (ret b (swap X Y)), cancel_swap, unit_kc]
 

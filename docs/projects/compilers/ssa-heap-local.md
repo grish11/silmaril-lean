@@ -12,8 +12,19 @@ objects, footprint-preserving equivariant maps and separating tensor.
 
 Import [`Silmaril.SSA.HeapLocal.Thms`](../../../Silmaril/SSA/HeapLocal/Thms.lean).
 Names below are relative to `Silmaril.SSA.HeapLocal`. Atoms form an infinite
-type with decidable equality. Heaps store numbers or names. Freshness for
-a heap concerns its whole support, including names stored in cells.
+type with decidable equality. There are two concrete state spaces.
+The default is the pinned heap of numbers and names. For §1.2 in full,
+use `H := HeapSlice.ValueHeap A V` with **any nominal value type** `V`.
+Freshness concerns the whole support, including support of stored values.
+
+[`Store`](../../../Silmaril/SSA/HeapLocal/Store/Defs.lean) specifies how
+domains and union interact with the nominal separation algebra. Both
+instances are proved from the heap APIs. `joint_pinned` identifies
+the tensor constructor with `HeapSlice.pair`. The two models share the
+proofs below. Use `monadOver A H b`, `strongMonad A b H`,
+`globalMonad A H`, `Realisation.functor A b H` and `completeElgot A H`.
+[Public examples](../../../Silmaril/SSA/HeapLocal/Tests.lean) exercise
+both representations.
 
 | Source | API and meaning |
 | --- | --- |
@@ -94,6 +105,12 @@ does not assert a monad morphism on a common base category.
   impossibility argument using a heap of zeros on a support of the
   purported allocator. `canonical_unit_ne` witnesses the global identity
   obstruction for every argument owning a nonempty heap.
+* [`Value.alloc`, `Value.read`, `Value.write`, `Value.free` and
+  `Value.allocGlobal_at`](../../../Silmaril/SSA/HeapLocal/Values/Thms.lean)
+  use the arbitrary-value heap and `ValueHeap.points`. Only
+  `Value.no_raw_allocator` and `Value.no_cartesian_strength` need
+  a nonempty value type. In the former, a constant heap covers the
+  support of both the function and a chosen stored value.
 * [`Predicate.wp`](../../../Silmaril/SSA/HeapLocal/Predicate/Thms.lean)
   is the set-valued state precondition in §5.4. Results must be
   nonempty on every frame, and every result must preserve that frame.
@@ -165,7 +182,7 @@ closed categories (1970), and Stark on local names (1996).
 The partial case and the formal proofs here are new.
 
 ```sh
-lake build --wfail +Silmaril.SSA.HeapLocal.Thms
+lake build --wfail +Silmaril.SSA.HeapLocal.Thms +Silmaril.SSA.HeapLocal.Tests
 lake env leanchecker --fresh Silmaril.SSA.HeapLocal.Thms
 make check-source
 ```
