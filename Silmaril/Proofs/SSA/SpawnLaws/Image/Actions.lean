@@ -112,6 +112,14 @@ private theorem clean_unblocked (p : Progress I) {c : I.T (I.lab l)}
     obtain ⟨_, _, _, b, rfl, _, _, _, _, _, rfl⟩ := st
     exact ih (hc.node.2 b) eq bad
 
+theorem unblocked_local (p : Progress I) {c : I.T (I.lab l)}
+    (h : Machine.Acts (fun a => Machine.GLocal (TyDen I.base) I.mach a ∨ a = I.sch.ch) c)
+    (w : W) : ¬ I.M.Blocked c w := by
+  refine clean_unblocked p (h.mono ?_) w
+  rintro a (loc | rfl)
+  · cases loc <;> trivial
+  · trivial
+
 theorem unblocked_reg (p : Progress I) {r : RTm I Γ l .reg}
     (n : NoInhale r) (γ : I.env Γ) (w : W) : ¬ I.M.Blocked (r.den γ) w :=
   clean_unblocked p (clean r n γ) w

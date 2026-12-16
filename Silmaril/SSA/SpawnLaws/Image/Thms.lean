@@ -54,6 +54,12 @@ theorem local_of_noInhale {r : RTm I Γ l .reg} (hn : NoInhale r) (ht : r.Thr) (
     Machine.Acts (fun a => Machine.GLocal (TyDen I.base) I.mach a ∨ a = I.sch.ch) (r.den γ) :=
   Proofs.local_of_noInhale hn ht γ
 
+/-- Progress excludes blocking for trees of local actions and scheduler choices. -/
+theorem unblocked_local (p : Progress I) {c : I.T (I.lab l)}
+    (h : Machine.Acts (fun a => Machine.GLocal (TyDen I.base) I.mach a ∨ a = I.sch.ch) c)
+    (w : W) : ¬ I.M.Blocked c w :=
+  Proofs.unblocked_local p h w
+
 /-- Without inhale, progress of base actions excludes every reachable blocked step. -/
 theorem unblocked_reg (p : Progress I) {r : RTm I Γ l .reg}
     (n : NoInhale r) (γ : I.env Γ) (w : W) : ¬ I.M.Blocked (r.den γ) w :=
