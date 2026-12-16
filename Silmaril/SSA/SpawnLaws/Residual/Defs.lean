@@ -49,4 +49,12 @@ def residualPost (I : Model 𝔸 S W) {X : Type} (Q : Set (X × W)) : Set ((X ×
   {p | ∃ h r, Join h r p.2 ∧ (p.1.1, h) ∈ Q ∧ Drains I p.1.2 r ∧
     ∀ π : FinPerm 𝔸, Acts (LocalChoice I) (π • p.1.2.1)}
 
+/-- Only loop bodies must have a negative spawn effect. Other regions
+may pass live threads through any number of joins and sequences. -/
+def JoinedLoops : {Γ : Ctx S} → {l : S.LTy} → STm I Γ l → Prop
+  | _, _, .lift _ => True
+  | _, _, .spawn a b | _, _, .seq a b | _, _, .case _ a b => JoinedLoops a ∧ JoinedLoops b
+  | _, _, .par a b k => JoinedLoops a ∧ JoinedLoops b ∧ JoinedLoops k
+  | _, _, .iter _ a => maySpawn a = false
+
 end Silmaril.SSA.SpawnLaws

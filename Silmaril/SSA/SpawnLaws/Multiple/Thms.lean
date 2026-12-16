@@ -108,6 +108,49 @@ end Order
 variable {A B : S.Ty} {L : LTyR I Γ l} {P F : Assn I Γ} {φ : Fx}
   (hE : I.mach.Equivariant) (hI : I.mach.NoInvent) (hW : NomSepAlg.W1 𝔸 W) (progress : Progress I)
 
+include hE hI hW progress in
+/-- Serialize a spawn from the closed action bounds and the two images. -/
+theorem image_spawn_of {a : STm I Γ (.arr .unit)} {b : STm I Γ l}
+    (na : ∀ γ, Acts (fun u => GLocal (TyDen I.base) I.mach u ∨ u = I.sch.ch) (Sched.close (a.den γ)))
+    (nb : ∀ γ, Acts I.TAct (Sched.close (b.den γ)))
+    (va : ValidS (.arr .unit .emp φ) a P) (vb : ValidS L b F)
+    (ha : ClosedAgreement a P) (hb : ClosedAgreement b F) :
+    ClosedAgreement (.spawn a b) (P.star F) :=
+  Proofs.image_spawn_of hE hI hW progress na nb va vb ha hb
+
+include hE hI hW in
+/-- Transport the image through sequencing when closing distributes up to agreement. -/
+theorem image_seq_of {a : STm I Γ (.arr A)} {b : STm I (A :: Γ) l}
+    {Q : Assn I (A :: Γ)} (law : ∀ γ, I.M.Agree (Sched.close ((STm.seq a b).den γ))
+        ((Sched.close (a.den γ)).bind fun x => Sched.close (b.den (γ, x))) (P.sat γ))
+    (va : ValidS (.arr A Q φ) a P)
+    (ha : ClosedAgreement a P) (hb : ClosedAgreement b Q) : ClosedAgreement (.seq a b) P :=
+  Proofs.image_seq_of hE hI hW law va ha hb
+
+include hE hI hW progress in
+/-- Serialize a join whose closed branches interleave up to agreement. -/
+theorem image_par_of {a : STm I Γ (.arr A)} {b : STm I Γ (.arr B)}
+    {k : STm I (B :: A :: Γ) l} {P₁ P₂ : Assn I Γ} {Q₁ : Assn I (A :: Γ)} {Q₂ : Assn I (B :: Γ)}
+    {φ₁ φ₂ : Fx} (law : ∀ γ, I.M.Agree (Sched.close ((STm.par a b k).den γ))
+        ((I.sch.inter (Sched.close (a.den γ)) (Sched.close (b.den γ))).bind
+          fun p => Sched.close (k.den ((γ, p.1), p.2))) (((P₁.star P₂).star F).sat γ))
+    (na : ∀ γ, Acts (fun u => GLocal (TyDen I.base) I.mach u ∨ u = I.sch.ch) (Sched.close (a.den γ)))
+    (nb : ∀ γ, Acts I.TAct (Sched.close (b.den γ)))
+    (va : ValidS (.arr A Q₁ φ₁) a P₁) (vb : ValidS (.arr B Q₂ φ₂) b P₂)
+    (ha : ClosedAgreement a P₁) (hb : ClosedAgreement b P₂)
+    (hk : ClosedAgreement k ((Q₁.wk.star (Q₂.ren Ren.wk.lift)).star F.wk.wk)) :
+    ClosedAgreement (.par a b k) ((P₁.star P₂).star F) :=
+  Proofs.image_par_of hE hI hW progress law na nb va vb ha hb hk
+
+include hE hI hW in
+/-- Transport the image through a loop when closing each round preserves outcomes. -/
+theorem image_iter_of {a : STm I (A :: Γ) (.prod l (.arr A))} {J : Assn I (A :: Γ)}
+    (v : Tm S .pure Γ A) (law : ∀ γ, I.M.Agree (Sched.close ((STm.iter v a).den γ))
+      (Tree.dagger (fun x => Sched.close (a.den (γ, x))) (I.val v γ)) ((J.subst v).sat γ))
+    (va : ValidS (.prod L.wk (.arr A (J.ren Ren.wk.lift) φ)) a J)
+    (ha : ClosedAgreement a J) : ClosedAgreement (.iter v a) (J.subst v) :=
+  Proofs.image_iter_of hE hI hW v law va ha
+
 include hE hI hW progress
 
 /-- Either branch may itself create threads. Agreement is for closed observations. -/
