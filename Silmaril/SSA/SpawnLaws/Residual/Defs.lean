@@ -37,4 +37,16 @@ def LocalThreads : {Γ : Ctx S} → {l : S.LTy} → STm I Γ l → Prop
   | _, _, .par a b k => LocalThreads a ∧ LocalThreads b ∧ LocalThreads k
   | _, _, .iter _ a => LocalThreads a
 
+/-- The child is safe in every frame and its only possible exit leaves
+exactly the frame. It need not exit. -/
+def Drains (I : Model 𝔸 S W) (t : I.Th) (h : W) : Prop :=
+  ∀ f w, Join h f w → ¬ I.M.Faults t.1 w ∧
+    ∀ o, I.M.ExitsTo t.1 w o → o = Res.mk ∅ (PUnit.unit, f)
+
+/-- Open postcondition. The main exit owns one part and the residual
+owns the other. Locality of the residual survives fresh renaming. -/
+def residualPost (I : Model 𝔸 S W) {X : Type} (Q : Set (X × W)) : Set ((X × I.Th) × W) :=
+  {p | ∃ h r, Join h r p.2 ∧ (p.1.1, h) ∈ Q ∧ Drains I p.1.2 r ∧
+    ∀ π : FinPerm 𝔸, Acts (LocalChoice I) (π • p.1.2.1)}
+
 end Silmaril.SSA.SpawnLaws
