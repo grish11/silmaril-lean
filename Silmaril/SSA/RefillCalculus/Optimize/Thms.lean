@@ -2,7 +2,6 @@ module
 
 public import Silmaril.SSA.RefillCalculus.Heap.Thms
 
-
 import Silmaril.Proofs.SSA.RefillCalculus.Optimize
 
 /-! Derive the three reset equations and three successive update
@@ -13,11 +12,10 @@ public section
 namespace SSA.RefillCalculus
 
 open Nom SepAlg Ref SSA.Std BaseStructure
-open ResetSimulation.Cell (cell_precise)
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {k : sig.LTy}
-  {E : EffAlg (model N)} {L : LTyR (model N) Γ k} {r s : RTm (model N) Γ k .reg}
-  {P Q F : Assn (model N) Γ}
+  {E : EffAlg (model N)} {L : LTyR (model N) Γ k} {r : RTm (model N) Γ k .reg}
+  {F : Assn (model N) Γ}
 
 variable (g : EffectSubst E) (a : Tm sig .pure Γ (.base .loc)) (v u : Tm sig .pure Γ (.base .val))
 
