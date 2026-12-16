@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.RuleCorrespondence.Heap
-public import Silmaril.SSA.BaseStructure.Thms
+public import Silmaril.SSA.RuleCorrespondence.Control
 import Silmaril.Proofs.SSA.RuleCorrespondence.Derived
 
 /-!

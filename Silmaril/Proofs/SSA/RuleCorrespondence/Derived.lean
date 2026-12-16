@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.RuleCorrespondence.Heap
-public import Silmaril.SSA.BaseStructure.Thms
+public import Silmaril.SSA.RuleCorrespondence.Control
 
 /-!
 # Using the base heap equations
@@ -22,16 +22,13 @@ variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {k : si
   {E : EffAlg (model 𝔸)} {L : LTyR (model 𝔸) Γ k}
   {r s : RTm (model 𝔸) Γ k .reg} {P F : Assn (model 𝔸) Γ}
 
-private theorem identity {S : Sig} {W : Type} [NomSepAlg 𝔸 W] {I : Model 𝔸 S W}
-    {Γ : Ctx S} {k : S.LTy} {A : S.CTy} (t : RTm I Γ k A) : t.subst (Subst.id Γ) = t := by
-  induction t <;> simp only [RTm.subst, Tm.subst_id, Subst.lift_id, Assn.substS_id, *]
 
 /-- The unframed instance of the actual substitution-and-frame axiom rule. -/
 theorem apply_rule (h : HeapRule P r s) (hr : TypReg L r P) (hs : TypReg L s P) :
     Der (baseSpecs 𝔸) E (.eqReg L r s P) := by
   have hx : (baseSpecs 𝔸).ax L r s P := ⟨h, hr, hs⟩
   have eq := Der.ax (𝓔 := E) (Subst.id Γ) Assn.emp hx
-  simpa only [identity, Assn.substS_id, LTyR.substS_id, LTyR.star_emp, SSA.Std.star_emp] using eq
+  simpa only [subst_identity, Assn.substS_id, LTyR.substS_id, LTyR.star_emp, SSA.Std.star_emp] using eq
 
 /-- Syntactic endpoint typings discharge the two semantic typing requirements. -/
 theorem derive {m n : Mode} {a b : E.E Γ} (h : HeapRule P r s)
@@ -95,7 +92,7 @@ theorem after_action (f : SEOp) (x : Tm sig .pure Γ (sig.esrc f)) (e : Tm sig .
 private theorem subst_drop {A : sig.Ty} (r : RTm (model 𝔸) Γ k .reg) (x : Tm sig .pure Γ A) :
     r.wk.subst₁ x = r := by
   rw [RTm.subst₁, BaseStructure.wk_eq_subst, BaseStructure.subst_subst,
-    Subst.wk_comp_cons, identity]
+    Subst.wk_comp_cons, subst_identity]
 
 private theorem wk_read (l : Tm sig .pure Γ (.base .loc)) (r : RTm (model 𝔸) Γ k .reg) :
     (RTm.op SEOp.read l r.wk).wk (A := (.base SBase.val : sig.Ty)) = .op SEOp.read l.wk r.wk.wk := by

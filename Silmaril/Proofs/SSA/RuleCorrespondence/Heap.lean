@@ -1,6 +1,7 @@
 module
 
-public import Silmaril.SSA.RuleCorrespondence.Refill
+public import Silmaril.SSA.RuleCorrespondence.HeapRules
+public import Silmaril.SSA.ResourceLaws.Write.Thms
 public import Silmaril.SSA.RuleCorrespondence.Prefix
 
 /-!
@@ -224,9 +225,11 @@ theorem heap_valid (he : HeapRule P r s) (hr : TypReg L r P) (hs : TypReg L s P)
       funext y
       rw [RTm.den_wk, Tree.ret_bind]
   | writeRefill l v t =>
-    rw [denote_write, write_refill (write_enabled hn) (t.supports_den γ)]
+    obtain ⟨b, hb⟩ := Option.ne_none_iff_exists'.mp ((w.hdom _).mp (write_enabled hn))
+    have eq := ResourceLaws.write_refill l v γ (t.supports_den γ) _ ⟨b, rfl⟩ _ _ (join_comm (join_erase_single hb))
+    rw [denote_write, eq]
     congr 1
-    rw [RTm.den, fam_ptAny_wk]
+    rw [RTm.den]
     congr 1
     funext x
     rw [RTm.den]
@@ -234,8 +237,9 @@ theorem heap_valid (he : HeapRule P r s) (hr : TypReg L r P) (hs : TypReg L s P)
     funext y
     rw [RTm.den_wk, RTm.den_wk]
   | havocWrite l v t =>
-    rw [RTm.den_havoc, fam_ptAny_wk, denote_write]
-    exact havoc_write (write_enabled hm) (t.supports_den γ)
+    obtain ⟨b, hb⟩ := Option.ne_none_iff_exists'.mp ((w.hdom _).mp (write_enabled hm))
+    rw [RTm.den_havoc, denote_write]
+    exact ResourceLaws.havoc_write l v γ (t.supports_den γ) _ ⟨b, rfl⟩ _ _ (join_comm (join_erase_single hb))
   | commute f f' v u e e' t hp =>
     obtain ⟨hab, h₀, ⟨a, b, ha, hb, jab⟩, _, j₀⟩ := hp γ hh
     obtain ⟨_, _, j⟩ := join_assoc j₀ hj
