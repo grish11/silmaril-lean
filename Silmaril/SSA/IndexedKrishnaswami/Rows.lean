@@ -10,6 +10,32 @@ public import Silmaril.SSA.Krishnaswami.Iter.Derived.Thms
 
 @[expose] public section
 
+namespace SSA.Indexed
+
+variable {n m : Nat} {w : Fin m → Nat}
+
+namespace Connective
+
+variable {α : Type} {P : α → Type} (c : Connective α)
+
+/-- The type of each row, with the empty row interpreted by the chosen connective. -/
+abbrev rows (A : Fin n → α) (e : (Σ i, Fin (w i)) ≃ Fin n) (i : Fin m) :=
+  c.fold (fun j => A (e ⟨i, j⟩))
+
+variable (make : ∀ {l} (B : Fin l → α), (∀ j, P (B j)) → P (c.fold B))
+  (take : ∀ {l} (B : Fin l → α) (i : Fin l), P (c.fold B) → P (B i))
+  (A : Fin n → α) (e : (Σ i, Fin (w i)) ≃ Fin n)
+
+def nest (v : P (c.fold A)) : P (c.fold (c.rows A e)) :=
+  make (c.rows A e) (fun i => make (fun j => A (e ⟨i, j⟩)) (fun j => take A (e ⟨i, j⟩) v))
+
+def flatten (v : P (c.fold (c.rows A e))) : P (c.fold A) :=
+  make A (Equiv.piCongrLeft (fun a => P (A a)) e (fun p =>
+    take (fun j => A (e ⟨p.1, j⟩)) p.2 (take (c.rows A e) p.1 v)))
+
+end Connective
+end SSA.Indexed
+
 namespace SSA.Indexed.Iter
 
 variable {S : Sig} {Γ : Ctx S} {n m : Nat} (A : Fin n → S.Ty)

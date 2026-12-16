@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.IndexedKrishnaswami.Rows
+import Silmaril.Proofs.SSA.IndexedKrishnaswami.RowProducts
 
 public section
 
@@ -13,28 +14,23 @@ variable {S : Sig} {Γ Ξ : Ctx S} {n m : Nat} (A : Fin n → S.Ty)
 
 theorem prod_ext {v v' : Tm S .pure Γ (Indexed.product.fold A)}
     (h : ∀ i, VEqv (get A i v) (get A i v')) : VEqv v v' :=
-  (tuple_get A v).symm.trans ((tuple_congr A _ _ h).trans (tuple_get A v'))
+  pureProducts.ext A VEqv.symm h
 
 theorem get_nestProd (v : Tm S .pure Γ (Indexed.product.fold A)) (i : Fin m) (j : Fin (w i)) :
     VEqv (get (row A e i) j (get (productRows A e) i (nestProd A e v))) (get A (e ⟨i, j⟩) v) :=
   get_group A w (fun i j => e ⟨i, j⟩) v i j
 
 theorem get_flattenProd (v : Tm S .pure Γ (Indexed.product.fold (productRows A e))) (i : Fin m) (j : Fin (w i)) :
-    VEqv (get A (e ⟨i, j⟩) (flattenProd A e v)) (get (row A e i) j (get (productRows A e) i v)) := by
-  unfold flattenProd
-  refine (get_tuple A _ _).trans ?_
-  rw [Equiv.piCongrLeft_apply_apply]
-  exact .refl _
+    VEqv (get A (e ⟨i, j⟩) (flattenProd A e v)) (get (row A e i) j (get (productRows A e) i v)) :=
+  pureProducts.take_flatten A e v i j
 
 theorem flatten_nestProd (v : Tm S .pure Γ (Indexed.product.fold A)) :
-    VEqv (flattenProd A e (nestProd A e v)) v := by
-  refine prod_ext A (fun k => ?_)
-  obtain ⟨⟨i, j⟩, rfl⟩ := e.surjective k
-  exact (get_flattenProd A e _ i j).trans (get_nestProd A e v i j)
+    VEqv (flattenProd A e (nestProd A e v)) v :=
+  pureProducts.flatten_nest A e VEqv.symm v
 
 theorem nest_flattenProd (v : Tm S .pure Γ (Indexed.product.fold (productRows A e))) :
     VEqv (nestProd A e (flattenProd A e v)) v :=
-  prod_ext _ fun i => prod_ext _ fun j => (get_nestProd A e _ i j).trans (get_flattenProd A e v i j)
+  pureProducts.nest_flatten A e VEqv.symm v
 
 variable {C : S.Ty}
 
