@@ -115,4 +115,21 @@ theorem complete (ht : Spec.uses t ⊆ F) (hs : Spec.uses s ⊆ F)
     exact h.elim
   exact fun γ x => Spec.eqder_sound ok m (change_model (probe C F) (d γ x))
 
+private theorem back_edge (a : Actions C) (k : Lbl S Γ L E) (z : C.Exit M) :
+    read C a (.fix k (.snd .stoup)) γ z = ⊥ := by
+  let body : C.Exit M → Beh H (C.Exit E ⊕ C.Exit M) := fun x => ret (.inr x)
+  have e : read C a (.fix k (.snd .stoup)) γ z = seq (dagger body z) (read C a k γ) :=
+    congrArg Prod.fst (Spec.eval_fix (C := replace C a) (γ := env a γ) k (.snd .stoup) z)
+  have h : dagger body ≤ ⊥ := dagger_le _ _ fun y => by
+    simp only [body, ret_seq, Sum.elim_inr, le_refl]
+  rw [e, bot_unique (h z), bot_seq]
+
+theorem unused_exits (k : Lbl S Γ L E) (j : Lbl S Γ L N) (U : C.Refine Γ (.lab M)) :
+    C.Proves C.noSchemas false (.fix k (.snd .stoup)) (.fix j (.snd .stoup)) U R := by
+  apply universal_proves (F := Set.univ) (Set.subset_univ _) (Set.subset_univ _)
+  intro a _ γ x
+  rw [back_edge, back_edge]
+  have h : Triple (U γ x) ⊥ (R γ) := fun _ _ _ _ _ => Catastrophic.wp_bot
+  exact ⟨h, h, fun _ _ _ _ _ => rfl⟩
+
 end Silmaril.SSA.PowersetFlowcharts.Proofs

@@ -55,4 +55,11 @@ theorem complete (ht : Spec.uses t ⊆ F) (hs : Spec.uses s ⊆ F)
     C.Proves C.noSchemas false t s W R ↔ Universal C F t s W R :=
   Proofs.complete ht hs ok
 
+/-- A loop that unconditionally takes the back edge may use any exit
+controller, even one that would fault if called. -/
+theorem unused_exits {E N M : S.LTy} (k : Lbl S Γ L E) (j : Lbl S Γ L N)
+    (U : C.Refine Γ (.lab M)) :
+    C.Proves C.noSchemas false (.fix k (.snd .stoup)) (.fix j (.snd .stoup)) U R :=
+  Proofs.unused_exits k j U
+
 end Silmaril.SSA.PowersetFlowcharts
