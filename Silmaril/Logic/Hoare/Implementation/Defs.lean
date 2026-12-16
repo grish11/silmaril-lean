@@ -45,6 +45,10 @@ instance : PostMono M.logic where
 abbrev plain {C A B : Type*} (run : C → A → Behavior B) : Execution (Program.plain C) :=
   ⟨fun _ => A, fun _ _ => B, run⟩
 
+/-- Supply the unique indices for code that does not determine them. -/
+abbrev run {C : Type*} (M : Execution (Program.plain C)) (c : C) :=
+  M.eval (i := ()) (o := ()) c
+
 end Execution
 
 variable {A B X Y U V : Type*}
