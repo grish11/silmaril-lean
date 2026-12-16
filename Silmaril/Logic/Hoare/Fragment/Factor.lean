@@ -52,6 +52,22 @@ code and assertions as direct evaluation. -/
 theorem refinement_factor :
     (quotientRefinement M.logic).comp (M.classRefinement agrees) = M.refinement := rfl
 
+/-- Progress is preserved and reflected even without a valid partial judgment. -/
+theorem must_denoteClass (p : M.logic.Pre i) (c : Hom i o) :
+    (Kernel.semantics M.State M.Escape).logic.must p (M.denoteClass agrees c) ↔
+      (quotientLogic M.logic).must p c :=
+  Quotient.inductionOn c fun _ => Iff.rfl
+
+theorem wlp_denoteClass (c : Hom i o) (q : M.Post i o) :
+    wlp (Kernel.semantics M.State M.Escape).logic (M.denoteClass agrees c) q =
+      wlp (quotientLogic M.logic) c q :=
+  Quotient.inductionOn c fun _ => rfl
+
+theorem wp_denoteClass (c : Hom i o) (q : M.Post i o) :
+    wp (Kernel.semantics M.State M.Escape).logic (M.denoteClass agrees c) q =
+      wp (quotientLogic M.logic) c q :=
+  Quotient.inductionOn c fun _ => rfl
+
 end
 
 variable [Compositional M]
@@ -68,10 +84,19 @@ def functor : Boundary P ⥤ Boundary (Kernel.program M.State M.Escape) where
   map_id i := congrArg ofCode (M.denote_skip i.entry)
   map_comp a b := congrArg ofCode (M.denoteClass_comp agrees a b)
 
-theorem faithful (reflect : ∀ {i o} {a b : P.Code i o}, M.eval a = M.eval b → Lawful.equiv.r a b) :
+theorem faithful
+    (reflect : ∀ {i j : P.Input} {a b : P.Code i (out j)},
+      M.eval a = M.eval b → Lawful.equiv.r a b) :
     (M.functor agrees).Faithful where
   map_injective {_ _ a b} :=
     Quotient.inductionOn₂ a b fun _ _ e => Quotient.sound (reflect (Quotient.exact e))
+
+/-- Faithfulness only tests output interfaces that can enter another fragment. -/
+theorem faithful_iff :
+    (M.functor agrees).Faithful ↔ ∀ {i j : P.Input} {a b : P.Code i (out j)},
+      M.eval a = M.eval b → Lawful.equiv.r a b :=
+  ⟨fun h {i j a b} e => Quotient.exact (h.map_injective (X := ⟨i⟩) (Y := ⟨j⟩)
+    (a₁ := ofCode a) (a₂ := ofCode b) (Quotient.sound e)), M.faithful agrees⟩
 
 end Interpretation
 

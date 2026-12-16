@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Logic.Hoare.Fragment.Category
+public import Silmaril.Logic.Hoare.Fragment.Classes
 public import Silmaril.Logic.Hoare.Fragment.Kernel
 public import Silmaril.Logic.Hoare.Transport.Institution
 
