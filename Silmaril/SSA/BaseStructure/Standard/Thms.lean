@@ -2,6 +2,8 @@ module
 
 public import Silmaril.SSA.BaseStructure.Standard.Defs
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Erase
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Beta
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Cut
 
 /-!
 # Structural rules for the standard heap
@@ -43,6 +45,84 @@ theorem erase_lab {t : RTm (Std.model 𝔸) Γ l (.lab k)}
     (h : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab m L t M)) :
     On Sg (HeapTypicality.effects 𝔸) Regular (.lab m (L.seq .none) t (M.seq .none)) :=
   Proofs.erase_lab h
+
+end
+
+/-! ## Exact effects for root contractions -/
+
+section
+
+variable {m : Mode} {l k : Std.sig.LTy} {L : LTyR (Std.model 𝔸) Γ l}
+  {M : LTyR (Std.model 𝔸) Γ k} {P : Assn (Std.model 𝔸) Γ} {ε : Fx}
+
+/-- S7 for let, products, sums and region stoup-let, with exactly the requested effect. -/
+theorem reg_beta {r t : RTm (Std.model 𝔸) Γ l .reg} (b : RegBeta r t)
+    (h : On Sg (HeapTypicality.effects 𝔸) NoInv (.reg m L r P ε)) :
+    Der Sg (HeapTypicality.effects 𝔸) (.reg m L t P ε) ∧
+    Der Sg (HeapTypicality.effects 𝔸) (.eqReg L r t P) :=
+  Proofs.reg_beta b h
+
+/-- S7 for jumps to lambdas, including the original region effect. -/
+theorem arr_beta {A : Std.sig.Ty} {r : RTm (Std.model 𝔸) (A :: Γ) l .reg}
+    {v : Tm Std.sig .pure Γ A}
+    (h : On Sg (HeapTypicality.effects 𝔸) NoInv (.reg m L (.app (.lam r) v) P ε)) :
+    Der Sg (HeapTypicality.effects 𝔸) (.reg m L (r.subst₁ v) P ε) ∧
+    Der Sg (HeapTypicality.effects 𝔸) (.eqReg L (.app (.lam r) v) (r.subst₁ v) P) :=
+  Proofs.arr_beta h
+
+/-- S7 for both projections, label stoup-let and fix unfolding, including total fix. -/
+theorem lab_beta {t u : RTm (Std.model 𝔸) Γ l (.lab k)} (b : LabBeta t u)
+    (h : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab m L t M)) :
+    Der Sg (HeapTypicality.effects 𝔸) (.lab m L u M) ∧
+    Der Sg (HeapTypicality.effects 𝔸) (.eqLab L t u M) :=
+  Proofs.lab_beta b h
+
+end
+
+/-! ## Exact effects for stoup substitution -/
+
+section
+
+variable {m n : Mode} {l k j : Std.sig.LTy} {L : LTyR (Std.model 𝔸) Γ l}
+  {M : LTyR (Std.model 𝔸) Γ k} {K : LTyR (Std.model 𝔸) Γ j}
+  {P : Assn (Std.model 𝔸) Γ} {ε ε' : Fx} {t t' : RTm (Std.model 𝔸) Γ l (.lab k)}
+
+/-- The receiving derivation excludes read-only invariance only on the active stoup.
+The inserted typing may use replacement and equality to change effects. -/
+theorem ssubst_reg {r : RTm (Std.model 𝔸) Γ k .reg}
+    (hr : Scoped Sg (HeapTypicality.effects 𝔸) True (.reg m M r P ε)) (hm : Mode.Below n m)
+    (ht : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab n L t M)) :
+    Der Sg (HeapTypicality.effects 𝔸) (.reg n L (r.ssubst t) P ε) :=
+  Proofs.ssubst_reg hr hm ht
+
+/-- Label substitution keeps the full output type in either mode. -/
+theorem ssubst_lab {u : RTm (Std.model 𝔸) Γ k (.lab j)}
+    (hu : Scoped Sg (HeapTypicality.effects 𝔸) True (.lab m M u K)) (hm : Mode.Below n m)
+    (ht : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab n L t M)) :
+    Der Sg (HeapTypicality.effects 𝔸) (.lab n L (u.ssubst t) K) :=
+  Proofs.ssubst_lab hu hm ht
+
+/-- Region equations under stoup substitution. The equations can use every rule. -/
+theorem ssubst_eqReg {r r' : RTm (Std.model 𝔸) Γ k .reg}
+    (ht : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab .part L t M))
+    (ht' : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab .part L t' M))
+    (hr : Scoped Sg (HeapTypicality.effects 𝔸) True (.reg .part M r P ε))
+    (hr' : Scoped Sg (HeapTypicality.effects 𝔸) True (.reg .part M r' P ε'))
+    (et : Der Sg (HeapTypicality.effects 𝔸) (.eqLab L t t' M))
+    (er : Der Sg (HeapTypicality.effects 𝔸) (.eqReg M r r' P)) :
+    Der Sg (HeapTypicality.effects 𝔸) (.eqReg L (r.ssubst t) (r'.ssubst t') P) :=
+  Proofs.ssubst_eqReg ht ht' hr hr' et er
+
+/-- Label equations under stoup substitution with the same four typing premises. -/
+theorem ssubst_eqLab {u u' : RTm (Std.model 𝔸) Γ k (.lab j)}
+    (ht : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab .part L t M))
+    (ht' : On Sg (HeapTypicality.effects 𝔸) NoInv (.lab .part L t' M))
+    (hu : Scoped Sg (HeapTypicality.effects 𝔸) True (.lab .part M u K))
+    (hu' : Scoped Sg (HeapTypicality.effects 𝔸) True (.lab .part M u' K))
+    (et : Der Sg (HeapTypicality.effects 𝔸) (.eqLab L t t' M))
+    (eu : Der Sg (HeapTypicality.effects 𝔸) (.eqLab M u u' K)) :
+    Der Sg (HeapTypicality.effects 𝔸) (.eqLab L (u.ssubst t) (u'.ssubst t') K) :=
+  Proofs.ssubst_eqLab ht ht' hu hu' et eu
 
 end
 
