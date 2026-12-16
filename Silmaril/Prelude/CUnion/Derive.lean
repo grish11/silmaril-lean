@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.CUnion.Defs
+public import Silmaril.Prelude.CUnion.Derive.Arms
 public meta import Lean.Meta.Instances
 public meta import Lean.Elab.SyntheticMVars
 
@@ -211,6 +211,7 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
   let ty ← mkAppM ``CLayout.Record.ty #[record]
   install (name ++ `instHasType) (← mkAppOptM ``CLayout.HasType.mk #[some t, some ty])
   trees name profile outer
+  discard <| emit (name ++ `reflectedArms) (← reflectedArms name ind.ctors)
 
 initialize registerBuiltinAttribute {
   name := `c_union
