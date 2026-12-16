@@ -3,13 +3,14 @@ module
 public import Silmaril.SSA.HeapOwnership.Defs
 import Silmaril.Proofs.SSA.HeapOwnership.Write
 import Silmaril.Proofs.SSA.HeapOwnership.Release
+import Silmaril.Proofs.SSA.HeapOwnership.Whole
 
 /-!
 # When A5 needs ownership
 
 New proofs of the counterexamples in Neel Krishnaswami's *ssa-v2*.
-See `NOTICES/KrishnaswamiSSA`. All comparisons use the original
-thread machine and its nominal process observations.
+See `NOTICES/KrishnaswamiSSA`. The last group of results compares the same trees
+by whole-heap outcomes.
 -/
 
 public section
@@ -19,6 +20,8 @@ namespace SSA.HeapOwnership
 open Nom SepAlg SSA.Std Machine NonblockingPaths.Op
 
 variable {A : Type} [DecidableEq A] [Infinite A] {l : A} {v w : Val A} {h : Heap A}
+
+/-! ## Write elimination -/
 
 /-- With `w` in the frame, writing `w` exits with exactly the original part.
 Writing a different value first has no exit, even with a different result. -/
@@ -38,6 +41,8 @@ is necessary and sufficient under its original name bounds. -/
 theorem write_agreeNom_iff (hne : v ≠ w) {n : Finset A} (hh : supp h ⊆ n) (hw : supp w ⊆ n) :
     (model A).Mt.AgreeNom n (writes l v w) (writeT l w) h ↔ l ∈ h.dom :=
   Proofs.write_agreeNom_iff hne hh hw
+
+/-! ## Ghost operations and the moving frame -/
 
 variable {m : A} {g : Heap A} {X : Type} [Nominal A X]
 
@@ -99,5 +104,33 @@ theorem havoc_agreeNom_iff (hl : l ∈ h.dom) {u : X} {n : Finset A}
     (model A).Mt.AgreeNom n (havocExhale l v u) (weakExhale l u) h ↔
       h ∈ star ((ptF l v).sat PUnit.unit) Set.univ :=
   Proofs.havoc_agreeNom_iff hl hp hq hh hu
+
+/-! ## Whole-heap agreement -/
+
+/-- The overwrite law preserves the whole-heap outcome on every input. -/
+theorem write_agree (l : A) (v w : Val A) :
+    (model A).Mt.Agree (writes l v w) (writeT l w) Set.univ :=
+  Proofs.write_agree l v w
+
+/-- From the whole heap, two exact exhales at distinct keys either remove both
+cells and return the literal pair or fault. -/
+theorem exhales_out (hlm : l ≠ m) (v w : Val A) (h : Heap A) :
+    (model A).Mt.out (exhales l v m w) h =
+      if h.val l = some v ∧ h.val m = some w then
+        some {some (Res.mk ∅ ((PUnit.unit, PUnit.unit), (h.erase l).erase m))}
+      else none :=
+  Proofs.exhales_out hlm v w h
+
+/-- Whole-heap agreement also holds when the second exhale is exchanged with the first. -/
+theorem exhales_agree (hlm : l ≠ m) (v w : Val A) :
+    (model A).Mt.Agree (exhales l v m w) (exhalesRev l v m w) Set.univ :=
+  Proofs.exhales_agree hlm v w
+
+/-- The mismatch also distinguishes whole-heap outcomes. Strong havoc faults
+and the weak exhale returns the literal result without the cell. -/
+theorem havoc_out (hw : h.val l = some w) (hne : w ≠ v) (u : X) :
+    (model A).Mt.out (havocExhale l v u) h = none ∧
+      (model A).Mt.out (weakExhale l u) h = some {some (Res.mk ∅ (u, h.erase l))} :=
+  Proofs.havoc_out hw hne u
 
 end SSA.HeapOwnership

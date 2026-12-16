@@ -48,7 +48,7 @@ private theorem covers_release {F : Fam A ((model A).ty .unit) (Heap A)}
         (Finset.disjoint_empty_left _) (.refl _ _ _ _))
   exact run.covers
 
-/-- If the target frame clashes, reaching it requires a first thread step at the empty frame. -/
+/-- If the target frame clashes, reaching it requires the thread to release the exact cell. -/
 private theorem cover_requires {k : PUnit → (model A).T X} {D : Finset A}
     (hm : h.val m = some w)
     (cov : (model A).Mt.ACovers (takeFrame (Heap.single m w)) D
@@ -59,14 +59,10 @@ private theorem cover_requires {k : PUnit → (model A).T X} {D : Finset A}
     exact Heap.not_mem_right j (l := m) (by simp [h.hdom, hm]) (by simp [takeFrame])
   obtain ⟨_, _, _, _, run⟩ := aCovers_iff.mp cov
   rcases run.of_op_bind (a := exhaleA .unit (ptF l v)) (k := k) rfl with
-    ⟨_, _, _, moves⟩ | ⟨_, q, t, _, _, _, _, _, _, _, j, step, _⟩
+    ⟨_, _, _, moves⟩ | ⟨_, _, _, _, _, _, _, _, _, _, j, step, j', _⟩
   · exact (clash (moves.fits ⟨h, join_emp h⟩)).elim
-  · cases q
-    · have e := join_func j (join_emp h)
-      subst t
-      obtain ⟨_, rfl, j', _⟩ := exhale_step_state Heap.w1 (ptF_determinate l v) step
-      exact (of_join_single j').1
-    · exact (clash ⟨t, j⟩).elim
+  · obtain ⟨_, rfl, part, _⟩ := exhale_step_part Heap.w1 (ptF_determinate l v) j step j'
+    exact (of_join_single part).1
 
 private theorem not_ref_of_takeFrame {c d : (model A).T X}
     (sep : ∀ D, (model A).Mt.ACovers (takeFrame g) D c h false true ∧
