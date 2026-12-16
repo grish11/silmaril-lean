@@ -52,7 +52,9 @@ variable (U : Type) [CLayout.HasType U]
 
 instance : HasBindingIn abi (Cell U) CScalar where
   binding := .record ⟨false, fun _ => treeIn abi U, rfl,
-    fun _ => by change nameFits "value" (LayoutTree.resolve abi (CLayout.HasType.ty U)); cases CLayout.HasType.ty U <;> trivial⟩
+    fun _ => by
+      change nameFits "value" (LayoutTree.resolve abi (CLayout.HasType.ty U))
+      cases CLayout.HasType.ty U <;> trivial⟩
 
 instance : CTypeLikeIn abi (Cell U) CScalar where
   providers := fun _ => .explicit abi
@@ -121,6 +123,17 @@ example : True := by
   fail_if_success have _ : Full (Cell UInt32) CScalar := inferInstance
   trivial
 
+example : ¬Full (Cell UInt32) CScalar := by decide +kernel
+
 end Conflict
+
+section WrongPolicy
+
+local instance : Children (Cell UInt32) := ⟨fun _ _ => ⟨.free⟩, .tagOnly .free⟩
+
+example : PointerFree (Cell UInt32) := inferInstance
+example : ¬Full (Cell UInt32) CScalar := by decide +kernel
+
+end WrongPolicy
 
 end Silmaril.PointerMeta.Examples

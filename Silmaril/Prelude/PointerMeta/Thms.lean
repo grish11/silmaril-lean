@@ -11,6 +11,9 @@ namespace Silmaril.PointerMeta
 @[simp] theorem Info.hasPointer_iff (x : Info) :
     x.hasPointer = true ↔ x = .direct ∨ x = .indirect := by cases x <;> decide
 
+theorem Info.free_iff (x : Info) :
+    x = .free ↔ ¬(x = .direct ∨ x = .indirect) ∧ x ≠ .unknown := by cases x <;> decide
+
 theorem Info.Refines.eq_of_known {base field : Info} (h : base.Refines field)
     (known : base ≠ .unknown) : field = base := h.resolve_left known
 
@@ -55,9 +58,8 @@ theorem summary_free_iff : fs.summary = .free ↔ ∀ j, fs.info j = .free := by
 
 theorem summary_free_iff_empty :
     fs.summary = .free ↔ fs.either = [] ∧ fs.unknown = [] := by
-  have casesFree (x : Info) : x = .free ↔ ¬(x = .direct ∨ x = .indirect) ∧ x ≠ .unknown := by
-    cases x <;> decide
-  rw [summary_free_iff]; simp only [List.eq_nil_iff_forall_not_mem, mem_either, mem_unknown, casesFree, forall_and]
+  rw [summary_free_iff]
+  simp only [List.eq_nil_iff_forall_not_mem, mem_either, mem_unknown, Info.free_iff, forall_and]
 
 theorem summary_ne_direct : fs.summary ≠ .direct := by
   unfold summary; dsimp only; split <;> simp_all; split <;> decide

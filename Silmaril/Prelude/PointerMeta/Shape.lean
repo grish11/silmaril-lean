@@ -73,6 +73,11 @@ def Path.Before (x y : Path T) : Prop :=
   (x.ordinal T).1 < (y.ordinal T).1 ∨
     ((x.ordinal T).1 = (y.ordinal T).1 ∧ (x.ordinal T).2 < (y.ordinal T).2)
 
+/-- No tag contributes no pointers. A stored tag must be checked separately. -/
+def Policy.tagInfo : Policy → Info
+  | .payloads => .free
+  | .tagged tag | .tagOnly tag => tag
+
 def Policy.storesPayload : Policy → Bool
   | .payloads | .tagged _ => true
   | .tagOnly _ => false

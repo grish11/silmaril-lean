@@ -39,4 +39,16 @@ theorem paths_nodup : (paths T p).Nodup :=
     x ∈ unknownPaths T ↔ c.policy.storesPayload ∧ o.info x.1 x.2 = .unknown := by
   simp [unknownPaths]
 
+theorem paths_empty_iff :
+    paths T p = [] ↔ (c.policy.storesPayload → ∀ v i, ¬p (o.info v i)) := by
+  simp only [List.eq_nil_iff_forall_not_mem, mem_paths]
+  exact ⟨fun h hp v i hi => h ⟨v, i⟩ ⟨hp, hi⟩, fun h x hx => h hx.1 x.1 x.2 hx.2⟩
+
+theorem stored_free_iff_paths :
+    stored T = .free ↔ c.policy.tagInfo = .free ∧ eitherPaths T = [] ∧ unknownPaths T = [] := by
+  cases h : c.policy <;>
+    first | rw [stored_payloads_free T h] | rw [stored_tagged_free T _ h] | rw [stored_tagOnly T _ h]
+  all_goals simp [h, Policy.tagInfo, Policy.storesPayload, eitherPaths, unknownPaths,
+    paths_empty_iff, Info.free_iff, forall_and]
+
 end Silmaril.PointerMeta
