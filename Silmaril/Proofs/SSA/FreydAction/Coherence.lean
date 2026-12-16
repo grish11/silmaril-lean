@@ -87,5 +87,24 @@ theorem actRight_eq (f : J.obj A ⟶ J.obj B) (R : V) :
     tensor_act_assoc, Functor.StrongSymmetricPremonoidal.braiding,
     ← BraidedPremonoidalCategory.naturality_left_assoc, SymmetricPremonoidalCategory.symmetry_assoc]
 
+/-- Unitality expresses every right whisker of the unit comparison using
+the tensor comparisons and central maps. Test at the native unit. -/
+theorem centralUnit_of_tensor [CentralTensor J] : FreydCategory.CentralUnit J := by
+  have h (X : V) : IsCentral ((U).hom ▷ J.obj X) := by
+    let e := (T (𝟙_ V) X).trans (J.mapIso (λ_ X))
+    have he : IsCentral e.hom :=
+      (CentralTensor.central _ _).comp (FreydCategory.image_central J (λ_ X).hom)
+    have hu : (U).hom ▷ J.obj X ≫ e.hom = (λ_ (J.obj X)).hom :=
+      left_unitality (J := J) X
+    rw [← (Iso.comp_inv_eq e).2 hu.symm]
+    exact (leftUnitor_central _).comp (IsCentral.inv e he)
+  obtain ⟨X, hX⟩ := (FreydCategory.obj_bijective (J := J)).2 (𝟙_ C)
+  have hW := h X
+  rw [hX] at hW
+  constructor
+  have hu := rightUnitor_naturality (U).hom
+  rw [← (Iso.inv_comp_eq (ρ_ (𝟙_ C))).2 hu]
+  exact (IsCentral.inv _ (rightUnitor_central _)).comp (hW.comp (rightUnitor_central _))
+
 end Proofs
 end SSA.FreydAction

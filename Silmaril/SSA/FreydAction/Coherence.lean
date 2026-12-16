@@ -52,4 +52,9 @@ theorem actRight_eq (f : J.obj A ⟶ J.obj B) (R : V) :
       J.map (BraidedCategory.braiding A R).hom ≫ act J R f ≫ J.map (BraidedCategory.braiding R B).hom :=
   Proofs.actRight_eq J f R
 
+/-- Central tensor comparisons already force the chosen unit comparison to
+be central. Use the fact that every object, including the unit, is an image. -/
+theorem centralUnit_of_tensor [CentralTensor J] : FreydCategory.CentralUnit J :=
+  Proofs.centralUnit_of_tensor J
+
 end SSA.FreydAction

@@ -25,7 +25,8 @@ theorem not_all_distributive_representable :
   intro h
   apply closedLetEtaUnsound
   intro V C _ _ _ _ _ _ _ _ _ _ _ _ J _ τ _ M Φ _ _ t A d
-  have := ((distributive_iff J).1 (h J)).1
+  have := (distributive_iff J).1 (h J)
+  have := centralUnit_of_tensor J
   exact denote_let_eta_of_centralUnit J M d
 
 theorem not_all_centralUnit_associative :

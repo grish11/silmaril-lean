@@ -12,7 +12,7 @@ namespace SSA.FreydAction
 open CategoryTheory PremonoidalCategory
 open scoped MonoidalCategory
 
-universe u v s w
+universe u v s w t
 variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [CartesianMonoidalCategory V] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
@@ -33,18 +33,18 @@ theorem roundTrip_eq (F : Freyd.{w} V) : roundTrip F = F :=
 /-- Necessary and sufficient conditions for a comparison over the fixed base and chosen maps. -/
 theorem representable_iff (J : V ⥤ C) [FreydCategory J] :
     (∃ F : Freyd.{w} V, Nonempty (Representation J F)) ↔
-      FreydCategory.CentralUnit J ∧ CentralTensor J ∧ PreservesFiniteCoproducts J :=
+      CentralTensor J ∧ PreservesFiniteCoproducts J :=
   Proofs.representable_iff J
 
 /-- Recover the computation category, with the original functor on values. -/
 noncomputable def nativeEquivalence (J : V ⥤ C) [FreydCategory J]
-    [FreydCategory.CentralUnit J] [CentralTensor J] [PreservesFiniteCoproducts J] :
+    [CentralTensor J] [PreservesFiniteCoproducts J] :
     Computation (ofNative J) ≌ C :=
   (ofNativeRepresentation J).equivalence
 
 namespace Representation
 
-variable {F : Freyd.{w} V} (E : Representation J F)
+variable {F : Freyd.{t} V} (E : Representation J F)
 
 include E in
 theorem centralUnit : FreydCategory.CentralUnit J :=
@@ -65,9 +65,7 @@ theorem map_actRight (f : F.Hom A B) (R : V) :
 
 /-- The inverse triangle over V is a natural isomorphism. -/
 noncomputable def inverseOverBase : J ⋙ E.equivalence.inverse ≅ includePure F :=
-  Functor.isoWhiskerRight (eqToIso E.overBase.symm) E.equivalence.inverse ≪≫
-    Functor.associator _ _ _ ≪≫ Functor.isoWhiskerLeft _ E.equivalence.unitIso.symm ≪≫
-      Functor.rightUnitor _
+  eqToIso E.inverseOverBase_eq
 
 variable {X Y Z : Computation F}
 

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FreydAction.Model
 public import Mathlib.CategoryTheory.Adjunction.Limits
+public import Mathlib.CategoryTheory.IsoCat
 
 /-! # Equivalence of computation categories over the value category -/
 
@@ -12,7 +13,7 @@ namespace SSA.FreydAction
 open CategoryTheory PremonoidalCategory
 open scoped MonoidalCategory
 
-universe u v s w
+universe u v s w t
 variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [CartesianMonoidalCategory V] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
@@ -24,7 +25,7 @@ local notation "U" => Functor.StrongPremonoidal.unitIso (J := J)
 open SequentialFoundations (Computation includePure)
 open Limits
 
-variable [Distributive V] {F : Freyd.{w} V}
+variable [Distributive V] {F : Freyd.{t} V}
 
 namespace Representation
 
@@ -50,15 +51,22 @@ theorem obj_bijective : Function.Bijective E.functor.obj :=
     (show Function.Bijective (Computation.val : Computation F → V) from
       ⟨fun _ _ h => congrArg Computation.mk h, fun a => ⟨⟨a⟩, rfl⟩⟩)
 
-instance : E.functor.IsEquivalence where
+instance : E.functor.IsIso where
   faithful := E.fullyFaithful.faithful
   full := E.fullyFaithful.full
-  essSurj := ⟨fun Y => by
-    obtain ⟨X, rfl⟩ := E.obj_bijective.2 Y
-    exact ⟨X, ⟨Iso.refl _⟩⟩⟩
+  bijective_obj := E.obj_bijective
 
-/-- Includes an inverse functor, natural unit and counit, and the triangle identities. -/
-noncomputable def equivalence : Computation F ≌ C := E.functor.asEquivalence
+/-- Use the actual bijection of objects. This avoids arbitrary, possibly
+noncentral, choices of isomorphisms to objects in the image. -/
+noncomputable def isomorphism : IsoCat (Computation F) C := E.functor.asIsomorphism
+
+/-- Both natural isomorphisms come from equalities of functors. -/
+noncomputable def equivalence : Computation F ≌ C := E.isomorphism.toEquivalence
+
+theorem inverseOverBase_eq : J ⋙ E.equivalence.inverse = includePure F := by
+  have h := congrArg (· ⋙ E.isomorphism.inverse) E.overBase.symm
+  have k : E.functor ⋙ E.isomorphism.inverse = 𝟭 _ := E.isomorphism.unit_eq.symm
+  exact h.trans (by rw [Functor.assoc, k, Functor.comp_id])
 
 include E in
 /-- Binary and nullary coproduct preservation is necessary for this presentation. -/

@@ -12,7 +12,7 @@ namespace SSA.FreydAction
 open CategoryTheory PremonoidalCategory
 open scoped MonoidalCategory
 
-universe u v s w
+universe u v s w t
 variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [CartesianMonoidalCategory V] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
@@ -43,8 +43,7 @@ end Sums
 
 /-- Every arrow between the two images is a computation. Pure inclusion may
 identify arrows. The chosen comparisons need not be identities. -/
-noncomputable def ofNative [FreydCategory.CentralUnit J] [CentralTensor J]
-    [PreservesFiniteCoproducts J] : Freyd.{w} V where
+noncomputable def ofNative [CentralTensor J] [PreservesFiniteCoproducts J] : Freyd.{w} V where
   Hom X Y := J.obj X ⟶ J.obj Y
   comp f g := f ≫ g
   J := J.map
@@ -57,7 +56,7 @@ noncomputable def ofNative [FreydCategory.CentralUnit J] [CentralTensor J]
   act_comp R {_ _ _} f g := act_comp J R f g
   act_J R {_ _} f := act_map J R f
   act_natural := act_natural J
-  act_unit := (act_unit_iff J).2 inferInstance
+  act_unit := (act_unit_iff J).2 (centralUnit_of_tensor J)
   act_assoc R S := (act_assoc_iff J R S).2 (CentralTensor.central R S)
   inl_copair := BinaryCofan.IsColimit.inl_desc (imageColimit J _ _)
   inr_copair := BinaryCofan.IsColimit.inr_desc (imageColimit J _ _)
@@ -66,7 +65,7 @@ noncomputable def ofNative [FreydCategory.CentralUnit J] [CentralTensor J]
 
 /-- A model comparison over V. The inverse on every hom is required.
 Preservation of copairing will follow from the pure injections. -/
-structure Representation (F : Freyd.{w} V) where
+structure Representation (F : Freyd.{t} V) where
   hom (A B : V) : F.Hom A B ≃ (J.obj A ⟶ J.obj B)
   map_comp {A B D : V} (f : F.Hom A B) (g : F.Hom B D) :
     hom _ _ (F.comp f g) = hom _ _ f ≫ hom _ _ g
@@ -74,8 +73,7 @@ structure Representation (F : Freyd.{w} V) where
   map_act (R : V) {A B : V} (f : F.Hom A B) : hom _ _ (F.act R f) = act J R (hom _ _ f)
 
 /-- The native round trip retains the arrows literally. -/
-noncomputable def ofNativeRepresentation [FreydCategory.CentralUnit J] [CentralTensor J]
-    [PreservesFiniteCoproducts J] : Representation J (ofNative J) where
+noncomputable def ofNativeRepresentation [CentralTensor J] [PreservesFiniteCoproducts J] : Representation J (ofNative J) where
   hom _ _ := Equiv.refl _
   map_comp _ _ := rfl
   map_pure _ := rfl

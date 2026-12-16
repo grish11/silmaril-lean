@@ -9,7 +9,7 @@ namespace SSA.FreydAction
 open CategoryTheory PremonoidalCategory
 open scoped MonoidalCategory
 
-universe u v s w
+universe u v s w t
 variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [CartesianMonoidalCategory V] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
@@ -19,7 +19,7 @@ open SequentialFoundations (Computation)
 
 namespace Proofs
 
-variable [Distributive V] {F : Freyd.{w} V} (E : Representation J F)
+variable [Distributive V] {F : Freyd.{t} V} (E : Representation J F)
   {X Y Z W : Computation F}
 
 theorem leftTensor_map (f : X ⟶ Y) (g : Z ⟶ W) :

@@ -9,7 +9,7 @@ namespace SSA.FreydAction
 open CategoryTheory PremonoidalCategory
 open scoped MonoidalCategory
 
-universe u v s w
+universe u v s w t
 variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [CartesianMonoidalCategory V] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
@@ -37,7 +37,7 @@ theorem roundTrip_eq (F : Freyd.{w} V) : roundTrip F = F := by
     · exact ((roundTrip F).inl_copair f g).trans (F.inl_copair f g).symm
     · exact ((roundTrip F).inr_copair f g).trans (F.inr_copair f g).symm
 
-variable {F : Freyd.{w} V} (E : Representation J F)
+variable {F : Freyd.{t} V} (E : Representation J F)
 
 include E in
 theorem centralUnit : FreydCategory.CentralUnit J := by
@@ -73,11 +73,11 @@ theorem map_actRight (f : F.Hom A B) (R : V) :
 
 theorem representable_iff (J : V ⥤ C) [FreydCategory J] :
     (∃ F : Freyd.{w} V, Nonempty (Representation J F)) ↔
-      FreydCategory.CentralUnit J ∧ CentralTensor J ∧ PreservesFiniteCoproducts J := by
+      CentralTensor J ∧ PreservesFiniteCoproducts J := by
   constructor
   · rintro ⟨F, ⟨E⟩⟩
-    exact ⟨centralUnit E, centralTensor E, E.preservesSums⟩
-  · rintro ⟨hu, ht, hs⟩
+    exact ⟨centralTensor E, E.preservesSums⟩
+  · rintro ⟨ht, hs⟩
     exact ⟨ofNative J, ⟨ofNativeRepresentation J⟩⟩
 
 end Proofs

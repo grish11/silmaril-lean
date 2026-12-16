@@ -63,9 +63,8 @@ variable {C : Type s} [Category.{w} C] [SymmetricCategory V]
 /-- For a native distributive Freyd model, preservation is automatic. -/
 theorem distributive_iff :
     letI := nativeBase (V := V)
-    (∃ F : Freyd.{w} V, Nonempty (Representation J F)) ↔
-      FreydCategory.CentralUnit J ∧ CentralTensor J := by
+    (∃ F : Freyd.{w} V, Nonempty (Representation J F)) ↔ CentralTensor J := by
   let := nativeBase (V := V)
-  exact (representable_iff J).trans ⟨fun h => ⟨h.1, h.2.1⟩, fun h => ⟨h.1, h.2, inferInstance⟩⟩
+  exact (representable_iff J).trans ⟨And.left, fun h => ⟨h, inferInstance⟩⟩
 
 end SSA.FreydAction
