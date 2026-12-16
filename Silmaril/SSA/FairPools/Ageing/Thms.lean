@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Ageing.Defs
 import Silmaril.Proofs.SSA.FairPools.Ageing.Blocking
+import Silmaril.Proofs.SSA.FairPools.Ageing.Strong
 
 /-! # Scheduling on Neel Krishnaswami's blocking lock table -/
 
@@ -20,5 +21,11 @@ theorem Round.disables (r : Round M c i B d) (hn : j ≠ i)
     (he : j ∈ c.1.enabled) (hb : j ∉ d.1.enabled) :
     ∃ ℓ, Requests c.1 j ℓ ∧ Requests c.1 i ℓ :=
   Proofs.disabled r hn he hb
+
+/-- Enabled-only ageing prevents even intermittent starvation on
+arbitrarily growing source pools. It can fail on other availability traces. -/
+theorem Aged.strong (r : Path M c p a) (ag : Aged p a) :
+    Strong (fun n i => i ∈ (p n).1.enabled) a :=
+  Proofs.aged_strong r ag
 
 end SSA.FairPools
