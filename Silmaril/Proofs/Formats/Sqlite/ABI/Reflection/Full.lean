@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Sqlite.ABI.Reflection.Fields.Defs
-import Silmaril.Prelude.PointerMeta.Thms
+import Silmaril.Prelude.PointerMeta.ShapeThms
 
 /-! Pointer summaries are unchanged by the extra singleton layer in a
 record or a one-field union arm. -/
@@ -26,6 +26,7 @@ private abbrev summary (ms : Members) :=
 
 private def storedInfo (ms : Members) (T : Type) (k : CLayout.Kind) : Info :=
   letI : CReflect.HasShape T := ⟨ms.shape T k⟩
+  letI : ArmInfo T := ⟨ms.armInfo T k⟩
   letI : Children T := ⟨ms.childInfo T k, .payloads⟩
   stored T
 
@@ -39,8 +40,8 @@ private theorem stored_eq (ms : Members) (T : Type) (k : CLayout.Kind) :
     cases e : summary ms <;> simp_all [Info.nested]
   | union =>
     change (Fields.mk (fun v => (Fields.mk (fun _ : Fin 1 =>
-      (ms.field v).pointers.info)).summary)).summary = _
-    simp only [singleton]
+      (ms.field v).pointers.info)).summary.withArm (some (ms.field v).pointers.info))).summary = _
+    simp only [Info.withArm_singleton]
     exact nested_summary (fun v => (ms.field v).pointers.info)
 
 private theorem tree_summary (ms : Members) (k : CLayout.Kind) (label : String) (f : Atom → Layout) :
@@ -58,10 +59,10 @@ private theorem agrees (ms : Members) (T : Type) (k : CLayout.Kind) (t : LayoutT
   have root := (stored_eq ms T k).trans h
   cases k with
   | struct =>
-    exact ⟨rfl, rfl, root, rfl, fun _ => ⟨.inl rfl, fun i => (ms.field i).coherent _⟩⟩
+    exact ⟨rfl, rfl, root, rfl, fun _ => ⟨rfl, .inl rfl, fun i => (ms.field i).coherent _⟩⟩
   | union =>
     exact ⟨rfl, rfl, root, rfl, fun v =>
-      ⟨.inr ⟨congrArg some ((ms.field v).coherent _).symm, (singleton _).symm⟩,
+      ⟨congrArg some ((ms.field v).coherent _).symm, .inr (singleton _).symm,
        fun _ => (ms.field v).coherent _⟩⟩
 
 public theorem fullIn [Declaration K] (x : K) [r : Reflected x] : FullIn abi (Object x) Atom := by

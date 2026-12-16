@@ -183,7 +183,10 @@ existing C geometry. `PointerMeta.Full` and `FullIn` certify agreement with
 the selected providers. Both the declared and tree policies use payloads
 without a stored tag. For each union arm, the proof checks its own pointer
 classification against the arm provider and its nested classification against
-the one-field summary. A struct has no separate arm provider.
+the one-field summary. `PointerMeta.nominal?` returns `none` for the sole
+struct variant and `some info` for every union arm. A stored pointer in
+either the arm or its field contributes to the enclosing union's summary.
+Disagreement prevents certification even if the field paths alone are empty.
 The [examples](../../../Silmaril/Formats/Sqlite/ABI/Reflection/Examples.lean)
 include a change to the storage of `i64 *` that moves the embedded p4 in
 3.53.4 but leaves 3.54.1 unchanged.

@@ -139,9 +139,9 @@ abbrev Members.childInfo (ms : Members) (T : Type) :
 variant denotes the enclosing object, whose fields determine its summary. -/
 abbrev Members.armInfo (ms : Members) (T : Type) :
     (k : CLayout.Kind) → (v : (ms.shape T k).variants.Index) →
-    HasPointerInfo ((ms.shape T k).variants.type v)
-  | .struct, _ => ⟨.unknown⟩
-  | .union, v => (ms.field v).pointers
+    Option (HasPointerInfo ((ms.shape T k).variants.type v))
+  | .struct, _ => none
+  | .union, v => some (ms.field v).pointers
 
 instance : PointerMeta.ArmInfo (Object x) := ⟨r.members.armInfo _ _⟩
 

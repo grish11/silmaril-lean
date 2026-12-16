@@ -100,15 +100,23 @@ example : (membersOf V35300.InternalStruct.backup).index? "zDestDb" = none := by
 example : ((membersOf V35304.InternalStruct.backup).field? "zDestDb").bind Field.pointee? =
     some (.atom (.scalar .char)) := by decide +kernel
 
-example : ((inferInstance : PointerMeta.ArmInfo V35401.P4).child ⟨0, by decide⟩).info =
-    .free := rfl
-example : ((inferInstance : PointerMeta.ArmInfo V35304.P4).child ⟨3, by decide⟩).info =
-    .direct := rfl
+example : PointerMeta.nominal? V35401.VdbeOp (0 : Fin 1) = none := rfl
+example : PointerMeta.nominal? V35401.P4 (0 : Fin 14) = some .free := rfl
+example : PointerMeta.nominal? V35304.P4 (3 : Fin 16) = some .direct := rfl
 
--- Both FuncDef.u arms are pointers. Changing just the arm metadata must fail.
+private abbrev links := V35401.Union .funcLinks
+
+-- Dropping either source of evidence cannot certify the overlapping pointer arms.
 example :
-    letI : PointerMeta.ArmInfo (V35401.Union .funcLinks) := ⟨fun _ => ⟨.free⟩⟩
-    ¬ PointerMeta.Full (V35401.Union .funcLinks) Atom := by decide +kernel
+    letI : PointerMeta.ArmInfo links := ⟨fun _ => some ⟨.free⟩⟩
+    pointerInfo links = .indirect ∧ ¬ PointerMeta.Full links Atom := by decide +kernel
+example :
+    letI : PointerMeta.ArmInfo links := .grouped links
+    ¬ PointerMeta.Full links Atom := by decide +kernel
+example :
+    letI : PointerMeta.Children links := ⟨fun _ _ => ⟨.free⟩, .payloads⟩
+    PointerMeta.eitherPaths links = [] ∧ pointerInfo links = .indirect ∧
+      ¬ PointerMeta.Full links Atom := by decide +kernel
 
 example : (PointerMeta.directPaths V35401.P4).map (fun x =>
     (shapeOf V35401.P4).variants.name x.1) =
