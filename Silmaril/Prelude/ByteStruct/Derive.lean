@@ -50,7 +50,8 @@ private structure Record where
   type : Expr
   fields : Array Field
 
-private def withRecord (name : Name) (k : Record → TermElabM Unit) : TermElabM Unit := do
+private def withRecord (name : Name) (eraseProofs : Bool) (k : Record → TermElabM Unit) :
+    TermElabM Unit := do
   let env ← getEnv
   let some info := getStructureInfo? env name
     | throwError "expected a structure, got '{privateToUserName name}'"
@@ -72,6 +73,7 @@ private def withRecord (name : Name) (k : Record → TermElabM Unit) : TermElabM
         let some proj := info.getProjFn? i | throwError "missing projection for '{field}'"
         let get := mkAppN (mkConst proj levels) params
         let ty ← inferType (mkApp get self)
+        if eraseProofs && (← isProp ty) then continue
         if ty.containsFVar self.fvarId! then
           throwError "'{privateToUserName name ++ field}' depends on an earlier field"
         if ← isProp ty then throwError "'{privateToUserName name ++ field}' is a proof field"
@@ -201,6 +203,16 @@ private def withABI (r : Record) (k : Record → Expr → MetaM Unit) : MetaM Un
 private def checkDefault (r : Record) : MetaM Unit := do
   if (← synthInstance? (← mkAppM ``HasLayout #[r.type])).isSome then
     throwError "'{privateToUserName r.name}' already has a HasLayout"
+
+/-- No child provider is needed to recover field types or project their values. -/
+private def reflectFields (r : Record) : MetaM Unit := do
+  let ty ← mkAppM ``ReflectedField #[r.type]
+  let fields ← r.fields.toList.mapM fun f =>
+    mkAppOptM ``ReflectedField.mk
+      #[some r.type, some (mkStrLit f.name.toString), some f.type, some f.get]
+  let get ← mkAppM ``List.get #[← mkListLit ty fields]
+  let index ← mkAppM ``Fin #[mkNatLit fields.length]
+  discard <| emit r `reflectedFields get (bodyType? := some (← mkArrow index ty))
 
 /-- Delay labels of polymorphic fields until their types are instantiated. -/
 private def withNames (r : Record) (types : List Expr) (k : Record → MetaM Unit) : MetaM Unit := do
@@ -391,7 +403,7 @@ private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKi
   unless kind == .global do throwError "byte structure attributes must be global"
   let opts ← options stx
   if c && opts.dynamic then throwError "C records require fixed-width fields"
-  MetaM.run' <| Term.TermElabM.run' <| withRecord name fun r => do
+  MetaM.run' <| Term.TermElabM.run' <| withRecord name c fun r => do
     let profile ← match opts.layout? with
       | none => pure (mkConst ``ScalarABI.Target.x86_64SysV)
       | some layout => do
@@ -403,6 +415,7 @@ private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKi
     for i in List.finRange r.fields.size do
       discard <| emit { r with params := #[] } (`field ++ r.fields[i].name) (toExpr i)
     if c then
+      reflectFields r
       require r (r.fields.toList.map fun f => (f, mkAppM ``CLayout.HasType #[f.type])) fun r => do
         let layouts ← cRecord r opts.packed profile
         if ← hasCCodecs r then deriveBytes r (some layouts) opts profile
