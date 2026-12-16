@@ -113,3 +113,44 @@ interpreter on a persistent store, including failures and recovery.
 make check CHECK_TARGETS='+Silmaril.Wasm.Execution.ForthEngine.Step.Examples'
 lake env leanchecker --fresh Silmaril.Wasm.Execution.ForthEngine.Step.Examples
 ```
+
+### Whole-body execution
+
+[Step.Execution.Thms](Step/Execution/Thms.lean) connects a permitted
+[effect](Step/Effect.lean) to reductions of the entire Core body.
+`basic_steps` takes the actual frame, store and memory lookup, a
+[represented image](Memory/Defs.lean), live counts, valid bounds and the
+command arguments at the start of the locals. It covers all eight commands.
+An ordinary effect changes only the private memory. A read-only query
+leaves the store unchanged. At an external leaf, the premise is a Core
+path of the supplied adapter to the specified result, store and frame.
+
+The [allocation policy](Step/Execution/Allocation.lean) takes a number of
+additional pages. At a fixed memory, `effect_exists` realizes any policy
+that selects allowed outcomes. `effect_allocator` matches each observed
+ordinary effect to such a policy. With deterministic growth, `oraclePermit`
+combines the failure oracle and the declared maximum, and `effect_unique`
+determines the exact post-memory, image and status. The [page-boundary
+tests](Step/Execution/Examples.lean) exercise both reasons for refusal,
+retry, and retention of pages after reset.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Wasm.Execution.ForthEngine.Step.Execution.Examples'
+lake env leanchecker --fresh Silmaril.Wasm.Execution.ForthEngine.Step.Execution.Examples
+```
+
+### List-machine correspondence
+
+[Step.Correspondence.Thms](Step/Correspondence/Thms.lean) proves both
+directions between the [list machine](Machine/README.md) and ordinary
+memory effects. `basic_effect_iff` ranges over admissible growth choices.
+`basic_deterministic_iff` uses the oracle and the current memory maximum.
+The destination is represented again, with the exact page count, ready
+for a new operation. `basic_query` covers inspections.
+`basic_external_iff` identifies a builtin by the logical fetch, including
+a word whose preflight will fail.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Wasm.Execution.ForthEngine.Step.Correspondence.Thms'
+lake env leanchecker --fresh Silmaril.Wasm.Execution.ForthEngine.Step.Correspondence.Thms
+```

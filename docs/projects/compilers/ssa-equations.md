@@ -73,7 +73,7 @@ records the permission and the Lean tree hash.
 | `Enriched.values`, `Enriched.computations` | `EEC.Val`, `EEC.Cmp` | `Enriched.allVal`, `Enriched.allCmp` evaluate in enriched Elgot models | `EEC/Sem`, `Cat/Elgot` |
 
 Each [Freyd fragment](../../../Silmaril/SSA/CalculusInstitution/Freyd.lean)
-offers three choices of models.
+offers three choices of discrete model categories.
 
 * `.categorical` includes every indexed Elgot Freyd category in the specified
   universes and every interpretation in it.
@@ -84,13 +84,96 @@ offers three choices of models.
   `Freyd.Fragment.kleisli` and `entails_monadic` transfer consequence to
   these models.
 
-The native instances give interpretations **discrete** model categories.
-This choice leaves the internal morphisms and operations of each semantic
-category intact. `Freyd.restrict` and `Enriched.restrict` evaluate sort
+The EEC† models also form discrete categories. These choices leave the
+internal morphisms and operations of each semantic category intact.
+`Freyd.restrict` and `Enriched.restrict` evaluate sort
 images and transport instructions along equality of their interpreted
 profiles. Reduct fixes the background. In EEC† it transports the direct
 and label effects separately. Both `restrict_comp` theorems prove equality
 of the entire resulting interpretation.
+
+## Isomorphisms between interpretations
+
+Fix one distributive value category `V`. To retain changes of effect
+representation as model morphisms, use a Freyd fragment's
+`.categoricalIsos V`, `.monadicIsos V` or `.withIsos K`. Here `K` is a
+family of indexed Elgot Freyd categories on `V`.
+
+* [ModelIso](../../../Silmaril/SSA/CalculusInstitution/ModelIso.lean)
+  uses Krishnaswami's `IndexedFreyd.Equiv` from `Cat/IndexedFreyd`.
+  A `Freyd.ModelIso I J` retains the bijection at each input and
+  result, preserves parameterized iteration and takes `I` to `J`
+  by `Interp.map` from `Model/Transport`. Identity, composition and
+  inversion give a groupoid. Such arrows fix the base sorts and pure
+  instructions. Effectful instructions are transported by the bijection.
+* [ModelReduct](../../../Silmaril/SSA/CalculusInstitution/ModelReduct.lean)
+  proves `Freyd.map_restrict` by commuting profile casts with the
+  bijection. `reduct_comp` compares entire functors. `groupoids` acts
+  on both interpretations and their isomorphisms. Each reduct is faithful.
+  `Fragment.toDiscrete`
+  keeps the sentences and includes the discrete models in the groupoid.
+  `entails_discrete_iff` proves that the two choices give identical
+  consequence with premises for the same family.
+* `Fragment.kleisliIsos` compares the categorical and monadic choices.
+  `inclusionFullyFaithful` gives an inverse on each set of morphisms.
+  Monads are indexed by `ULift` to align the universes. The comparison
+  uses isomorphisms of their induced Freyd representations. It assumes
+  no reconstruction or equivalence of classes of models.
+* [ModelTransport](../../../Silmaril/SSA/CalculusInstitution/ModelTransport.lean)
+  uses Krishnaswami's transport theorems to prove satisfaction invariant
+  under these morphisms. See `ModelIso.sat_iter`, `sat_pure`, `sat_lab`,
+  `sat_region`, `sat_anf`, `sat_strict` and `sat_program`.
+  `CIsos`, `DIsos` and `lowerIsos` retain the model morphisms during
+  translation. `iterClassicIsos`, `pureClassicIsos` and
+  `labClassicIsos` support the ambient equation presentation below.
+
+`Examples.relToPowerset` uses Krishnaswami's `TypeModel.relEquiv`
+from `Model/RelMonad` as an arrow between interpretations over types.
+`different_models` proves that the two objects are distinct.
+In `reduct_not_full`, identifying two constants makes a model and its
+reduct agree after another restriction. There is no isomorphism between
+them before that restriction because they disagree on a pure equation.
+The groupoid has no arrows changing the value category or using a
+noninvertible effect map.
+
+## Equations in the ambient signature
+
+[EquationAction](../../../Silmaril/SSA/CalculusInstitution/EquationAction.lean)
+works over any signature category. Supply an `Action` that maps whole
+equations and satisfies identity and composition. Given agreement of
+inlining with reduct, `Action.classic` has **equations themselves** as
+sentences. Its model functor is unchanged. `Action.classic_entails_iff`
+allows arbitrary linked premises and conclusion to be replaced by their
+inlined equations. `Action.inst` lifts these equations with `ULift` so
+that `Action.comorphism` can compare institutions in the same universe.
+
+`Action.inline_native` makes identity-link quotation a right inverse of
+inlining. `inline_map` proves naturality under arbitrary signature maps.
+At each signature, `quotientEquiv` identifies the quotient of linked
+sentences by **identical inlined equations** with the ambient equations.
+Equality here includes the judgment and both ordered terms. It makes no
+appeal to provability or semantic equivalence.
+
+[Action](../../../Silmaril/SSA/CalculusInstitution/Action.lean) proves
+`SigMap.tm_id`, `tm_comp`, `ltm_id` and `ltm_comp` by induction on
+Krishnaswami's `Tm` and `LTm`. Contexts, stoups and instruction profiles
+can change. The term laws use heterogeneous equality. Packaging the
+judgment with the terms gives ordinary equality in `equation_id`,
+`equation_comp`, `labelEquation_id` and `labelEquation_comp`.
+
+[Inlined](../../../Silmaril/SSA/CalculusInstitution/Inlined.lean) provides
+`iterAction ε` and `labAction`. Use `Inlined.iterClassic b ε`,
+`Inlined.pureClassic b` or `Inlined.labClassic b` for small sentences.
+Choose `b = id` for categorical models or `b = MonadWorld.world` for
+monadic models. The corresponding bundled institutions are `Inlined.iter`,
+`pure` and `lab`. `Inlined.inlineIter`, `inlinePure` and `inlineLab`
+are the comorphisms from the linked presentations.
+
+`Inlined.inlineRegion` and `inlineProgram` compose lowering locally with
+inlining in the ambient label vocabulary. `Inlined.sat_program` and
+`entails_program` compare ordinary SSA with these label equations, even
+with premises. This uses the supplied dominance evidence without having
+to rename it. It does not give a substitution operation on raw programs.
 
 ## Translation and provability
 
@@ -147,8 +230,8 @@ return in the powerset monad.
 
 The native instances compare entire denotations. They do not assert
 completeness for EEC†, the pure value theory, or monadic models alone.
-Inlining preserves meaning. It does not identify distinct presentations
-as raw sentences. The EEC† signature action uses explicit maps.
+The linked sentence type retains distinct local presentations.
+The EEC† signature action uses explicit maps.
 Concurrency, assertions and program refinement require other judgments.
 
 ## Diagram models
@@ -157,7 +240,8 @@ Concurrency, assertions and program refinement require other judgments.
 categories as signatures, functors as models and natural transformations
 as model morphisms. A signature functor precomposes each model.
 `Diagram.inline` applies it directly to both parallel arrows.
-`sat_inline` compares this with reduct semantics. `valid_self_iff` uses the
+`sat_inline` compares this with reduct semantics. `Diagram.action` and
+`Diagram.inlined` give the ambient equation presentation. `valid_self_iff` uses the
 identity model to separate unequal arrows. `preserves` and `reflects`
 explain the roles of epic and monic components of diagram morphisms.
 
