@@ -36,6 +36,13 @@ namespace AnfTree
 def institution : Signature d ⥤ Room :=
   Indexed.institution d (anfTrees d) (Freyd.anfRegion.withIsos K)
 
+/-- Over the common category of normalized signatures the comparison
+is an isomorphism in the category of institutions and comorphisms. -/
+def coInsIso :
+    (show CoIns from ((anfTrees d).semantics (Freyd.anfRegion.withIsos K)).inst) ≅
+      (show CoIns from (Freyd.anfRegion.withIsos K).inst) :=
+  (anfTrees d).coInsIso _
+
 def binaryIso :
     institution d K ≅ expansion d ⋙ (Freyd.anfRegion.withIsos K).institution :=
   expansionIso d _ _
@@ -85,6 +92,13 @@ namespace StrictTree
 def institution : Signature d ⥤ Room :=
   Indexed.institution d (strictTrees d) (Freyd.strictRegion.withIsos K)
 
+/-- Over the common category of normalized signatures the comparison
+is an isomorphism in the category of institutions and comorphisms. -/
+def coInsIso :
+    (show CoIns from ((strictTrees d).semantics (Freyd.strictRegion.withIsos K)).inst) ≅
+      (show CoIns from (Freyd.strictRegion.withIsos K).inst) :=
+  (strictTrees d).coInsIso _
+
 def binaryIso :
     institution d K ≅ expansion d ⋙ (Freyd.strictRegion.withIsos K).institution :=
   expansionIso d _ _
@@ -128,5 +142,14 @@ theorem valid_iff (p : Sentence (strictTrees d).language (Profile.expand P)) :
   Freyd.lexical_linked_iff ((decode (strictTrees d) p).translate strictToRegion.equation)
 
 end StrictTree
+
+/-- Strictification preserves and reflects satisfaction, even on linked
+equations before taking a quotient by provable equality. -/
+theorem AnfTree.sat_strict {d : Dialect} {P : Signature d} {S : Sig} {Γ L : Ctx S}
+    (M : Freyd.Model K (Profile.expand P)) (f : S ⟶ Profile.expand P) (r s : AnfTree d S Γ L) :
+    ((StrictTree.institution d K).obj P).Sat M (StrictTree.equate f r.strict s.strict) ↔
+      ((AnfTree.institution d K).obj P).Sat M (AnfTree.equate f r s) := by
+  rw [StrictTree.sat_equate, AnfTree.sat_equate,
+    (M.restrict f).interp.sound_lab r.strict_eqv, (M.restrict f).interp.sound_lab s.strict_eqv]
 
 end SSA.Indexed
