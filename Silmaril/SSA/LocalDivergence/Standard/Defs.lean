@@ -2,6 +2,8 @@ module
 
 public import Silmaril.SSA.Krishnaswami.Std.EqPool.Thms
 public import Silmaril.SSA.LocalDivergence.Critical.Thms
+public import Silmaril.SSA.RefinedConcurrent.Thms
+public import Silmaril.SSA.PoolTraces.Comparison.Labels.Thms
 
 /-!
 # Standard labels and the outcomes of ghost instructions
@@ -27,5 +29,12 @@ Structural pool operations need no additional test. -/
 def Allowed : (thrSigF A (Fml A) (model A).sig).Act → Prop
   | ⟨.inl k, v⟩ => ∀ w, FiniteInhale w ⟨k, v⟩
   | _ => True
+
+variable {Γ : Ctx sig} {l : sig.LTy} {P : sig.CTy}
+
+/-- A syntactic test on each inhale annotation, including inside a child
+and beneath a binder. Both its reply and its resource count. -/
+def FiniteGhosts (t : CTm (thr A) Γ l P) : Prop :=
+  RefinedConcurrent.EveryInhale (fun U => ∀ γ w, (inhaleSet (U.fam γ) w).Finite) t
 
 end SSA.LocalDivergence.Standard
