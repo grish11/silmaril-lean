@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Calculi.SSABridge.Labels.Thms
+public import Silmaril.Calculi.SSABridge.Refinement.Thms
 public import Silmaril.Calculi.SSABridge.Examples.Defs
 public import Silmaril.Calculi.SSABridge.Regions.Thms
 public import Silmaril.Calculi.SSABridge.Fragments.Thms
@@ -43,5 +44,40 @@ theorem older_eval {α σ : Type} (A B : S.Ty)
   refine (recordRegion_eval_iff _ (bound := fun i => env i.val) (fun _ => rfl)).2 ⟨by simp, ?_⟩
   rw [older_code]
   exact .inl (.inr .bv)
+
+variable {N W : Type} [DecidableEq N] [Infinite N] [SSA.NomSepAlg N W]
+  (I : SSA.Ref.Model N S W) (f g : S.EOp)
+
+theorem joinActions_code : Parallel.lower (joinActions I f g) = some (joinCode f g) := rfl
+
+theorem joinActions_tree :
+    ∃ d : Isotope.Parallel.Derivation (Op S) .nil (context [S.esrc f, S.esrc g]) (joinCode f g)
+        (typeCode (.prod (S.etrg f) (S.etrg g))),
+      ∀ γ : I.env [S.esrc f, S.esrc g], Parallel.evaluate I d (Parallel.environment I γ) =
+        Parallel.packTree I (A := .prod (S.etrg f) (S.etrg g))
+          (I.sch.inter (I.act f γ.2) (I.act g γ.1.2)) := by
+  obtain ⟨d, h⟩ := Parallel.lower_den I (joinActions I f g) (joinActions_code I f g)
+  refine ⟨d, fun γ => (h γ).trans ?_⟩
+  simp [Parallel.source, joinActions, SSA.Ref.RTm.den, SSA.Ref.Model.val, SSA.Ref.Model.var, SSA.Tree.bind_ret]
+
+variable {A B : S.Ty} (p : SSA.Ref.Assn I [B, A])
+
+theorem watch_lower : Parallel.lower (watch I p) = none := rfl
+
+theorem watch_code : (Parallel.compile I (watch I p)).term =
+    .let₁ (.op (.ghost (.observe p)) (.pair .unit (.bv 0))) (.bv 0) := rfl
+
+theorem watch_tree (γ : I.env [A]) :
+    Parallel.run I (Parallel.compile I (watch I p)) γ = I.observe B (p.fam γ) := by
+  rw [Parallel.compile_region]
+  simp [watch, SSA.Ref.RTm.den, SSA.Ref.Model.val, SSA.Ref.Model.var, SSA.Tree.bind_ret]
+
+/-- Removing the only input changes the assertion's captured context. -/
+theorem watch_subst_distinct (q : SSA.Ref.Assn I [B, .unit]) :
+    let σ := (SSA.Subst.id ([] : SSA.Ctx S)).cons .unit
+    (Parallel.compile I ((watch I q).subst σ)).term ≠
+      (Parallel.substitute I σ (Parallel.compile I (watch I q))).term := by
+  intro σ h
+  cases h
 
 end Silmaril.Calculi.SSABridge.Examples

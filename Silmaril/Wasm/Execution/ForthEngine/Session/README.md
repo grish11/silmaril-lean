@@ -102,3 +102,81 @@ open ForthEngine.Session Linked
 #eval (run? neverFail 500 (ForthLinked.modInst 0 1) (Counter.store 0)
   (Counter.queries.map encode)).map Prod.snd
 ```
+
+## Resident Forth commands and control flow
+
+[Engine.Defs](Engine/Defs.lean) exposes the ten regular commands and the
+optional initializer. `Cmd.basic` accepts a `Step.Basic` command.
+`Cmd.encode` supplies the export name and arguments in declaration order.
+`run` takes an unsigned i32 budget. `drive` has no budget. The module's
+function indices start after its imports. Its fresh function addresses start
+after the existing functions in the store.
+
+* [Invocation](Invocation.lean) restores the empty caller frame in the
+  exact store-bearing outcome of a named activation.
+* [Engine.Loops](Engine/Loops.lean) derives the required step signature
+  and result classification from Core typing. `run_iff` and `drive_iff`
+  compare the actual loop exports with the call-counted
+  [loop semantics](../Run/Spec.lean). `slice_iff` permits an arbitrary
+  bounded slice followed by a fresh drive activation if the slice pauses.
+* [Engine.Thms](Engine/Thms.lean) lifts an independent semantics of basic
+  commands through both loops and client calls. `direct_iff` needs no
+  contract on the installed step function. Its basic commands are Core
+  invocations. `lift_exact` also transports an independent state relation
+  given correctness of the basic commands and the optional initializer.
+* [Engine.Examples](Engine/Examples.lean) runs the
+  [stateful loop fixture](../Run/Examples/Defs.lean) through a pause, halt,
+  negative status, trap and a later call.
+
+These loop theorems apply to any Core profile with host transitions disabled
+or a type-preserving, progressing host satisfying `HostOk`. They identify
+finite outcomes without requiring a finite answer to every request.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthEngine.Session.Engine.Examples"
+```
+
+```lean
+import Silmaril.Wasm.Execution.ForthEngine.Session.Engine.Examples
+
+open Silmaril.Wasm.Execution.ForthEngine.Session
+#eval trace? Silmaril.Wasm.SingleThreaded.neverFail 16 256 Engine.Examples.input
+  (Engine.Examples.commands.map Engine.Cmd.encode)
+```
+
+## Emission, entry and registration
+
+[Engine.Startup](Engine/Startup.lean) connects a successful `Module.emit`
+and named word resolution in a well-typed store to exact binary read-back,
+a loaded instance, and the [prepared state](Engine/Prepared.lean).
+`prepared` also applies to any successful load of the built module.
+x60prepared_of_ready hb h ok words` accepts Core initialization, a well-typed
+post-store and installed words without a separate dictionary.
+There is no start function. In registered mode, word slots start null.
+`Prepared.initialize_iff` identifies the full post-store of the first
+named call. `repeated_init_iff` proves that every positive number of
+consecutive calls to that export has the same effect as one. Direct mode
+rejects initialization without changing the store.
+
+[Engine.Requests](Engine/Requests.lean) proves that the command grammar
+and mode describe all admitted requests. A wrong name, arity or value
+type produces a rejection before entry. `Interface.after` preserves the
+bindings through any completed call. `engine_exact` lifts a basic-command
+simulation and an invariant preserved by installation. `client_exact`
+extends the result to arbitrary [raw requests](Engine/Client.lean).
+
+The [executable check](Engine/Smoke.lean) decodes the emitted bytes and
+uses one instance per mode. It tests bad requests, repeated initialization,
+an underflow, retry at the same PC, pause, halt and reset. The guards
+compare all replies, including the i64 result of `peek`.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthEngine.Session.Engine.Startup +Silmaril.Wasm.Execution.ForthEngine.Session.Engine.Smoke"
+```
+
+```lean
+import Silmaril.Wasm.Execution.ForthEngine.Session.Engine.Smoke
+
+open Silmaril.Wasm.Execution.ForthEngine.Session.Engine
+#eval Smoke.exercise true
+```
