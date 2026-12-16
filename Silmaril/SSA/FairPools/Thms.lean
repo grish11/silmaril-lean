@@ -4,6 +4,7 @@ public import Silmaril.SSA.FairPools.Defs
 import Silmaril.Proofs.SSA.FairPools.Scheduling
 import Silmaril.Proofs.SSA.FairPools.Realization
 import Silmaril.Proofs.SSA.FairPools.Growth
+import Silmaril.Proofs.SSA.FairPools.Finite
 
 /-!
 # Fair growing pools in Neel Krishnaswami's concurrent SSA
@@ -43,5 +44,44 @@ theorem ageing_starvation :
     ∃ a z, Ageing (fun n => Finset.range (n + 2)) growing a z ∧
       Often (fun n => 0 ∈ growing n) ∧ (∀ n, a n ≠ 0) :=
   Proofs.starvation
+
+/-- Arbitrary finite traces of enabled decisions can be replayed. -/
+theorem allowed_iff {l : List (Finset ι × ι)} : Allowed m l ↔ ∀ b ∈ l, b.2 ∈ b.1 :=
+  Proofs.allowed
+
+/-! ## Adequacy for the original scheduler -/
+
+open Nom
+universe u
+
+variable {A : Type u} [DecidableEq A] [Infinite A] {S : ActSig.{u}} {W X : Type u}
+  [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [NomSepAlg A W] [Nominal A X]
+  {M : Machine A S W} {s t : St A S X} {w v : W} {i : Thr A} {B : Finset A}
+  {c d : St A S X × W} {l : List (Finset (Thr A) × Thr A)} {x : X}
+
+/-- Forgetting the id gives exactly Krishnaswami's pool steps. -/
+theorem poolStep_iff : M.PoolStep s w B t v ↔ ∃ i, Round M (s,w) i B (t,v) :=
+  ⟨Proofs.step_round, fun ⟨_, r⟩ => Proofs.round_step r⟩
+
+theorem History.allowed (h : History M c l B d) (m : Mode) : Allowed m l :=
+  allowed_iff.2 (Proofs.history_ok h)
+
+theorem selects_iff : Selects M m c t v i ↔ M.PoolReaches c.1 c.2 t v ∧ t.Enabled i :=
+  Proofs.selects
+
+/-- Exact bound names, result and final world at the pool level. -/
+theorem exits_iff : Exits M m (s,w) B x v ↔ M.PoolExits s w B x v :=
+  Proofs.exits
+
+theorem faults_iff : Faults M m (s,w) ↔ M.PoolFaults s w :=
+  Proofs.faults
+
+/-- At the tree level the results agree modulo Krishnaswami's binding of fresh names. -/
+theorem exitsTo_run_iff (hE : M.Equivariant) {o : Res A (X × W)} :
+    M.withSched.ExitsTo (run s) w o ↔ ∃ B x v, Exits M m (s,w) B x v ∧ o = Res.mk B (x,v) := by
+  simp only [exits_iff, Machine.exitsTo_run_iff hE]
+
+theorem faults_run_iff (hE : M.Equivariant) : Faults M m (s,w) ↔ M.withSched.Faults (run s) w :=
+  faults_iff.trans (Machine.faults_run_iff hE).symm
 
 end SSA.FairPools

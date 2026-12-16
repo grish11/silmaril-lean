@@ -75,4 +75,80 @@ enabled and one more is added on each turn. -/
 def growing (n : ℕ) : Finset ℕ :=
   if n % 2 = 0 then Finset.range (n + 2) else (Finset.range (n + 2)).erase 0
 
+/-! ## Finite prefixes and the operational pool handler -/
+
+/-- Extend the finite priority table before choosing the next id. -/
+def Mode.remember (m : Mode) (seen enabled : Finset ι) : Finset ι :=
+  match m with
+  | .weak => enabled
+  | .strong => seen ∪ enabled
+
+/-- Each recorded choice uses the same local rule as `Scheduled`. -/
+def Permits (mode : Mode) (seen : Finset ι) (t : ℕ) (d : ι → ℕ) :
+    List (Finset ι × ι) → Prop
+  | [] => True
+  | (s, i) :: xs =>
+    let keep := mode.remember seen s
+    Least s d i ∧ ∃ delay, Permits mode keep (t+1) (update keep t d i delay) xs
+
+/-- A possible finite record of the scheduler, with arbitrary initial deadlines. -/
+def Allowed (mode : Mode) (xs : List (Finset ι × ι)) : Prop :=
+  ∃ d, Permits mode ∅ 0 d xs
+
+open Nom
+universe u
+
+variable {A : Type u} [DecidableEq A] [Infinite A] {S : ActSig.{u}} {W X : Type u}
+  [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [NomSepAlg A W] [Nominal A X]
+  (M : Machine A S W)
+
+/-- One original scheduler turn, retaining the chosen thread and fresh names. -/
+def Round (c : St A S X × W) (i : Thr A) (B : Finset A) (c' : St A S X × W) : Prop :=
+  i ∈ c.1.enabled ∧ Disjoint B (supp c.1) ∧
+    M.withSched.Exits (turn c.1 i) c.2 B (Sum.inr c'.1) c'.2
+
+/-- Completed turns with their availability and choice history, endpoint and bound names. -/
+inductive History : St A S X × W → List (Finset (Thr A) × Thr A) →
+    Finset A → St A S X × W → Prop
+  | nil (c) : History c [] ∅ c
+  | cons {c d e i B K xs} : Round M c i B d → History d xs K e →
+      History c ((c.1.enabled, i) :: xs) (B ∪ K) e
+
+/-- Infinitely many completed turns of the source pool. -/
+def Path (c : St A S X × W) (p : ℕ → St A S X × W) (a : ℕ → Thr A) : Prop :=
+  p 0 = c ∧ ∀ n, ∃ B, Round M (p n) (a n) B (p (n+1))
+
+def FairPath (m : Mode) (c : St A S X × W) : Prop :=
+  ∃ p a, Path M c p a ∧ m.fair (fun n i => i ∈ (p n).1.enabled) a
+
+/-- A finite outcome after legal deadline choices. -/
+def Exits (m : Mode) (c : St A S X × W) (B : Finset A) (x : X) (w : W) : Prop :=
+  ∃ xs s, History M c xs B (s, w) ∧ Allowed m xs ∧ s.Done x
+
+/-- Include the last, non-returning choice in the priority check. -/
+def Selects (m : Mode) (c : St A S X × W) (s : St A S X) (w : W) (i : Thr A) : Prop :=
+  ∃ xs B, History M c xs B (s, w) ∧ Allowed m (xs ++ [(s.enabled, i)])
+
+def Faults (m : Mode) (c : St A S X × W) : Prop :=
+  ∃ s w i, Selects M m c s w i ∧ M.withSched.Faults (turn s i) w
+
+/-- A reachable divergent turn, independent of a schedule policy. -/
+def ReachesBottom (c : St A S X × W) : Prop :=
+  ∃ s w i, M.PoolReaches c.1 c.2 s w ∧ s.tree i = some ⊥
+
+/-- Divergence of the operational handler. A turn itself can diverge
+before another scheduling decision is made. -/
+def Diverges (m : Mode) (c : St A S X × W) : Prop :=
+  (∃ s w i, Selects M m c s w i ∧ M.withSched.Diverges (turn s i) w) ∨
+    ∃ p a, Path M c p a ∧ Scheduled m (fun n => (p n).1.enabled) a
+
+open Classical in
+/-- Outcome semantics of the deadline handler. Uses the same two option
+layers as Krishnaswami's `Machine.out`. Delay choice is nondeterministic. -/
+noncomputable def runFair (m : Mode) (s : St A S X) (w : W) :
+    Option (Set (Option (Res A (X × W)))) :=
+  if Faults M m (s, w) then none
+  else some {v | (∃ B x w', Exits M m (s, w) B x w' ∧ v = some (Res.mk B (x, w'))) ∨
+    (Diverges M m (s, w) ∧ v = none)}
+
 end SSA.FairPools
