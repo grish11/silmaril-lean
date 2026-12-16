@@ -33,6 +33,11 @@ namespace Sources
   change reader (Blob.ofBytes data).out = _ ↔ _
   rw [Blob.out_ofBytes]
 
+theorem valid_iff : Valid (Sources reader) (Blob.ofBytes data) ↔ (reader data).isSome := by
+  rw [Option.isSome_iff_exists]
+  exact ⟨fun ⟨s, h⟩ => ⟨s.value, (mem_iff s).1 h⟩,
+    fun ⟨x, h⟩ => ⟨⟨⟨x⟩, (mem_iff _).2 h⟩⟩⟩
+
 instance : Header.Images (Snapshot reader) (Sources reader) where
   commutes s b :=
     ⟨fun h => ⟨⟨b.out, s.value, h⟩, rfl, (Blob.ofBytes_out b).symm⟩,
@@ -59,9 +64,11 @@ theorem reads_iff (s : S) (x : α) : Reads reader s x ↔ reader (Blob.bytes s) 
   letI := Image.ofFn (id : α → α)
   readBoth_iff s (show CanonImage x x from ⟨rfl, id⟩)
 
-theorem reads_iff_image (s : S) (x : α) :
+theorem reads_iff_image {U : Type} [Blob.Image U] [Blob.Canon U] (s : U) (x : α) :
     Reads reader s x ↔ (image reader).IsImage x (Blob.toBlob s) :=
-  (reads_iff s x).trans (mem_iff (Sources.mk (reader := reader) x)).symm
+  letI := Image.ofFn (id : α → α)
+  (readBoth_iff_at (Canon.image s) (show CanonImage x x from ⟨rfl, id⟩)).trans
+    (ReadRange.ofPartial_at _)
 
 theorem reads_sources (s : Sources reader) (hs : Blob.HasImage s) : Reads reader s s.value :=
   letI := Image.ofFn (id : α → α)

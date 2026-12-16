@@ -41,7 +41,7 @@ theorem PayloadSnapshot.size_eq {code : Nat} (s : PayloadSnapshot code) :
   ((payload?_iff _ _ _).mp s.accepted).2.1
 
 /-- Install locally when a fixed width is needed. The default measure uses the buffer size. -/
-@[instance_reducible] def payloadSized (code : Nat) : Blob.Sized (PayloadSnapshot code) :=
+@[expose, instance_reducible] def payloadSized (code : Nat) : Blob.Sized (PayloadSnapshot code) :=
   Blob.Sized.ofBytes _ PayloadSnapshot.size_eq
 
 namespace RecordSnapshot
