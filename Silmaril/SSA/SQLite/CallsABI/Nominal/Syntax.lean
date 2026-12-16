@@ -38,6 +38,12 @@ abbrev iterSig (b : Body) : _root_.SSA.Sig where
   esrc site := site.decl.sig.src site.wf
   etrg site := site.decl.sig.trg site.wf
 
+/-- Apply the primitive only to operands at its nominal source type. -/
+def Site.app (site : Site b) {Γ : _root_.SSA.Ctx (iterSig b)}
+    (a : _root_.SSA.Tm (iterSig b) .imp Γ (site.decl.sig.src site.wf)) :
+    _root_.SSA.Tm (iterSig b) .imp Γ (site.decl.sig.trg site.wf) :=
+  @_root_.SSA.Tm.eop (iterSig b) Γ site a
+
 /-- One tuple of parameters in source order and exactly the declared result. -/
 abbrev Body.Term (b : Body) (wf : b.WF) :=
   _root_.SSA.Tm (iterSig b) .imp [b.self.sig.src wf.2.2.2.1] (b.self.sig.trg wf.2.2.2.1)
