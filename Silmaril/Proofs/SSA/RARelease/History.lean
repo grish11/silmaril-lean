@@ -79,8 +79,8 @@ theorem sorted (run : Batch h es l) : es.Pairwise (fun e d => e.view.ts < d.view
   | nil => exact .nil
   | cons w tail ih => exact .cons (fun _ mem => after tail (reader w) mem) ih
 
-theorem unique (a : Batch h es l) (b : Batch k fs l) (eq : RADKL.Unchanged n h k) :
-    es = fs := by
+theorem unique_hist {u} (a : Batch h es l) (b : Batch k fs u)
+    (eq : RADKL.Unchanged n h k) (post : RADKL.Unchanged n l u) : es = fs := by
   let R := fun (d e : Event n V) => d.view.ts < e.view.ts
   have : Std.Antisymm R := ⟨fun _ _ u v => (not_lt_of_ge u.le v).elim⟩
   have : Std.Irrefl R := ⟨fun _ => lt_irrefl _⟩
@@ -88,6 +88,9 @@ theorem unique (a : Batch h es l) (b : Batch k fs l) (eq : RADKL.Unchanged n h k
   intro d
   rw [delta a, delta b]
   unfold Has
-  rw [eq _ (ne_of_lt d.loc.isLt)]
+  rw [eq _ (ne_of_lt d.loc.isLt), post _ (ne_of_lt d.loc.isLt)]
+
+theorem unique (a : Batch h es l) (b : Batch k fs l) (eq : RADKL.Unchanged n h k) :
+    es = fs := unique_hist a b eq (fun _ _ => rfl)
 
 end SSA.RARelease.Proofs

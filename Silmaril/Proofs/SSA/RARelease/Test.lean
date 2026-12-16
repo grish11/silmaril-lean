@@ -44,7 +44,7 @@ private theorem test_batch (rep : Represents (spaced μ) μ b h) (ws : List (Fin
     obtain ⟨es, l, eq, run⟩ := can_emit (keeps (owns rep) w) ws
     exact ⟨_ :: es, l, by simp [Event.op, eq], .cons w run, RA.View.set_ts_self ..⟩
 
-private theorem first {e : Event n V} (rb : Represents c μ b h) (w : Adds h e k) :
+theorem first {e : Event n V} (rb : Represents c μ b h) (w : Adds h e k) :
     (encodeView c b).ts e.loc.val < e.time ∧
       ∀ j : Fin n, j ≠ e.loc → (encodeView c b).ts j.val = e.view.ts j.val := by
   obtain ⟨U, _, key, _, lt, _, pub, _⟩ := w
