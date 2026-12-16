@@ -25,7 +25,9 @@ outside the vocabulary of the signature.
 
 ## Criterion and construction
 
-Import [KleisliImageModels](../../../Silmaril/SSA/CalculusInstitution/KleisliImageModels.lean).
+Import [KleisliImage](../../../Silmaril/SSA/CalculusInstitution/KleisliImage.lean)
+for the complete API, or [KleisliImageModels](../../../Silmaril/SSA/CalculusInstitution/KleisliImageModels.lean)
+for the basic criterion.
 Names below are relative to
 `Silmaril.SSA.CalculusInstitution.Freyd.KleisliImage`.
 
@@ -74,6 +76,30 @@ Freyd background. It needs neither an EEC† presentation nor closure
 of the value category. The background comparison allows a computation
 universe different from that of pure maps. The institution inclusion
 itself uses the same hom universe on both sides.
+
+## Adjoint formulation and uniqueness
+
+[KleisliImageAdjunction](../../../Silmaril/SSA/CalculusInstitution/KleisliImageAdjunction.lean)
+forms the ordinary category `Effects K` using Krishnaswami's
+composition. The pure functor `J K` is the identity on objects.
+**A model is in the image exactly when this functor has a right
+adjoint**, by `essImage_iff_leftAdjoint`. The underlying equivalence
+`isLeftAdjoint_iff` works without iteration. It does not require
+faithfulness of the pure functor.
+
+`ofAdjunction` transposes computations into pure maps. In the other
+direction, `Representation.adjunction` has the original representing
+bijections for its hom equivalence and the generic computations for
+its counit. `adjunctionMonadIso` identifies its induced Mathlib monad
+with the one from the Kleisli triple by identity components.
+
+For two choices `r` and `s`, [changeIso](../../../Silmaril/SSA/CalculusInstitution/KleisliImageChoice.lean)
+encodes each generic computation of `r` in `s`. It is the **unique**
+monad isomorphism intertwining the encodings. `change_natural` covers
+all effectful arrows. `changeIso_self` and `changeIso_comp` give the
+identity and composition laws. `change_strength`, `change_dagger`
+and `change_iter` show that changing representatives preserves all
+three operations. Uniqueness is relative to the encodings.
 
 ## Reconstructing a whole model groupoid
 
@@ -168,6 +194,35 @@ number of effectful instructions with profile `1 → 0`. A pure
 instruction with that profile makes the groupoid empty by
 `Examples.impossible_pure`. Failure of essential surjectivity concerns
 backgrounds. It does not by itself separate the equational theories.
+
+## Essential surjectivity over an arbitrary base
+
+[KleisliImageSurjectivity](../../../Silmaril/SSA/CalculusInstitution/KleisliImageSurjectivity.lean)
+characterizes the comparison on the **whole** groupoid at a signature.
+Call an effect category thin when each computation hom-set has at
+most one element. Iteration supplies an element even at profiles
+without a pure map, by looping on the right injection. In a thin
+effect category the terminal value object therefore represents every
+result.
+
+* `sequences_representable_iff` says that the sequence construction
+  is representable exactly when its input is thin.
+* `essSurj_iff` and `isEquivalence_iff` say that the inclusion covers
+  all models exactly when the background of **every** interpretation
+  is thin. The necessity proof lifts each interpretation to constant
+  sequences of primitives. Sufficiency uses `thinRepresentation`.
+* Given one interpretation, `essSurj_iff_of_model` removes the
+  vocabulary from the criterion. Keep its pure primitives and use the
+  continuing loop for every effectful primitive in any background.
+  Hence every indexed Elgot Freyd background on that base in the
+  allowed hom universe must be thin.
+* `essSurj_of_unit_to_zero` gives a positive case. A pure map
+  `1 → 0` implies thinness by Krishnaswami's `hom_ext_of_zero`.
+  `essSurj_map` transports surjectivity forward along signature maps.
+
+Thinness is **not** necessary for one model to be in the image.
+`Examples.adjoint_contrast` proves that the pure functor has a right
+adjoint for relations and has none for stationary sequences of relations.
 
 ## Checks
 
