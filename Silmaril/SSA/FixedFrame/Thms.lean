@@ -43,6 +43,26 @@ theorem beside_of_agreeNom (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAl
 
 variable {h k u r : W} {L L' : Tree S.R X → W → Prop} {J : Tree S.R Y → W → Prop}
 
+/-- Reflexivity on the class of threads with a persistent invariant at the given part. -/
+theorem Beside.refl (hL : M.PersInv L) (hc : L c h) (s : Finset 𝔸) : Beside M s c c h := by
+  intro Y _ J hJ t k u r w ht hu hw D _ _ _
+  have hf : FaultFree M D c t w := fun _ _ _ hr => hr.safe hL hJ hc ht hu hw
+  exact ⟨hf, hf, fun _ => Iff.rfl, Iff.rfl⟩
+
+/-- The order in which two alternatives are compared is immaterial. -/
+theorem Beside.symm {s : Finset 𝔸} (ha : Beside M s c c' h) : Beside M s c' c h := by
+  intro Y _ J hJ t k u r w ht hu hw D hs st sw
+  have p := ha hJ ht hu hw hs st sw
+  exact ⟨p.safe', p.safe, fun o => (p.exits o).symm, p.div.symm⟩
+
+/-- Two successive replacements at the same part and name bound compose. -/
+theorem Beside.trans {s : Finset 𝔸} {c'' : Tree S.R X}
+    (ha : Beside M s c c' h) (hb : Beside M s c' c'' h) : Beside M s c c'' h := by
+  intro Y _ J hJ t k u r w ht hu hw D hs st sw
+  have p := ha hJ ht hu hw hs st sw
+  have q := hb hJ ht hu hw hs st sw
+  exact ⟨p.safe, q.safe', fun o => (p.exits o).trans (q.exits o), p.div.trans q.div⟩
+
 /-- Pointwise §7.4(c). Equality at the initial combined world suffices for this pool.
 The two local invariants may differ. Only the alternatives must be unblocked. -/
 theorem par_congr_at (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)

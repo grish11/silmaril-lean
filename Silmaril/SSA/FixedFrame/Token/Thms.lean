@@ -49,8 +49,8 @@ The pool outcomes still agree, since the other thread diverges. -/
 theorem take_progress (D : Finset 𝔸) :
     ¬ (mach 𝔸).Faults takeT Tok.absent ∧ PoolAgree (mach 𝔸) D ⊥ takeT freeBot takeT Tok.held ∧
       (mach 𝔸).PReaches D freeBot takeT Tok.held ⊥ (Tree.ret PUnit.unit) Tok.held ∧
-      ¬ (mach 𝔸).PReaches D (⊥ : Tree sig.{u}.R PUnit.{u + 1}) takeT Tok.held
-        ⊥ (Tree.ret PUnit.unit) Tok.held :=
+      ∀ c w, ¬ (mach 𝔸).PReaches D (⊥ : Tree sig.{u}.R PUnit.{u + 1}) takeT Tok.held
+        c (Tree.ret PUnit.unit) w :=
   Proofs.take_progress D
 
 end SSA.FixedFrame.Token
