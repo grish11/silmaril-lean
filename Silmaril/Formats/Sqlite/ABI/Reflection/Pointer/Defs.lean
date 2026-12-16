@@ -19,8 +19,26 @@ instance (a : Alias) : HasPointerInfo (Stable.Typedef a) := ⟨a.atom.info⟩
 instance (h : Handle) : HasPointerInfo (Stable.Opaque h) := ⟨.unknown⟩
 
 /-- Classification of the base object only. Allocated flexible tails are outside it. -/
-instance (m : Member) : HasPointerInfo (Object m) :=
+instance (priority := low - 1) (m : Member) : HasPointerInfo (Object m) :=
   ⟨PointerMeta.ofTy Atom.info (m.ty id)⟩
+
+/-- Use the supplied element count only for a flexible member. The caller
+must establish the count separately from the base object layout. -/
+def Member.payloadInfo (m : Member) (count : Nat) : PointerMeta.Info :=
+  match m with
+  | .flex a => a.info.array count
+  | _ => pointerInfo (Object m)
+
+theorem Member.payloadInfo_zero (m : Member) :
+    m.payloadInfo 0 = pointerInfo (Object m) := by cases m <;> rfl
+
+theorem Member.payloadInfo_succ (a : Atom) (n : Nat) :
+    (Member.flex a).payloadInfo (n + 1) = a.info.nested := rfl
+
+theorem Member.valueTail_free_iff (n : Nat) :
+    (Member.flex Handle.value.pointer).payloadInfo n = .free ↔ n = 0 := by
+  cases n <;> simp [payloadInfo, Handle.pointer, Atom.info, PointerMeta.Info.array,
+    PointerMeta.Info.nested]
 
 instance (a : Atom) [p : PointerDecl (Object a)] : PointerDecl (Object (Member.atom a)) :=
   ⟨p.target?, p.nullable?⟩

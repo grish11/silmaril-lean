@@ -31,6 +31,10 @@ abbrev Field.of {K : Type} (x : K) [d : Declaration K] [p : HasPointerInfo (Obje
     (ok : ∀ f, p.info = PointerMeta.ofTree Atom.info (d.tree x f))
     (target : Option Pointee := none) : Field := ⟨K, x, d, p, target, ok⟩
 
+/-- Access a symbolic declaration at a dynamic index without a value or a cast. -/
+def Field.pointer? (f : Field) : Option (PointerDecl f.type) :=
+  if f.pointers.info == .direct then some ⟨f.pointee?.map Pointee.type, none⟩ else none
+
 def Field.tree (f : Field) (storage : Atom → Layout) : Tree Atom :=
   f.declaration.tree f.code storage
 

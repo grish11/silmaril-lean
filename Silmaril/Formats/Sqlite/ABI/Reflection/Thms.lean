@@ -23,6 +23,14 @@ theorem aggregate_placement (r : Aggregate) (p : Profile A ι) [ABI.Aligned p.ab
 theorem handle_target (h : Handle) :
     h.pointer.pointee? = some (.opaque h) := by cases h <;> decide +kernel
 
+theorem Field.pointer?_ptr (s : String) :
+    (Field.atom (.ptr s)).pointer? = some (inferInstance : PointerDecl (Object (Atom.ptr s))) :=
+  rfl
+
+theorem Field.pointer?_callback (sig : String) :
+    (Field.atom (.callback sig)).pointer? =
+      some (inferInstance : PointerDecl (Object (Atom.callback sig))) := rfl
+
 theorem callback_target (sig : String) :
     PointerDecl.target? (Object (Atom.callback sig)) = some (FunctionType sig) := rfl
 

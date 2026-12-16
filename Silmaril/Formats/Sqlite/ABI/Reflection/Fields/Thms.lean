@@ -15,7 +15,7 @@ variable [Declaration K] (x : K) [r : Reflected x]
 instance : PointerMeta.FullIn abi (Object x) Atom := Proofs.SqliteReflection.fullIn abi x
 
 instance : PointerMeta.Full (Object x) Atom :=
-  ⟨(Proofs.SqliteReflection.fullIn sysv x).agrees⟩
+  Proofs.SqliteReflection.fullIn sysv x
 
 /-- The equality preserves all nested names as well as leaf identities and storage. -/
 theorem tree_eq : treeIn abi (Object x) = r.members.tree r.kind r.label (ABI.field abi) :=

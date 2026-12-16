@@ -62,6 +62,6 @@ private theorem agrees (ms : Members) (T : Type) (k : CLayout.Kind) (t : LayoutT
 public theorem fullIn [Declaration K] (x : K) [r : Reflected x] : FullIn abi (Object x) Atom := by
   have h := tree_summary r.members r.kind r.label (ABI.field abi)
   rw [← r.eq] at h
-  exact ⟨agrees abi r.members (Object x) _ _ (group x (ABI.field abi)) h⟩
+  exact FullIn.ofAgrees abi (Object x) Atom (agrees abi r.members (Object x) _ _ (group x (ABI.field abi)) h)
 
 end Silmaril.Proofs.SqliteReflection

@@ -90,6 +90,12 @@ instance : (v : V35300.Variant) → Reflected v
     let p4 := Field.of V35300.Variant.p4 (fun _ => rfl)
     ⟨.struct, InternalStruct.vdbeOp.cName, instructionMembers p4, instructionMembers_tree p4⟩
 
+instance (s : PublicStruct) : CReflect.StructLike (Object (Aggregate.header s)) :=
+  ⟨(membersOf (Aggregate.header s)).slots⟩
+instance (s : InternalStruct) : CReflect.StructLike (Object (Aggregate.internal s)) :=
+  ⟨(membersOf (Aggregate.internal s)).slots⟩
+instance (t : MethodTable) : CReflect.StructLike (Object t) := ⟨(membersOf t).slots⟩
+
 instance (s : PublicStruct) : CReflect.StructLike (Stable.Struct s) := ⟨(membersOf s).slots⟩
 instance (s : InternalStruct) : CReflect.StructLike (V35401.Struct s) := ⟨(membersOf s).slots⟩
 instance : CReflect.StructLike V35300.Backup := ⟨(membersOf V35300.Variant.backup).slots⟩
