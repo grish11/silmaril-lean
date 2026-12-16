@@ -2,7 +2,9 @@ module
 
 public import Silmaril.SSA.MergeRuns.Defs
 public import Silmaril.SSA.Krishnaswami.Par.Acts.Thms
+public import Silmaril.SSA.Krishnaswami.Par.GhostMoves.Thms
 import Silmaril.Proofs.SSA.MergeRuns.Trace
+import Silmaril.Proofs.SSA.MergeRuns.Room
 
 /-!
 # Merging actual runs beside changing frames
@@ -75,5 +77,57 @@ theorem trace_iff [MulAction (FinPerm 𝔸) E.Q] (hI : M.NoInvent) (hW : NomSepA
         Cov E.Fits hs qs :=
   ⟨fun t => ⟨t.path hj hc, t.walk, t.runs.disjoint, t.runs.names_disjoint, t.covers⟩,
     fun ⟨p, a, hb, hn, cv⟩ => replay hI hW g p a hb hn cv⟩
+
+/-- Necessary and sufficient to drop the middle part of a triple for **all**
+finite frame lists. Necessity uses the common compatible frame `emp`. -/
+theorem drop_iff {V : Type*} [SepAlg V] (l m r : V) :
+    (∀ gs, Cov (fun h g => g ∈ room h) [l, m, r] gs → Cov (fun h g => g ∈ room h) [l, r] gs) ↔
+      room m ⊆ room l ∨ room m ⊆ room r :=
+  Proofs.drop_iff l m r
+
+/-- Insertion only needs frames fitting both endpoints to fit the middle part.
+Either inclusion in the second line of §7.5 implies this sharp condition. -/
+theorem insert_iff {V : Type*} [SepAlg V] (l m r : V) :
+    (∀ gs, Cov (fun h g => g ∈ room h) [l, r] gs → Cov (fun h g => g ∈ room h) [l, m, r] gs) ↔
+      room l ∩ room r ⊆ room m :=
+  Proofs.insert_iff l m r
+
+variable {pre tl : List W} {l m n : W}
+
+/-- Replace the finite thread path, preserving the exact environment walk,
+name totals and residual configuration. The original run need not be safe. -/
+theorem Trace.replace [MulAction (FinPerm 𝔸) E.Q] (t : Trace M E D c h q B N e k r hs qs ms)
+    (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W) (g : AKnown E D d h q)
+    {xs : List W} (p : Path M d h B e k xs) (cv : Cov E.Fits xs qs) :
+    Trace M E D d h q B N e k r xs qs ms :=
+  replay hI hW g p t.walk t.runs.disjoint t.runs.names_disjoint cv
+
+/-- §7.5, first line, inside any prefix and suffix of an actual run. -/
+theorem Trace.drop [MulAction (FinPerm 𝔸) E.Q]
+    (t : Trace M E D c h q B N e k r (pre ++ l :: m :: n :: tl) qs ms)
+    (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W) (g : AKnown E D d h q)
+    (p : Path M d h B e k (pre ++ l :: n :: tl)) (le : room m ⊆ room l ∨ room m ⊆ room n) :
+    Trace M E D d h q B N e k r (pre ++ l :: n :: tl) qs ms :=
+  t.replace hI hW g p (Proofs.drop_cov E.frame le t.covers)
+
+/-- §7.5, second line, with the sharp intersection condition. -/
+theorem Trace.insert [MulAction (FinPerm 𝔸) E.Q]
+    (t : Trace M E D c h q B N e k r (pre ++ l :: n :: tl) qs ms)
+    (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W) (g : AKnown E D d h q)
+    (p : Path M d h B e k (pre ++ l :: m :: n :: tl)) (ge : room l ∩ room n ⊆ room m) :
+    Trace M E D d h q B N e k r (pre ++ l :: m :: n :: tl) qs ms :=
+  t.replace hI hW g p (Proofs.insert_cov E.frame ge t.covers)
+
+/-- Append an observation of the common residual after a finite edit.
+This includes divergence after finite interference and infinitely many marked moves. -/
+theorem Trace.show (t : Trace M E D c h q B N e k r hs qs ms) {ob : AOb 𝔸 W E.Q X}
+    (ho : M.AShow E (D ∪ B ∪ N) e k r ob) : M.AShow E D c h q (ob.pre B N) :=
+  t.runs.show ho
+
+/-- A fault reachable from the residual is reachable after the prefix. -/
+theorem FaultAt.of_runs (t : M.ARuns E D c h q B N e k r) {z : E.Q}
+    (hf : FaultAt M E (D ∪ B ∪ N) e k r z) : FaultAt M E D c h q z := by
+  obtain ⟨_, _, _, _, w, a, κ, r', hj, he, hf⟩ := hf
+  exact ⟨_, _, _, _, w, a, κ, t.trans r', hj, he, hf⟩
 
 end SSA.MergeRuns

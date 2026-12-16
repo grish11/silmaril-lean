@@ -62,4 +62,10 @@ inductive Trace (E : Env 𝔸 W) :
       Trace E (D ∪ N) c h p B N' e k r (h :: hs) (p :: qs) ms →
       Trace E D c h q B (N ∪ N') e k r (h :: hs) (q :: p :: qs) ((N, acc) :: ms)
 
+/-- Reach a node whose next action faults at environment state `r`.
+Blocked actions have a defined empty outcome set and do not count. -/
+def FaultAt (E : Env 𝔸 W) (D : Finset 𝔸) (c : Tree S.R X) (h : W) (q r : E.Q) : Prop :=
+  ∃ B N e k w a κ, M.ARuns E D c h q B N e k r ∧
+    Join k (E.frame r) w ∧ e = Tree.node a κ ∧ M.step a w = none
+
 end SSA.MergeRuns
