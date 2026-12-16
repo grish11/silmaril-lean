@@ -3,40 +3,57 @@ module
 import Silmaril.Prelude.ValueFamily.CStruct.Thms
 import Silmaril.Prelude.ValueFamily.Layout
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Thms
-import ValueFixture
 
 open Silmaril ValueFamily
 open Formats.Sqlite.File.Header (Raw)
 namespace HeaderValues
 
-inductive Octets
-inductive Numbers
+inductive View where
+  | octets | numbers | page
 
-instance : Family Octets := ⟨Raw.Field, fun f => Vector UInt8 f.width⟩
-instance : Family Numbers := ⟨Raw.Field, fun _ => Nat⟩
-instance : Intersection Raw Octets := ⟨fun f h => h.slot f⟩
-instance : Intersection Raw Numbers := ⟨fun f h => h.value f⟩
+open View
 
-class SourceSpan (F : Type) [Family.{0,0,0} F] where
+instance : FamilyClass View where
+  Tag
+    | .octets | .numbers => Raw.Field
+    | .page => Fin 1
+  type
+    | .octets, f => Vector UInt8 f.width
+    | .numbers, _ | .page, _ => Nat
+
+instance : OrderedFamilyClass View where
+  ordered
+    | .octets | .numbers =>
+      ⟨23, Raw.Field.position, Raw.Field.atPosition, Raw.Field.slots.from_to, Raw.Field.slots.to_from⟩
+    | .page => ⟨1, id, id, fun _ => rfl, fun _ => rfl⟩
+
+instance (F : View) : GetField Raw F :=
+  match F with
+  | .octets => ⟨fun f h => h.slot f⟩
+  | .numbers => ⟨fun f h => h.value f⟩
+  | .page => ⟨fun _ h => h.value .pageSize⟩
+
+class SourceSpan (F : View) where
   span : Tag F → Span
 
-instance : SourceSpan Octets := ⟨Raw.Field.span⟩
+instance : SourceSpan octets := ⟨Raw.Field.span⟩
+
+def atOrdinal (F : View) (i : Fin (Ordered.count F)) (h : Raw) : El F (fromFin F i) :=
+  getField F (fromFin F i) h
 
 theorem pageSize (h : Raw) :
-    let t := Raw.Field.pageSize
-    SourceSpan.span (F := Octets) t = ⟨16, 2⟩ ∧
-    project Octets t h = h.slot .pageSize ∧
-    project Numbers t h = h.value .pageSize := by
-  fail_if_success have := (inferInstance : SourceSpan Numbers)
-  fail_if_success have := (inferInstance : Ordered Numbers)
-  fail_if_success have := (inferInstance : Product Raw Numbers)
-  exact ⟨rfl, rfl, rfl⟩
+    SourceSpan.span (F := octets) Raw.Field.pageSize = ⟨16, 2⟩ ∧
+    atOrdinal octets ⟨1, by decide⟩ h = h.slot .pageSize ∧
+    atOrdinal numbers ⟨1, by decide⟩ h = atOrdinal page ⟨0, by decide⟩ h ∧
+    atOrdinal page ⟨0, by decide⟩ h = h.value .pageSize := by
+  fail_if_success have := (inferInstance : SourceSpan numbers)
+  fail_if_success have := (inferInstance : Labels numbers)
+  fail_if_success have := (inferInstance : Product Raw numbers)
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
-instance : Labels Octets := ⟨fun t => some t.label⟩
-instance : Ordered Octets :=
-  ⟨23, Raw.Field.position, Raw.Field.atPosition, Raw.Field.slots.from_to, Raw.Field.slots.to_from⟩
+instance : Labels octets := ⟨fun t => some t.label⟩
 
-instance : SlotMap Octets Raw.Field.slots where
+instance : SlotMap octets Raw.Field.slots where
   count_eq := rfl
   type_eq t := by
     change _ = Raw.Field.slots.type (Raw.Field.slots.fromFin (Raw.Field.slots.toFin t))
@@ -47,24 +64,27 @@ instance : SlotMap Octets Raw.Field.slots where
     rw [Raw.Field.slots.from_to]
     exact (Option.some.inj h).symm
 
-theorem index (f : Raw.Field) : SlotMap.index Octets Raw.Field.slots f = f :=
+theorem index (f : Raw.Field) : SlotMap.index octets Raw.Field.slots f = f :=
   Raw.Field.slots.from_to f
 
-local instance (abi : ScalarABI.Target) : FieldLayouts abi Octets :=
-  FieldLayouts.ofProviders abi Octets (Raw.Field.providers abi)
+local instance (abi : ScalarABI.Target) : FieldLayouts abi octets :=
+  FieldLayouts.ofProviders abi octets (Raw.Field.providers abi)
 
-local instance (abi : ScalarABI.Target) : FieldTrees abi Octets ScalarABI.CScalar :=
-  FieldTrees.ofProviders abi Octets (Raw.Field.providers abi)
+local instance (abi : ScalarABI.Target) : FieldTrees abi octets ScalarABI.CScalar :=
+  FieldTrees.ofProviders abi octets (Raw.Field.providers abi)
 
 theorem rebind (abi : ScalarABI.Target) :
-    Nonempty (CReflect.CTypeLikeIn abi (CStruct abi Octets) ScalarABI.CScalar) ∧
-    layoutOf (CStruct abi Octets) = layoutIn abi Raw :=
-  ⟨⟨inferInstance⟩, CStruct.layout_ofProviders abi Octets (Raw.Field.providers abi)
+    Nonempty (CReflect.CTypeLikeIn abi (CStruct abi octets) ScalarABI.CScalar) ∧
+    layoutOf (CStruct abi octets) = layoutIn abi Raw :=
+  ⟨⟨inferInstance⟩, CStruct.layout_ofProviders abi octets (Raw.Field.providers abi)
     (Raw.Field.group abi) (CReflect.CTypeLikeIn.agrees (abi := abi) (T := Raw)).2⟩
 
+theorem collect (abi : ScalarABI.Target) (F : View) (h : Raw) (t : Tag F) :
+    (CStruct.of abi F h).get t = getField F t h := rfl
+
 theorem conflict :
-    letI : Labels Octets := ⟨fun _ => some "magic"⟩
-    ¬ SlotMap Octets Raw.Field.slots := by
+    letI : Labels octets := ⟨fun _ => some "magic"⟩
+    ¬ SlotMap octets Raw.Field.slots := by
   intro h
   have bad : "magic" = "pageSize" := h.label_eq Raw.Field.pageSize _ rfl
   exact (by decide : "magic" ≠ "pageSize") bad

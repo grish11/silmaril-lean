@@ -2,15 +2,16 @@
 
 Use [value families](value-families.md) to work with Lean values and
 [C reflection](c-reflection-guide.md) to inspect their selected storage.
-The family `F` chooses a tag type `Tag F` and a payload type `El F t`
-for each tag. Two families can share tags while giving them different
+A descriptor `F : Fam` selects a tag type `Tag F` and a payload type
+`El F t` for each tag. One `FamilyClass Fam` interprets every value of
+`Fam`. Two families can share tags while giving them different
 payload types and metadata.
 
 ## Project a field and reconstruct a record
 
 The [Linux provider](formats/libc-reflection.md) uses `@[c_struct]`.
 Its generated `FieldFamily` works with the original record and a generic
-`CStruct`. Spell out the tag when Lean cannot infer a constructor through
+[CStruct](value-family-cstruct.md). Spell out the tag when Lean cannot infer a constructor through
 `Tag F`.
 
 ```lean
@@ -41,10 +42,20 @@ when a checked constructor rejects inadmissible tuples.
 ## Choose an interpretation
 
 The [SQLite consumer](../../tests/formats/value-family/HeaderValues.lean)
-reads `Raw.Field.pageSize` as two octets or an unsigned number. The
-number is the big-endian wire value, before the special interpretation of
+defines one descriptor type `View`. Its three values select different
+projections from the same raw header.
+
+| Descriptor | Tags | Payload |
+| --- | --- | --- |
+| `View.octets` | 23 header fields | Exact bytes, with width determined by the field |
+| `View.numbers` | The same header fields | Unsigned integer |
+| `View.page` | `Fin 1` | Unsigned page-size code |
+
+`OrderedFamilyClass View` supplies a count and inverse ordinal maps
+for each descriptor. The page-size code is field 1 of `numbers` and
+field 0 of `page`. It is the big-endian wire value, before the special interpretation of
 1 as 65,536 bytes. The byte family also has a source span for each tag.
-Neither view promises to construct a validated database header.
+These projections do not construct a validated database header.
 
 `SlotMap` checks declaration order, types and present labels.
 `FieldLayouts.ofProviders` and `FieldTrees.ofProviders` reuse the
@@ -67,7 +78,7 @@ declaration order. Nesting whole records can retain internal padding.
 | `Push F G` | Moves a tagged payload from F to G. |
 | `Pull F G` | Reads a tuple for G to produce a tuple for F. |
 
-Both maps send a tag of F to a tag of G. Their fibre maps run in opposite
+Both [maps](value-family-algebra.md) send a tag of F to a tag of G. Their fibre maps run in opposite
 directions. Use `Reindex` with equivalences of tags and payloads for
 reversible changes. Check order, names and layout separately.
 
