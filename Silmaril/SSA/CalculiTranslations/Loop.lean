@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.CalculiTranslations.Defs
 public import Silmaril.SSA.Krishnaswami.Trans.Equivalence.Thms
+public import Silmaril.SSA.Krishnaswami.Lab.Sound.Thms
 
 import Silmaril.Proofs.SSA.CalculiTranslations.Loop
 
@@ -37,5 +38,14 @@ theorem factorial_body : Factorial.jumps.D = Factorial.tagged.up :=
 theorem factorial_cps :
     LEqv (Factorial.direct.C (.app (.stoup (L := .arr Factorial.number)) (.var .z))) Factorial.labels :=
   Proofs.factorial_cps
+
+open CategoryTheory
+universe u v w
+
+/-- Both presentations of the example agree in every indexed Elgot Freyd interpretation. -/
+theorem factorial_denotation {V : Type u} [Category.{v} V] [CartesianMonoidalCategory V]
+    [Distributive V] {K : IndexedElgotFreyd.{w} V} (I : Interp Factorial.signature K) :
+    I.interpL Factorial.labels = I.interp Factorial.direct :=
+  (I.sound_lab factorial_cps.symm).trans (I.interpL_C_dispatch (.arr Factorial.number) Factorial.direct)
 
 end SSA.CalculiTranslations
