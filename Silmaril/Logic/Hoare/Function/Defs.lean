@@ -65,7 +65,7 @@ variable {A} {L : HoareLogic P} (C : CallingConvention A L)
 
 /-- Both kinds of validity require an admitted input. Each call is
 checked separately, so overlapping representations do not merge ghosts. -/
-def model : Pointwise F where
+@[implicit_reducible] def model : Pointwise F where
   State := C.Args
   Post i o := C.Args i → C.Exit o → Prop
   valid f q g := C.admitted g ∧ PartialCorrectness L (C.pre g) (realize A f) (C.post g (q g))
