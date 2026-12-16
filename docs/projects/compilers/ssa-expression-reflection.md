@@ -33,6 +33,30 @@ The following new results are in [`SSA.ExpressionReflection`][api].
   order at its original bound. Instructions have variable operands.
   The continuation of a sum test is distributed into both branches.
 
+## Testing open expressions
+
+[`constructor_tests`][inputs] reduces equality at *any* of the three
+fragment bounds to testing all constructor substitutions. Unlike closing
+the terms, this permits fresh variables at atomic leaves. It works for
+arbitrary base types and instructions.
+
+An [observer][observer] is a predicate on computations of one answer
+type, invariant under derivable equations. Two pure values agree for
+the observer if replacing one by the other in **any** continuation at
+that bound preserves the predicate. This relation records information
+local to a path. It adds no equation to the expression theory.
+
+* [`select_data`][select] keeps a distinction while assigning a
+  constructor value to a pure expression. Product projections suffice
+  for pairs. Sum η ensures at least one branch preserves the distinction.
+  A new atomic name can be introduced by binding the value.
+* [`select_inputs`][inputs] applies this construction to the whole
+  context. `agrees_subst` turns pointwise agreement into simultaneous
+  replacement.
+* [`answer` and `reply`][calls] handle repeated pure calls and
+  matching effectful calls respectively. Every model of the extended
+  table realizes the old entries by `restrict_names`.
+
 These results alone leave the standalone converse open for arbitrary
 expressions. It remains to show that any two inequivalent focused terms
 are distinguished by some action-tree interpretation.
@@ -46,6 +70,13 @@ open SSA SSA.ExpressionReflection
 example {S : Sig} (Γ : Ctx S) (h : Possible Γ) :
     ¬ Eqv (.inl .unit : Tm S .imp Γ (.sum .unit .unit)) (.inr .unit) :=
   (possible_iff_separate Γ).mp h
+
+open LexEquations
+example {S : Sig} {Γ : Ctx S} {A : S.Ty} {a b : Tm S .imp Γ A}
+    (ha : Fragment.paper.fits a) (hb : Fragment.paper.fits b)
+    (h : ∀ (Δ : Ctx S) (i : Inputs Γ Δ), ExprEq .paper (a.subst i.val) (b.subst i.val)) :
+    ExprEq .paper a b :=
+  (constructor_tests ha hb).mpr h
 ```
 
 [Examples][examples] use a pure instruction whose target is empty.
@@ -67,3 +98,7 @@ find Silmaril/{,Proofs/}SSA/ExpressionReflection -name '*.lean' |
 [model]: ../../../Silmaril/SSA/ExpressionReflection/Model/Thms.lean
 [focus]: ../../../Silmaril/SSA/ExpressionReflection/Focus/Thms.lean
 [examples]: ../../../Silmaril/SSA/ExpressionReflection/Examples.lean
+[inputs]: ../../../Silmaril/SSA/ExpressionReflection/Inputs/Thms.lean
+[observer]: ../../../Silmaril/SSA/ExpressionReflection/Observation/Defs.lean
+[select]: ../../../Silmaril/SSA/ExpressionReflection/Selection/Thms.lean
+[calls]: ../../../Silmaril/SSA/ExpressionReflection/Calls/Thms.lean
