@@ -63,11 +63,17 @@ Exclude cell framing, the rowid and overflow pointers. The snapshot retains
 the accepted bytes. `Record.Parsed` exposes the visible source and
 `Record.Column` only its payload.
 
-For [checked images](../../Silmaril/Formats/Sqlite/File/Image/Blob/Thms.lean),
+For [checked images](formats/sqlite-page-images.md),
 [B-tree pages](../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/Thms.lean) and
 [WAL frames](../../Silmaril/Formats/Sqlite/Wal/Wire/Blob/Thms.lean),
 use the file readers. `WireBytes.decode? n reader bytes` checks the exact
 length before invoking the reader.
+
+The [overflow example](../../tests/formats/c-reflection/ReflectOverflow.lean)
+reads rowid 5 from the [stock database](../../Silmaril/Formats/Sqlite/Integrity/Overflow/data/README.md).
+Page 11 holds 39 payload bytes. Pages 9 and 10 supply the rest. Both snapshots
+retain the entire 986-byte record. The stored row has NULL in the rowid alias
+column and 982 bytes of text.
 
 ## Deriving and inspecting declarations
 

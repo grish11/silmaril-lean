@@ -9,6 +9,7 @@ fi
 lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum,LibC,CReflect,PointerMeta}.Axioms \
   +Silmaril.Prelude.{LayoutTree.Normal.Family,Pointer.Representation} \
   +Silmaril.Formats.Sqlite.{ABI.Reflection.Thms,ExtensionABI.Reflection.Thms,File.Header.Reflect.Pointers} \
+  +Silmaril.Formats.Sqlite.{BTree.Wire.Blob.Thms,BTree.Wire.Tree.Defs,Record.Row.Thms} +Silmaril.Data.IncludeBytes \
   +Silmaril.Elf.CAbi.Header.Reflect.Pointers \
   +Silmaril.Formats.{Compression.Gzip.Wire.Defs,Compression.Zlib.Native.Defs,Tar.Wire.Defs,Zip.Defs}
 
@@ -17,7 +18,7 @@ trap 'rm -rf "$tmp"' EXIT
 src=tests/formats/c-reflection
 (
   export LEAN_PATH="$tmp${LEAN_PATH:+:$LEAN_PATH}"
-  for m in ReflectFixture ReflectImports ReflectFormats ReflectAudit; do
+  for m in ReflectFixture ReflectImports ReflectFormats ReflectOverflow ReflectAudit; do
     lake env lean -DwarningAsError=true -R "$src" -o "$tmp/$m.olean" "$src/$m.lean"
     SILMARIL_REPLAY_MODULE="$m" lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean
   done

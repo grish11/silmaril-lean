@@ -3,13 +3,14 @@ module
 import all ReflectFixture
 import all ReflectImports
 import all ReflectFormats
+import all ReflectOverflow
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
 open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
-  for owner in [`ReflectFixture, `ReflectImports, `ReflectFormats] do
+  for owner in [`ReflectFixture, `ReflectImports, `ReflectFormats, `ReflectOverflow] do
     let mut checked : Nat := 0
     for (name, _) in env.constants do
       let some idx := env.getModuleIdxFor? name | continue
