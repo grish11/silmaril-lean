@@ -85,12 +85,16 @@ example : Chunks.byteLayout.width = Chunks.defaultLayout.size := Chunks.width_eq
 
 section
 local instance : PointerMeta.Children Handles := Handles.instPointerChildren
-local instance {A : Type} (abi : A) [ABI.Aligned abi CScalar] : CTypeLikeIn abi Handles CScalar :=
-  Handles.instCTypeLikeIn abi
+local instance : CTypeLikeIn Target.x86_64SysV Handles CScalar :=
+  Handles.instCTypeLikeIn Target.x86_64SysV
+local instance : CTypeLikeIn Target.win64 Handles CScalar :=
+  Handles.instCTypeLikeIn Target.win64
 
 local instance : PointerMeta.Children Chunks := Chunks.instPointerChildren
-local instance {A : Type} (abi : A) [ABI.Aligned abi CScalar] : CTypeLikeIn abi Chunks CScalar :=
-  Chunks.instCTypeLikeIn abi
+local instance : CTypeLikeIn Target.x86_64SysV Chunks CScalar :=
+  Chunks.instCTypeLikeIn Target.x86_64SysV
+local instance : CTypeLikeIn Target.win64 Chunks CScalar :=
+  Chunks.instCTypeLikeIn Target.win64
 
 example : PointerMeta.Full Chunks CScalar := inferInstance
 example : PointerMeta.FullIn Target.win64 Chunks CScalar := inferInstance

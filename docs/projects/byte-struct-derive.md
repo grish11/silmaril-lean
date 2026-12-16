@@ -197,22 +197,42 @@ Lean's default instance search allows 128 instances per solution. A
 record with 32 distinct pointer targets can exceed this limit because
 each type selects its own providers. Repeated field types share those
 inputs. The [large record regression](../../Silmaril/Prelude/ByteStruct/Reflection/Distinct.lean)
-shows two ways to query 32 pointer targets and 32 fixed-byte lengths.
-For an individual query, raise the search limit locally.
+checks 32 pointer targets and 32 fixed-byte lengths. Both records
+derive at default limits. When all singleton fields have alignment
+one, a padding theorem avoids reducing the entire placement plan.
+
+For automatic `CTypeLike` and `PointerMeta.Full` queries, a local
+`synthInstance.maxSize` of 256 suffices for both examples. If a
+larger record also reaches the recursion limit, scope both options
+to the affected command.
 
 ```lean
-set_option synthInstance.maxSize 256 in
+set_option synthInstance.maxSize 1024 in
+set_option maxRecDepth 4096 in
 example : PointerMeta.Full Handles ScalarABI.CScalar := inferInstance
 ```
 
-For repeated queries with the same providers, apply
-`Handles.instPointerChildren` and `Handles.instCTypeLikeIn abi`
-as local instances inside a section. Each argument then gets its own
-search. End the section before changing providers. The 256 limit is
-sufficient for the tested records. Larger or nested types may need
-more. Neither approach changes the agreement proofs. Natural records
-with singleton fields all aligned to one use a padding theorem to
-avoid reducing the entire placement plan.
+For repeated queries at default limits, cache the evidence for one
+record and ABI in a local section. Applying a generated definition
+directly gives each argument its own search.
+
+```lean
+section
+open CReflect ScalarABI
+local instance : PointerMeta.Children Handles := Handles.instPointerChildren
+local instance : CTypeLikeIn Target.x86_64SysV Handles CScalar :=
+  Handles.instCTypeLikeIn Target.x86_64SysV
+
+example : CTypeLike Handles CScalar := inferInstance
+example : PointerMeta.Full Handles CScalar := inferInstance
+end
+```
+
+For the default, cache the ABI selected by the record. For a Win64
+query, use `Target.win64` and `PointerMeta.FullIn Target.win64`.
+Create the cache after selecting any local child providers. It captures
+those choices, so end the section before changing them. Neither
+approach changes the agreement proofs or global search limits.
 
 ## Parameters and checks
 
