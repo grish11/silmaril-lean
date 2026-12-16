@@ -15,7 +15,18 @@ structure Reindex where
   tags : Tag F ≃ Tag G
   values : ∀ t, El F t ≃ El G (tags t)
 
+def Reindex.refl : Reindex F F :=
+  ⟨Equiv.refl _, fun _ => Equiv.refl _⟩
+
 variable {F G}
+
+def Reindex.trans {FamH : Type _} {H : FamH} [Family H]
+    (e : Reindex F G) (d : Reindex G H) : Reindex F H :=
+  ⟨e.tags.trans d.tags, fun t => (e.values t).trans (d.values (e.tags t))⟩
+
+def Reindex.symm (e : Reindex F G) : Reindex G F :=
+  ⟨e.tags.symm, fun t => (Equiv.cast (congrArg (El G) (e.tags.apply_symm_apply t).symm)).trans
+    (e.values (e.tags.symm t)).symm⟩
 
 def Reindex.tuples (e : Reindex F G) : Tuple F ≃ Tuple G :=
   Equiv.piCongr e.tags e.values

@@ -67,6 +67,14 @@ abbrev toFin (F : Fam) [Family F] [Ordered F] (t : Tag F) := Ordered.toFin (F :=
 abbrev fromFin (F : Fam) [Family F] [Ordered F] (i : Fin (Ordered.count F)) :=
   Ordered.fromFin (F := F) i
 
+theorem Ordered.toFin_injective (F : Fam) [Family F] [Ordered F] {s t : Tag F}
+    (h : ValueFamily.toFin F s = ValueFamily.toFin F t) : s = t :=
+  (Ordered.from_to s).symm.trans ((congrArg (ValueFamily.fromFin F) h).trans (Ordered.from_to t))
+
+instance (priority := low) Ordered.decEq (F : Fam) [Family F] [Ordered F] : DecidableEq (Tag F) :=
+  fun s t => decidable_of_iff (ValueFamily.toFin F s = ValueFamily.toFin F t)
+    ⟨toFin_injective F, congrArg (ValueFamily.toFin F)⟩
+
 abbrev Tuple (F : Fam) [Family F] := (t : Tag F) → El F t
 abbrev Payload (F : Fam) [Family F] := Sigma (El F)
 

@@ -47,8 +47,11 @@ def ExactlyOne [Labels F] [Positions F] : Prop :=
 class Struct (T : Type _) (F : Fam) [Family F] [Intersection T F] [Labels F] [Positions F] : Prop where
   addressable : ∀ t, UniqueAt (label? F) t ∨ UniqueAt (position? F) t
 
-theorem Ordered.toFin_injective [Ordered F] {s t : Tag F} (h : ValueFamily.toFin F s = ValueFamily.toFin F t) : s = t :=
-  (Ordered.from_to s).symm.trans ((congrArg (ValueFamily.fromFin F) h).trans (Ordered.from_to t))
+theorem Labels.ofInjective [Labels F] [Ordered F] (names : Fin (Ordered.count F) → String)
+    (inj : Function.Injective names) (eq : ∀ t, ValueFamily.label? F t = some (names (toFin F t))) :
+    Named F ∧ UniqueLabels F :=
+  ⟨fun t => by rw [eq t]; rfl, fun t _ => ⟨_, eq t, fun s h =>
+    Ordered.toFin_injective F (inj (Option.some.inj ((eq s).symm.trans h)))⟩⟩
 
 theorem Positions.InOrder.unique [Ordered F] [Positions F] (h : InOrder F) (t : Tag F) :
     UniqueAt (ValueFamily.position? F) t :=
