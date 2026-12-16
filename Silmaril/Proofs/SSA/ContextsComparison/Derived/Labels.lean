@@ -37,6 +37,32 @@ theorem meet {K : LTyR T.parts Γ k} (h : CEqLab E L t t' M) (h' : CEqLab E L t 
   rw [LTyR.at_meet] at hq
   exact hq.elim (h γ x q) (h' γ x q)
 
+/-- Open the witness with its names known, then forget just those names. -/
+theorem exists_label {K : LTyR T.parts (A :: Γ) k} (h : CEqLab E L.wk t.wk t'.wk K) :
+    CEqLab E L t t' K.ex := by
+  intro γ x q hq D hD hp
+  rw [LTyR.at_ex] at hq
+  obtain ⟨a, ha⟩ := hq
+  have h1 := h (γ, a) x q ha (D ∪ supp a)
+    (by rw [supp_cons, Finset.union_right_comm]; exact Finset.union_subset_union_left hD)
+    (hp.trans Finset.subset_union_left)
+  unfold RelAt at h1
+  rw [CTm.den_wk, CTm.den_wk, postD_wk] at h1
+  exact RelAt.forget E (Finset.subset_union_left.trans hD)
+    (supports_mono hD ((t.funSupports_den γ).apply x))
+    (supports_mono hD ((t'.funSupports_den γ).apply x)) hp h1
+
+/-- A known left summand suffices on the environments with an admissible input. -/
+theorem branch (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 𝔸 W)
+    {B : S.Ty} {v : Tm S .pure Γ (.sum A B)} {u : Tm S .pure Γ A}
+    {r : CTm T (A :: Γ) l .reg} {s : CTm T (B :: Γ) l .reg}
+    (h : CValidReg L (.case v r s) P) (eq : ∀ γ, (P.sat γ).Nonempty → I.val v γ = .inl (I.val u γ)) :
+    CEqReg E L (.case v r s) (r.subst₁ u) P := by
+  apply CEqReg.of_eq hE hW h
+  intro γ hg
+  rw [CTm.den_subst₁]
+  simp only [CTm.den, eq γ hg]
+
 /-- A typed region cannot distinguish replacements of a label with empty entry domain. -/
 theorem dead_block (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 𝔸 W)
     {r : CTm T Γ (.prod k m) .reg} (hr : CValidReg (.prod M N) r P) (ht : CValidLab L t M)

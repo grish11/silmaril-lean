@@ -36,6 +36,19 @@ theorem meet {K : LTyR T.parts Γ k} (h : CEqLab E L t t' M) (h' : CEqLab E L t 
     CEqLab E L t t' (M.meet K) :=
   Proofs.meet h h'
 
+/-- Open the witness with its names known, then forget just those names. -/
+theorem exists_label {K : LTyR T.parts (A :: Γ) k} (h : CEqLab E L.wk t.wk t'.wk K) :
+    CEqLab E L t t' K.ex :=
+  Proofs.exists_label h
+
+/-- A known left summand suffices on the environments with an admissible input. -/
+theorem branch (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 𝔸 W)
+    {B : S.Ty} {v : Tm S .pure Γ (.sum A B)} {u : Tm S .pure Γ A}
+    {r : CTm T (A :: Γ) l .reg} {s : CTm T (B :: Γ) l .reg}
+    (h : CValidReg L (.case v r s) P) (eq : ∀ γ, (P.sat γ).Nonempty → I.val v γ = .inl (I.val u γ)) :
+    CEqReg E L (.case v r s) (r.subst₁ u) P :=
+  Proofs.branch hE hW h eq
+
 /-- A typed region cannot distinguish replacements of a label with empty entry domain. -/
 theorem dead_block (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 𝔸 W)
     {r : CTm T Γ (.prod k m) .reg} (hr : CValidReg (.prod M N) r P) (ht : CValidLab L t M)
