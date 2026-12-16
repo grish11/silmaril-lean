@@ -1,0 +1,66 @@
+module
+
+public import Silmaril.Prelude.ValueFamily.Defs
+
+/-! # Optional labels, indices and addressability -/
+
+@[expose] public section
+namespace Silmaril.ValueFamily
+
+/-- External indices can be sparse or partial. Dense declaration indices
+come from Ordered, without any comparison or sorting of tags or names. -/
+class Positions (F : Type _) [Family F] where
+  position? : Tag F → Option Nat
+
+variable (F : Type _) [Family F]
+
+abbrev position? [Positions F] (t : Tag F) := Positions.position? (F := F) t
+
+abbrev Labels.absent : Labels F := ⟨fun _ => none⟩
+abbrev Positions.absent : Positions F := ⟨fun _ => none⟩
+
+instance (priority := low) Ordered.positions [Ordered F] : Positions F :=
+  ⟨fun t => some (ValueFamily.toFin F t).val⟩
+
+def Positions.InOrder [Positions F] [Ordered F] : Prop :=
+  ∀ t, ValueFamily.position? F t = some (toFin F t).val
+
+/-- Display metadata may repeat. Addressing by a key requires uniqueness
+only for the entries actually carrying that key. -/
+def UniqueAt {α β : Type _} (key : α → Option β) (t : α) : Prop :=
+  ∃ b, key t = some b ∧ ∀ s, key s = some b → s = t
+
+def UniqueLabels [Labels F] : Prop :=
+  ∀ t, (label? F t).isSome → UniqueAt (label? F) t
+
+def Named [Labels F] : Prop := ∀ t, (label? F t).isSome
+
+def Indexed [Positions F] : Prop := ∀ t, (position? F t).isSome
+
+def AtLeastOne [Labels F] [Positions F] : Prop :=
+  ∀ t, (label? F t).isSome ∨ (position? F t).isSome
+
+def ExactlyOne [Labels F] [Positions F] : Prop :=
+  ∀ t, (label? F t).isSome ≠ (position? F t).isSome
+
+/-- Each projected field can be addressed unambiguously in at least one way. -/
+class Struct (T F : Type _) [Family F] [Intersection T F] [Labels F] [Positions F] : Prop where
+  addressable : ∀ t, UniqueAt (label? F) t ∨ UniqueAt (position? F) t
+
+theorem Ordered.toFin_injective [Ordered F] {s t : Tag F} (h : ValueFamily.toFin F s = ValueFamily.toFin F t) : s = t :=
+  (Ordered.from_to s).symm.trans ((congrArg (ValueFamily.fromFin F) h).trans (Ordered.from_to t))
+
+theorem Positions.InOrder.unique [Ordered F] [Positions F] (h : InOrder F) (t : Tag F) :
+    UniqueAt (ValueFamily.position? F) t :=
+  ⟨_, h t, fun s hs => Ordered.toFin_injective F (Fin.ext (Option.some.inj ((h s).symm.trans hs)))⟩
+
+instance (priority := low) (T : Type _) [Intersection T F] [Ordered F] [Labels F] : Struct T F :=
+  ⟨fun t => .inr (Positions.InOrder.unique F (fun _ => rfl) t)⟩
+
+/-- An addressable name and its tag determine the same declaration index. -/
+theorem UniqueAt.same {α β : Type _} {key : α → Option β} {s t : α}
+    (h : UniqueAt key t) (eq : key s = key t) : s = t := by
+  obtain ⟨_, ht, uniq⟩ := h
+  exact uniq s (eq.trans ht)
+
+end Silmaril.ValueFamily
