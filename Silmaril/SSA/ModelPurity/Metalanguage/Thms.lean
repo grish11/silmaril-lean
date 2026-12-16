@@ -125,6 +125,13 @@ theorem branches_bind (l : Tm S (.prod Γ A) (.comp C)) (r : Tm S (.prod Γ B) (
         (.bind r (.seq (.keep (.mapLast Γ .inr) C) k))) :=
   Proofs.SSA.ModelPurity.Metalanguage.branches_bind l r k
 
+/-- Distribute a continuation that does not use the sum variable. -/
+theorem branches_bind_wk (l : Tm S (.prod Γ A) (.comp C)) (r : Tm S (.prod Γ B) (.comp C))
+    (k : Tm S (.prod Γ C) (.comp D)) :
+    Derives H (.bind (.branches l r) (.seq (.keep .fst C) k))
+      (.branches (.bind l (.seq (.keep .fst C) k)) (.bind r (.seq (.keep .fst C) k))) :=
+  Proofs.SSA.ModelPurity.Metalanguage.branches_bind_wk l r k
+
 /-- Move a continuation inside a case, weakening it by each branch payload. -/
 theorem split_bind (s : Tm S Γ (.sum A B)) (l : Tm S (.prod Γ A) (.comp C))
     (r : Tm S (.prod Γ B) (.comp C)) (k : Tm S (.prod Γ C) (.comp D)) :

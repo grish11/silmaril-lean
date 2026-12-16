@@ -89,6 +89,13 @@ private theorem drop_after_keep (u : Tm S Γ Δ) (v : Tm S Γ A) (k : Tm S (.pro
   exact (pair_keep _ _ _).trans (.pair
     ((seq_assoc _ _ _).trans (.seq (.refl _) (.pair_fst _ _))) (.refl _))
 
+theorem branches_bind_wk (l : Tm S (.prod Γ A) (.comp C)) (r : Tm S (.prod Γ B) (.comp C))
+    (k : Tm S (.prod Γ C) (.comp D)) :
+    Derives H (.bind (.branches l r) (.seq (.keep .fst C) k))
+      (.branches (.bind l (.seq (.keep .fst C) k)) (.bind r (.seq (.keep .fst C) k))) :=
+  (branches_bind l r _).trans (.branches
+    (.bind (.refl l) (drop_after_keep _ _ k)) (.bind (.refl r) (drop_after_keep _ _ k)))
+
 theorem split_bind (s : Tm S Γ (.sum A B)) (l : Tm S (.prod Γ A) (.comp C))
     (r : Tm S (.prod Γ B) (.comp C)) (k : Tm S (.prod Γ C) (.comp D)) :
     Derives H (.bind (.split s l r) k)
@@ -98,9 +105,7 @@ theorem split_bind (s : Tm S Γ (.sum A B)) (l : Tm S (.prod Γ A) (.comp C))
     (drop_after_keep .id s k).trans ((Derives.seq (keep_id Γ C) (.refl k)).trans (id_seq k))
   apply (Derives.bind (.refl _) hk.symm).trans
   apply (seq_bind (.pair .id s) (.branches l r) k').symm.trans
-  apply Derives.seq (.refl _)
-  exact (branches_bind l r k').trans (.branches
-    (.bind (.refl l) (drop_after_keep _ _ k)) (.bind (.refl r) (drop_after_keep _ _ k)))
+  exact Derives.seq (.refl _) (branches_bind_wk l r k)
 
 /-! Substitution after a case, and arbitrary empty scrutinees. -/
 
