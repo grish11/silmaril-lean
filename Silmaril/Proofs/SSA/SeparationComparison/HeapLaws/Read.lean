@@ -13,18 +13,22 @@ public section
 namespace SSA.SeparationComparison.HeapLaws.Proofs
 open Nom Machine RA Silmaril.SSA.RARawTriples Silmaril.SSA.RAMovingFrame
 
-variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X]
+variable {A : Type} [DecidableEq A] [Infinite A]
   {τ x : A} {h : WStore A (Val A)} {U : View A} {H : Hist A (Val A)}
 
 variable {v : Val A}
+
+omit [DecidableEq A] [Infinite A] in
+private theorem lower_read (τ x : A) :
+    lower τ (read x) = Tree.op (⟨.read, (τ, x)⟩ : (raSig A (Val A)).Act) :=
+  Tree.mapSig_op _ _ _
 
 private theorem read_required (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
     (ref : (raW A (Val A)).RefAt (lower τ (read x)) (Tree.ret v) h) : ExactRead x v U H := by
   intro t b P lt msg
   have ne : τ ≠ x := by rintro rfl; rw [key] at hist; cases hist
   let a : (raSig A (Val A)).Act := ⟨.read, (τ, x)⟩
-  have eq : lower τ (read x) = Tree.op a := Tree.mapSig_op _ _ _
-  rw [eq] at ref
+  rw [lower_read] at ref
   let k := (h.val.put x (some (.hist H))).put τ (some (.view (U ⊔ P)))
   have out : Out τ x (readF x) h.val b k :=
     ⟨ne, _, _, _, _, key, hist, ⟨U, H, t, P, rfl, rfl, lt, msg, rfl, rfl⟩, rfl⟩
@@ -85,37 +89,30 @@ theorem read_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = som
   · intro eq
     exact read_required key hist (out_eq_iff_refAt.mp (eq h rfl _ _ (SepAlg.join_emp h))).1
   · rintro good _ rfl g w j
-    have eq : lower τ (read x) = Tree.op (⟨.read, (τ, x)⟩ : (raSig A (Val A)).Act) :=
-      Tree.mapSig_op _ _ _
-    rw [eq]
-    exact out_op_uniq raW_equivariant raW_noInvent (singleton (Store.join_val j key) (Store.join_val j hist) good)
+    rw [lower_read]
+    exact out_op_uniq raW_equivariant raW_noInvent
+      (singleton (Store.join_val j key) (Store.join_val j hist) good)
+
+private theorem read_good (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
+    (good : ExactRead x v U H) : (raW A (Val A)).AgreeAlong (lower τ (read x)) (Tree.ret v) h := by
+  rw [lower_read]
+  exact agreeAlong_op_ret fun _ _ j => singleton (Store.join_val j key) (Store.join_val j hist) good
 
 theorem read_nom_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
     (n : Finset A) (v : Val A) :
     (raW A (Val A)).AgreeNom n (lower τ (read x)) (Tree.ret v) h ↔ ExactRead x v U H := by
-  have eq : lower τ (read x) = Tree.op (⟨.read, (τ, x)⟩ : (raSig A (Val A)).Act) :=
-    Tree.mapSig_op _ _ _
   constructor
   · intro agr
     apply read_required key hist
-    rw [eq] at agr ⊢
+    rw [lower_read] at agr ⊢
     exact .inr ⟨fun f => (sub_step_ne_none.mpr (read_ne_none_of_wf h.wf key hist)) (faults_op_iff.mp f),
       fun _ e => agr.exitsTo raW_equivariant e, fun div => (not_diverges_op div).elim⟩
-  · intro good
-    rw [eq]
-    apply AgreeAlong.agreeNom _ n
-    exact agreeAlong_op_ret fun _ _ j => singleton (Store.join_val j key) (Store.join_val j hist) good
+  · exact fun good => (read_good key hist good).agreeNom n
 
 theorem read_along_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
     (v : Val A) :
     (raW A (Val A)).AgreeAlong (lower τ (read x)) (Tree.ret v) h ↔ ExactRead x v U H := by
-  have eq : lower τ (read x) = Tree.op (⟨.read, (τ, x)⟩ : (raSig A (Val A)).Act) :=
-    Tree.mapSig_op _ _ _
-  constructor
-  · exact fun agr => (read_nom_iff key hist ∅ v).mp (agr.agreeNom ∅)
-  · intro good
-    rw [eq]
-    exact agreeAlong_op_ret fun _ _ j => singleton (Store.join_val j key) (Store.join_val j hist) good
+  exact ⟨fun agr => (read_nom_iff key hist ∅ v).mp (agr.agreeNom ∅), read_good key hist⟩
 
 theorem read_current_iff (key : h.val.val τ = some (.view U)) (hist : h.val.val x = some (.hist H))
     (last : H.Last (U.ts x)) {v : Val A} {P : View A} (msg : H.msg (U.ts x) = some (v, P)) :

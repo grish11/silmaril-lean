@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.SeparationComparison.HeapLaws.Defs
+import Silmaril.Proofs.SSA.SeparationComparison.HeapLaws.Examples
 import Silmaril.Proofs.SSA.SeparationComparison.HeapLaws.Allocate
 import Silmaril.Proofs.SSA.SeparationComparison.HeapLaws.Read
 import Silmaril.Proofs.SSA.SeparationComparison.HeapLaws.Writes
@@ -15,6 +16,27 @@ open Nom Machine RA Silmaril.SSA.RARawTriples Silmaril.SSA.RAMovingFrame
 
 variable {A : Type} [DecidableEq A] [Infinite A]
   {τ x : A} {h : WStore A (Val A)} {U : View A} {H : Hist A (Val A)}
+
+/-- All six equations fail on a single well-formed current representation of one live cell. -/
+theorem six_fail (τ x : A) (ne : τ ≠ x) (v : Val A) :
+    let M := raW A (Val A)
+    ∃ h : WStore A (Val A), SC h.val τ (Heap.single x v).val ∧
+      M.out (lower τ (read x)) h ≠ M.out (Tree.ret v) h ∧
+      M.out (lower τ (write x v)) h ≠ M.out (Tree.ret Tick.tick) h ∧
+      ∀ b c : Val A,
+        M.out (lower τ ((write x b).bind fun _ => write x c)) h ≠ M.out (lower τ (write x c)) h ∧
+        M.out (lower τ ((write x b).bind fun _ => free x)) h ≠ M.out (lower τ (free x)) h ∧
+        M.out (lower τ (allocWrite b c)) h ≠ M.out (lower τ (alloc c)) h ∧
+        M.out (lower τ ((alloc b).bind free)) h ≠ M.out (Tree.ret Tick.tick) h :=
+  Proofs.six_fail τ x ne v
+
+/-- The read equation holds at an initialized cell, even with moving frames. -/
+theorem read_initial (D : Finset A) (p : Heap A) (reader : τ ∈ D) (loc : x ∉ D)
+    {v : Val A} (cell : p.val x = some v) :
+    let h : WStore A (Val A) := ⟨initial D p, initial_wf D p⟩
+    (raW A (Val A)).Agree (lower τ (read x)) (Tree.ret v) {h} ∧
+      (raW A (Val A)).AgreeAlong (lower τ (read x)) (Tree.ret v) h :=
+  Proofs.read_initial D p reader loc cell
 
 /-- Allocating then writing publishes a positive timestamp at the returned fresh key. -/
 theorem alloc_write (key : h.val.val τ = some (.view U)) (b v : Val A) :
