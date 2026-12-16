@@ -183,4 +183,31 @@ theorem named_read_iff (ne : τ ≠ g.key i) (hu : w.val.val τ = some (.view U)
   have he : (z, Free.some F) = y := Prod.ext (Subtype.ext (hz.trans eq.symm)) hF.symm
   exact ⟨_, hd, he ▸ ex⟩
 
+omit [Infinite A] in
+/-- Well-formedness supplies an actual message at the merged
+timestamp. The other slots need not all be occupied. -/
+theorem merged_message (hu : w.val.val τ = some (.view U))
+    (ht : w.val.val l = some (.view T)) (hx : w.val.val x = some (.hist H)) :
+    H.msg ((U ⊔ T).ts x) ≠ none := by
+  rw [View.sup_ts]
+  rcases le_total (U.ts x) (T.ts x) with le | le
+  · rw [max_eq_right le]
+    exact w.property _ _ _ ht rfl x H hx
+  rw [max_eq_left le]
+  exact w.property _ _ _ hu rfl x H hx
+
+/-- Given the view and history cells, the free bit precisely
+characterizes possible uninterrupted completion. -/
+theorem named_read_completes (ne : τ ≠ g.key i) (hu : w.val.val τ = some (.view U))
+    (ht : w.val.val (g.key i) = some (.view T)) (hx : w.val.val x = some (.hist H)) (D : Finset A) :
+    (∃ v B y, Disjoint B D ∧ (lockMachine g.locks).Exits (reservedBlock g τ [i] [i] (headRead x))
+      (w, Free.some F) B v y) ↔ i ∈ F := by
+  constructor
+  · rintro ⟨_, _, _, _, ex⟩
+    exact (named_read_store ne hu ht hx ex).1
+  intro hi
+  obtain ⟨⟨v, V⟩, hv⟩ := Option.ne_none_iff_exists'.mp (merged_message hu ht hx)
+  obtain ⟨_, _, _, _, hd, _, ex⟩ := named_read_message ne hu ht hx hi le_rfl hv D
+  exact ⟨v, _, _, hd, ex⟩
+
 end SSA.RALockTranslation.Proofs

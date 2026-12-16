@@ -50,4 +50,20 @@ theorem named_read_iff (ne : τ ≠ g.key i) (hu : w.val.val τ = some (.view U)
       y.1.val = (w.val.put τ (some (.view (U ⊔ T ⊔ V)))).put (g.key i) (some (.view (U ⊔ T ⊔ V))) :=
   Proofs.named_read_iff ne hu ht hx D
 
+omit [Infinite A] in
+/-- Well-formedness supplies an actual message at the merged
+timestamp. The other slots need not all be occupied. -/
+theorem merged_message (hu : w.val.val τ = some (.view U))
+    (ht : w.val.val l = some (.view T)) (hx : w.val.val x = some (.hist H)) :
+    H.msg ((U ⊔ T).ts x) ≠ none :=
+  Proofs.merged_message hu ht hx
+
+/-- Given the view and history cells, the free bit precisely
+characterizes possible uninterrupted completion. -/
+theorem named_read_completes (ne : τ ≠ g.key i) (hu : w.val.val τ = some (.view U))
+    (ht : w.val.val (g.key i) = some (.view T)) (hx : w.val.val x = some (.hist H)) (D : Finset A) :
+    (∃ v B y, Disjoint B D ∧ (lockMachine g.locks).Exits (reservedBlock g τ [i] [i] (headRead x))
+      (w, Free.some F) B v y) ↔ i ∈ F :=
+  Proofs.named_read_completes ne hu ht hx D
+
 end SSA.RALockTranslation
