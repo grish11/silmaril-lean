@@ -45,6 +45,21 @@ example : PointerMeta.Full OldGNU CScalar := inferInstance
 example : PointerMeta.Full SparseHeader CScalar := inferInstance
 example : PointerMeta.Full Star CScalar := inferInstance
 example : PointerMeta.Full StarIn CScalar := inferInstance
+
+section
+
+variable {A : Type} (abi : A) [ABI.Aligned abi CScalar]
+
+example : PointerMeta.FullIn abi V7 CScalar := inferInstance
+example : PointerMeta.FullIn abi Sparse CScalar := inferInstance
+example : PointerMeta.FullIn abi Ustar CScalar := inferInstance
+example : PointerMeta.FullIn abi OldGNU CScalar := inferInstance
+example : PointerMeta.FullIn abi SparseHeader CScalar := inferInstance
+example : PointerMeta.FullIn abi Star CScalar := star_coherentIn abi
+example : PointerMeta.FullIn abi StarIn CScalar := inferInstance
+
+end
+
 example : (shapeOf Ustar).variants.count = 1 := rfl
 example : ((shapeOf Ustar).fields (0 : Fin 1)).count = 16 := rfl
 example : (StructLike.fields OldGNU).type OldGNU.field.sp = Vector Sparse 4 := rfl
@@ -61,6 +76,12 @@ example : ((bindingIn Target.i386SysV Block).field (3 : Fin 7) (0 : Fin 1)).offs
 example : PointerMeta.direct OldGNU (0 : Fin 1) = [] ∧
     PointerMeta.indirect OldGNU (0 : Fin 1) = [] := by decide +kernel
 
+example : PointerMeta.Full Block CScalar :=
+  PointerMeta.Full.ofAgrees Block CScalar (PointerMeta.Full.agrees Block CScalar)
+example : PointerFree Block := PointerFree.ofFree Block (PointerFree.free Block)
+example : PointerFree (Vector PaxRecord 0) := inferInstance
+example : pointerInfo (Vector PaxRecord 1) = .unknown := rfl
+example : ¬ PointerFree (Vector PaxRecord 1) := by decide +kernel
 example : PointerFree (Vector Block 2) := inferInstance
 
 example : True := by

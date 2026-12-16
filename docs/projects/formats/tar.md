@@ -93,13 +93,19 @@ default storage tree, and `CTypeLikeIn` uses the chosen ABI.
 
 `block_coherent` and `block_coherentIn` certify that the pointer metadata
 agrees with the selected storage tree and typed field providers.
+`block_tree_free` transfers positive pointer freedom to the storage tree for
+any aligned C scalar table. This does not certify a 512-byte width on custom
+tables. `star_coherentIn` checks the 18 star fields individually to avoid
+costly instance search on an abstract ABI.
 `block_pointerFree`, `v7_pointerFree` and `block_payloads` prove positive
 freedom and rule out unknown union payloads. The raw arrays use the shared
 `PointerMeta.Bytes` classification. `Block.storedFields` retains the
 generated evidence for all seven alternatives using a larger local instance
 search limit. Nested clients can use the default limit. These claims describe
 the file-facing C declarations. They do not apply to the runtime storage of
-`Entry` or a parsed, list-based `PaxRecord`.
+`Entry` or a parsed, list-based `PaxRecord`. The tests distinguish an empty
+vector of parsed records, which stores no elements, from a nonempty vector
+whose element metadata is unknown.
 
 ### Reader contracts
 
