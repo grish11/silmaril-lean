@@ -47,3 +47,34 @@ structure LoopMap (M : Machine 𝔸 S W) (D : Finset 𝔸) (c : X → Tree S.R (
       ∀ o, M.ExitsTo (f x) w o → o = Res.mk ∅ (y, v)
 
 end Silmaril.SSA.SpawnLaws
+namespace Silmaril.SSA.SpawnLaws
+
+open _root_.SSA Nom Ref
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Model 𝔸 S W} {Γ : Ctx S} {l : S.LTy} {T : S.CTy}
+
+open SepAlg Machine
+open scoped ProdAlg Pointwise
+
+attribute [local instance] Machine.instNominalPUnit
+
+variable {X Y : Type} [Nominal 𝔸 X] [Nominal 𝔸 Y] {D : Finset 𝔸}
+  {J : Set (X × W)} {Q : Set (Y × W)} {body : X → I.T ((Y ⊕ X) × I.Th)}
+
+/-- Finish the residual and keep the main value. -/
+def complete (p : X × I.Th) : I.T X :=
+  p.2.1.bind fun _ => Tree.ret p.1
+
+/-- Drain at a final exit. Carry the thread at a back edge. -/
+def finishTurn (q : (Y ⊕ X) × I.Th) : I.T (Y ⊕ (X × I.Th)) :=
+  match q.1 with
+  | .inl y => (complete (y, q.2)).bind fun z => Tree.ret (.inl z)
+  | .inr x => Tree.ret (.inr (x, q.2))
+
+/-- A turn of the original scheduler with closing pushed to final exits. -/
+noncomputable def loopTurn (b : X → I.T ((Y ⊕ X) × I.Th)) (p : X × I.Th) :
+    I.T (Y ⊕ (X × I.Th)) :=
+  (I.sch.seqS (Tree.ret p) b).bind finishTurn
+
+end Silmaril.SSA.SpawnLaws
