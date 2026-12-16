@@ -1,0 +1,125 @@
+# Parallel and spawn laws for Neel Krishnaswami’s *ssa-v2*
+
+Neel Krishnaswami designed the calculus and proved the original scheduler
+and machine theorems. See the [attribution and licenses](../../../NOTICES/KrishnaswamiSSA/README.md).
+This topic adds proofs and corrections outside the pinned port. The reference
+is `notes/lab-assertions-par.md` at revision
+`80df7eaef18731316a51ccf036a32b6eb662b033`, note blob
+`c69f0b598612f8c7d4cdfe73ff9b87269fed683b`. The underlying modules are
+`lean/SSA/Par/{Interleave,Race,Spawn,ChRace,ChSpawn,Joined}.lean`.
+The tree argument follows Krishnaswami’s proof of `Sched.race_bind`.
+
+Import [Thms](Thms.lean) and open `Silmaril.SSA.SpawnLaws`.
+Build with `lake build --wfail +Silmaril.SSA.SpawnLaws.Thms`.
+
+## Two threads
+
+| Note | Additional declaration | Observation |
+|---|---|---|
+| §§2, 10.3 | `rename_exit`, `joint_of_apart`, `rename_div_iff` | Global avoidance preserves exit classes and possible divergence. |
+| §§10.3, 10.5–6 | `faults_inter_iff`, `faults_race_iff`, `faults_close_spawn_iff` | A fault is reachable exactly when the corresponding pool can fault. |
+| §§10.5–6 | `exitsTo_race_iff`, `exitsTo_close_spawn_iff` | Nominal exits include the residual child until it is resumed. |
+| §§10.5–6 | `finish_race`, `close_spawn_inter` | Resuming a finitely supported child gives the entire interleaving tree. |
+| §§1.5, 10.11(b) | `spawn_ro` | The leaf that transfers the child is read-only. |
+| §10.4 | `inter_not_monotone` | The conjecture about the prefix order fails for both arguments. |
+
+In the last example both threads begin at bottom. The composite starts at
+a choice node. Replacing either bottom by a return skips the choice and
+gives bottom. Thus Scott continuity in the prefix order fails too. The
+order up to scheduler choices in §10.10 is a different relation.
+
+`JointStep` reserves the names of the current state and **both** live
+trees. `PExits` additionally avoids a global set and all earlier allocations.
+`rename_exit` compares the whole result in `Res`, so fresh representatives
+can differ. It uses the interleaving to reuse Krishnaswami’s single-tree
+renaming theorem. A name still held by the idle thread cannot be reused.
+Equivariance and no invention are needed for the stated correspondences.
+
+Here `race` stops immediately when the right thread returns. A left fault
+at or beyond that point belongs to the resumed computation. The pool
+predicate can test the cutoff at the end of a prefix because a returned
+thread can never step again. Fault means an action with step `none`.
+A blocked action returns an empty outcome set. None of the results imposes
+fairness. The spawn leaf leaves the whole state unchanged but can transfer
+the entire owned part to the running child.
+
+## Terms and effects
+
+Import [Image.Thms](Image/Thms.lean) and [ReadLoop.Thms](ReadLoop/Thms.lean).
+These additions use Krishnaswami’s `lean/SSA/Ref/{Term,Ren,Par,Sound,Spawn}.lean`
+and `lean/SSA/Par/SeqDiv.lean`. The action induction adapts his `RTm.acts_den`.
+Build with
+
+```sh
+lake build --wfail +Silmaril.SSA.SpawnLaws.Image.Thms +Silmaril.SSA.SpawnLaws.ReadLoop.Thms
+```
+
+* §§1.3, 10.12. `serial` translates the label and region syntax `RTm`.
+  `serialS` translates every constructor of the spawn syntax `STm` to
+  an `RTm`. Both outputs are sequential. The `serial_identity` and
+  `serial_idempotent` laws hold on syntax. The translation weakens the
+  second thread under the first binder and uses stoup substitution.
+* §§1.4, 10.12. `serial_reg` and `serial_lab` prove agreement of
+  the original and translated first-layer terms. This includes nested
+  parallel bodies, structural rules, existential weakening and both
+  recursive label rules. Assume the hypotheses of `Ref.Der.sound`,
+  `Progress` for nonfaulting base actions and `NoInhale` on the term.
+  The thread premises of the parallel rule supply the remaining
+  locality requirements. Agreement compares the original machine’s
+  `out` in every frame, including possible divergence.
+* §§1.2, 10.11–12. `ordered_valid`, `agree_ordered`, `par_comm`,
+  `par_total` and `par_valid` give semantic rules. The total rule
+  excludes blocking and divergence under every schedule. The effect
+  is the conjunction of the child and continuation predicates for
+  read-only behavior, determinism and name bounds. The pinned
+  `Der.par` rule remains partial. No syntactic effect-expression
+  shuffle or new axiom of `Der` is needed. `effect_of_serial`
+  and `agree_of_serial` transfer effects and equations.
+* §§1.5, 6.2, 10.11. `readLoop_typed`, `startLoop_typed` and
+  `badRead_typed` use the original rules. `heap_counterexample`
+  instantiates them with a singleton heap. Each iteration is a
+  read-only ghost observation of the points-to assertion. The
+  main thread returns the residual reader and owns the empty part.
+  `not_valid_inv` refutes the stronger postcondition. A continuation
+  that observes the empty predicate is typable under that impossible
+  postcondition. `serial_badProgram` and `concurrent_badProgram`
+  separate the two runs. The complete unsafe program is deliberately
+  **not** claimed derivable under the sound spawn rules.
+
+The first-layer theorem does not give an equation for open regions
+that transfer live threads. Immediate return and the child’s resource
+must remain observable there. The example uses a ghost read on the
+original heap algebra and a scheduler-only base signature.
+
+## Iteration and open regions
+
+Import [Iteration.Thms](Iteration/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Iteration.Thms`.
+This extends `lean/SSA/Tree/Dagger.lean`, `Par/{ChSim,ChSpawn,SafeSpawn,Joined}.lean`
+and `Ref/Spawn.lean`. The shared rules adapt Krishnaswami’s proofs for
+the empty invariant.
+
+* §10.10. `le_dagger` proves monotonicity of least iteration in
+  scheduler simulation. Back edges and final results can have different
+  relations. Immediate returns must match in both directions. This
+  aligns finite strings of silent rounds, and an infinite string on
+  both sides denotes bottom. Coinduction then matches finite heads.
+  `rle_iterS`, `req_iterS` and `rle_joinP` specialize to regions.
+* §§1.5, 10.10–11. `Below` is pointwise scheduler refinement of
+  open terms. The six `below_*` constructor rules give congruence
+  of its symmetric part `Equivalent`. These semantic equations
+  preserve `Shared` judgments by `equivalent_safe`. They impose
+  **no termination guarantee**. In `choice_divergence`, both trees
+  have exactly the return head, but only `chooseAgain` can repeatedly
+  choose the right branch forever.
+* §§10.8–11. `Shared` uses Krishnaswami’s safety judgment with a
+  common invariant. `share` permits any existing valid region to
+  preserve it as a frame. The rules `shared_spawn`, `shared_seq`,
+  `shared_par`, `shared_case` and `shared_iter` also compose
+  regions that use the shared part. `shared_emp` recovers the original
+  validity. Precision is needed for `safe_and` and `shared_roInv`.
+  Two executions of the same step give the same total successor
+  and frame, so cancellation and precision determine the private
+  successor. Singleton invariants are precise. A semantic promise
+  to keep the part still requires a joined region to give that
+  whole part to the main result.
