@@ -1,6 +1,6 @@
 module
 
-import Silmaril.SSA.SignatureTransport.Strict.Thms
+import Silmaril.SSA.SignatureTransport.Thms
 
 /-!
 # X1 clients for Neel Krishnaswami's annotated thread calculus
@@ -133,5 +133,13 @@ example (g : Restriction.GhostSort V K) (Ay : CAx V)
   simp only [Assn.subst, Assn.map, Tm.lg, Tm.ren, Comp.incl, Ren.lift]
   rw [Interpretation.val.eq_1]
   rfl
+
+-- Closure under jumps alone detects a loss of reflection even if no
+-- operations or equational rules are enabled.
+example (u : Grades p V E H) (Ax : CAx (p.thread V)) (Ay : CAx V)
+    {Γ : Ctx S} (ε : E.E Γ) (hdiff : H.fx (u.grade ε) ≠ E.fx ε) :
+    ¬ (∀ j, CDerOn G E Ax Jump.rules j →
+      CDerOn K H Ay Jump.rules ((p.annotations V).image u.grade j)) :=
+  fun go => hdiff ((Jump.fx_iff p V u).mp go ε)
 
 end SSA.SignatureTransport
