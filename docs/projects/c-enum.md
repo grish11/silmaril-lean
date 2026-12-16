@@ -151,8 +151,9 @@ the same tags with different payloads.
 The descriptor supplies labels, order and a coproduct with one `Unit`
 per tag. `getTag`, `injectVariant`, `CheckTag` and `KnownArm` work
 without deriving equality on the user's type. `variant_toFin` relates
-tag discovery to `CEnum.variant`. For custom tables check
-`variants_uniqueLabels` before addressing tags by display name.
+tag discovery to `CEnum.variant`. The generated `T.variantLabels`
+proves that every tag has a unique label. For hand-written ordinal
+tables, `variants_uniqueLabels` requires a proof that names are injective.
 Import `CEnum.Reflection.Shape` for agreement with the stored
 alternative slots through `ValueFamily.SlotMap`.
 

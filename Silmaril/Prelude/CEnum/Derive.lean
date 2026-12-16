@@ -125,6 +125,9 @@ private def finiteInstance (tag label : Name) : MetaM Unit := do
   abbrevDecl target (mkSort 1) ty
   let family := mkApp (mkConst ``Variants) ty
   abbrevDecl (tag ++ `VariantFamily) (← inferType family) family
+  let cert ← mkAppOptM ``variantLabels_of_nodup #[some ty, none, none, none, none]
+  let value := mkApp cert (← mkDecideProof (← inferType cert).bindingDomain!)
+  addDecl (.thmDecl { name := tag ++ `variantLabels, type := ← inferType value, value, levelParams := [] })
   for ctor in (← getConstInfoInduct tag).ctors do
     let name := target ++ ctor.replacePrefix tag .anonymous
     abbrevDecl name (mkConst target) (mkConst ctor)

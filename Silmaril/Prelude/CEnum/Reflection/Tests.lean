@@ -18,6 +18,7 @@ example : PointerMeta.Full Diagnostics.Exported.Tag CScalar := inferInstance
 #check_failure Diagnostics.Conflict.Tag
 #check_failure Diagnostics.Clash.instCEnum
 #check_failure Diagnostics.Clash.Kind.a
+#check_failure Diagnostics.Clash.variantLabels
 #check_failure FiniteTests.Status.VariantTag.again
 #check_failure FiniteTests.Compact.Kind.retry
 
@@ -26,6 +27,8 @@ def isItem : Diagnostics.Exported.Tag.VariantTag → Bool
   | .empty => false
 
 example : isItem .item = true := rfl
+example : ValueFamily.UniqueLabels Diagnostics.Exported.Tag.VariantFamily :=
+  Diagnostics.Exported.Tag.variantLabels.2
 example : ValueFamily.KnownArm Wide Wide.VariantFamily := inferInstance
 example : ValueFamily.SlotMap Step.Tag.VariantFamily (shapeOf Step.Tag).variants := inferInstance
 example : ValueFamily.SlotMap (Variants (Closed (Step Empty)))

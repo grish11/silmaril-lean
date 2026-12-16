@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.CEnum.Finite.Thms
+public import Silmaril.Prelude.CEnum.Finite.Defs
 public import Silmaril.Prelude.ValueFamily.Thms
 public import Silmaril.Prelude.ValueFamily.Metadata
 
@@ -50,6 +50,12 @@ theorem variants_uniqueLabels (h : ∀ i j, nameAt T i = nameAt T j → i = j) :
     ValueFamily.UniqueLabels (Variants T) :=
   (ValueFamily.Labels.ofInjective (Variants T) (nameAt T) h
     fun t => congrArg (fun x => some (o.name x)) (o.tagAt_index t).symm).2
+
+/-- A certificate on the list of names suffices for the whole family. -/
+theorem variantLabels_of_nodup (h : (List.ofFn (nameAt T)).Nodup) :
+    ValueFamily.Named (Variants T) ∧ ValueFamily.UniqueLabels (Variants T) := by
+  refine ⟨variants_named T, variants_uniqueLabels T fun i j eq => Fin.ext ?_⟩
+  exact (h.getElem_inj (hi := by simp) (hj := by simp)).mp (by simpa using eq)
 
 theorem variant_toFin (x : T) :
     ValueFamily.toFin (Variants T) (ValueFamily.getTag (Variants T) x) = variant x := rfl

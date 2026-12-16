@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Prelude.CLayout.Defs
-public import Silmaril.Prelude.CEnum.Finite.Defs
+public import Silmaril.Prelude.CEnum.Finite.Family
 
 /-! # C discriminants
 

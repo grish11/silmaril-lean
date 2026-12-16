@@ -90,7 +90,8 @@ example (F : Descriptor Status "enum") : Coproduct Status F := inferInstance
 example : Family Status.VariantFamily := inferInstance
 example : Coproduct Status Status.VariantFamily := inferInstance
 example : LawfulTag Compact Compact.VariantFamily := inferInstance
-example : UniqueLabels Compact.VariantFamily := variants_uniqueLabels Compact (by decide +kernel)
+example : UniqueLabels Compact.VariantFamily := Compact.variantLabels.2
+example : UniqueLabels Step.Tag.VariantFamily := Step.Tag.variantLabels.2
 example : Named Compact.VariantFamily := variants_named Compact
 example : position? Compact.VariantFamily Compact.intr = some 2 := rfl
 example : label? Status.VariantFamily Status.again = some "again" := rfl
@@ -114,6 +115,14 @@ example : Coproduct (Closed (Step Empty)) (Variants (Closed (Step Empty))) := in
 #check_failure (inferInstance : Family (Variants (Open Wide)))
 #check_failure (inferInstance : Family (Variants (CFlags.Set OpenFlag)))
 #check_failure (inferInstance : Union (Step Nat) Step.Tag.VariantFamily)
+
+@[c_enum Int8 (high = -128, low = 1) flags tags = Bit]
+inductive Bits where | low | high
+
+example : CFlags Bits := inferInstance
+example : intCode Bits.Bit.high = -128 := rfl
+example : label? Bits.VariantFamily Bits.Bit.high = some "high" := rfl
+example : UniqueLabels Bits.VariantFamily := Bits.variantLabels.2
 
 -- A different family can attach information to the very same nominal tags.
 inductive Details : Type
