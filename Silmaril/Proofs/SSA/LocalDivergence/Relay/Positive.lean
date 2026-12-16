@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.LocalDivergence.Relay.Positive.Defs
+public import Silmaril.SSA.LocalDivergence.Relay.ParentRun.Defs
 import Silmaril.SSA.LocalDivergence.Relay.ParentRun.Thms
 import Silmaril.SSA.LocalDivergence.Relay.Safety.Thms
 import Silmaril.SSA.LocalDivergence.Relay.Start.Thms
@@ -78,8 +79,8 @@ private theorem deliver {i : ℕ} {c : Code Unit} (hs : Stable D σ)
 /-- At a loop boundary the newest worker awaits a successor. A proof
 at level one from this worker will yield level `k + 1` at the parent.
 The parent already knows the newest key to use for the next link. -/
-private def Ready (D : Finset ℤ) (σ : Config Unit) : Prop :=
-  Stable D σ ∧ ∃ m k r t w a ts, OnWire σ m ∧ ParentAt σ (k + 1) (loopS (k + 1, r) w.key) ∧
+private def Ready (k : ℕ) (D : Finset ℤ) (σ : Config Unit) : Prop :=
+  Stable D σ ∧ ∃ m r t w a ts, OnWire σ m ∧ ParentAt σ (k + 1) (loopS (k + 1, r) w.key) ∧
     ActorAt σ t w (.awaitId a) ∧ w.credit = .inr a ∧ Chain σ r (k + 1) ts w.id a 1 ∧
     seed ∉ t :: ts ∧ t ∉ ts
 
@@ -87,12 +88,12 @@ private theorem complete (hs : Stable D σ) (hm : OnWire σ (.proof ℓ w.id a 0
     (hp : ParentAt σ (k + 1) (parent loopS (.take (k, r) w.key)))
     (ha : ActorAt σ t w (.awaitId a)) (hc : w.credit = .inr a)
     (h : Chain σ r k ts w.id a 0) (hsep : seed ∉ t :: ts) (ht : t ∉ ts) :
-    ∃ D' σ', Path D σ D' σ' ∧ Ready D' σ' := by
+    ∃ D' σ', Path D σ D' σ' ∧ Ready k D' σ' := by
   obtain ⟨hne, hrest⟩ := List.ne_and_not_mem_of_not_mem_cons hsep
   obtain ⟨_, _, _, path, hs₁, hm₁, hp₁, h₁, outside⟩ := deliver hs hm hp hrest h
   obtain ⟨_, _, finish, hs₂, keep, hm₂, hp₂⟩ :=
     finish_turn (a := (k, r)) hs₁ hm₁ hp₁ (by simp [accepts])
-  exact ⟨_, _, Relation.TransGen.trans_right path finish, hs₂, _, k, r, t, w, a, ts,
+  exact ⟨_, _, Relation.TransGen.trans_right path finish, hs₂, _, r, t, w, a, ts,
     hm₂, hp₂, keep.actor hne.symm (outside ht ha), hc, h₁.keep keep hrest, hsep, ht⟩
 
 private theorem fresh_parent {i : ℕ} {c : Code Unit} (hp : ParentAt σ i c) (ht : t ∉ σ.pool.dom) :
@@ -102,7 +103,7 @@ private theorem fresh_parent {i : ℕ} {c : Code Unit} (hp : ParentAt σ i c) (h
 
 private theorem first (hs : Stable D σ) (hm : OnWire σ m)
     (hp : ParentAt σ 0 (loopS (0, seed) seed)) :
-    ∃ D' σ', Path D σ D' σ' ∧ Ready D' σ' := by
+    ∃ D' σ', Path D σ D' σ' ∧ Ready 0 D' σ' := by
   obtain ⟨_, _, t, w, fork, hs₁, _, hm₁, hp₁, ha₁, hc, ht⟩ :=
     fork_turn (a := (0, seed)) hs hm hp
   have hne := fresh_parent hp ht
@@ -114,8 +115,8 @@ private theorem first (hs : Stable D σ) (hm : OnWire σ m)
       (by simp [hne]) (by simp)
   exact ⟨_, _, (fork.trans zero).trans done, hready⟩
 
-private theorem next (hready : Ready D σ) : ∃ D' σ', Path D σ D' σ' ∧ Ready D' σ' := by
-  obtain ⟨hs, m, k, r, t, w, a, ts, hm, hp, ha, hc, chain, hsep, ht⟩ := hready
+private theorem next (hready : Ready k D σ) : ∃ D' σ', Path D σ D' σ' ∧ Ready (k + 1) D' σ' := by
+  obtain ⟨hs, m, r, t, w, a, ts, hm, hp, ha, hc, chain, hsep, ht⟩ := hready
   obtain ⟨hst, hsrest⟩ := List.ne_and_not_mem_of_not_mem_cons hsep
   obtain ⟨_, _, v, b, fork, hs₁, keep₁, hm₁, hp₁, hb₁, hlink, hfresh⟩ :=
     fork_turn (a := (k + 1, r)) hs hm hp
@@ -144,20 +145,69 @@ private theorem next (hready : Ready D σ) : ∃ D' σ', Path D σ D' σ' ∧ Re
     (List.not_mem_cons_of_ne_of_not_mem hsv hsep) hvall
   exact ⟨_, _, (((fork.trans send).trans tell).trans zero).trans done, hnext⟩
 
-theorem source_divAt :
-    DivAt engine sem still params (start (Tree.dagger source initial)) () () := by
+private theorem Chain.count (h : Chain σ r k ts y x n) :
+    ts.toFinset.card + n = k ∧ ts.toFinset ⊆ σ.pool.dom := by
+  induction h with
+  | nil => simp
+  | cons hne _ ha _ ih =>
+    obtain ⟨_, _, ht, _⟩ := ha
+    rw [List.toFinset_cons, Finset.card_insert_of_notMem (by simpa using hne)]
+    exact ⟨by omega, Finset.insert_subset (FMap.mem_dom_of_eq_some ht) ih.2⟩
+
+private theorem size (h : Ready k D σ) :
+    k + 2 ≤ σ.pool.dom.card ∧ ∃ m r x, OnWire σ m ∧ ParentAt σ (k + 1) (loopS (k + 1, r) x) := by
+  obtain ⟨_, m, r, t, w, a, ts, hm, hp, ⟨_, _, ht, _⟩, _, hc, hs, hu⟩ := h
+  refine ⟨?_, m, r, w.key, hm, hp⟩
+  obtain ⟨_, he, _⟩ := hp
+  obtain ⟨hlen, hdom⟩ := hc.count
+  have hsub : insert seed (insert t ts.toFinset) ⊆ σ.pool.dom :=
+    Finset.insert_subset (FMap.mem_dom_of_eq_some he)
+      (Finset.insert_subset (FMap.mem_dom_of_eq_some ht) hdom)
+  have hcard := Finset.card_le_card hsub
+  rw [Finset.card_insert_of_notMem (by simpa using hs),
+    Finset.card_insert_of_notMem (by simpa using hu)] at hcard
+  omega
+
+private abbrev Boundary (k : ℕ) := {s : Finset ℤ × Config Unit // Ready k s.1 s.2}
+
+private theorem extend (k : ℕ) (s : Boundary k) :
+    ∃ s' : Boundary (k + 1), Path s.val.1 s.val.2 s'.val.1 s'.val.2 := by
+  obtain ⟨D', σ', h, hv⟩ := next s.property
+  exact ⟨⟨(D', σ'), hv⟩, h⟩
+
+theorem source_growth :
+    ∃ f : ℕ → Finset ℤ × Config Unit, f 0 = (params, start (Tree.dagger source initial)) ∧
+      ∀ k, Path (f k).1 (f k).2 (f (k + 1)).1 (f (k + 1)).2 ∧
+        k + 2 ≤ (f (k + 1)).2.pool.dom.card ∧ ∃ m r x, OnWire (f (k + 1)).2 m ∧
+          ParentAt (f (k + 1)).2 (k + 1) (loopS (k + 1, r) x) := by
   let σ := start (Tree.dagger source initial)
   have hs : Stable params σ := ⟨goodS, knownS⟩
   have hm : OnWire σ .idle := FMap.val_insert_self _ _ _
   have hp : ParentAt σ 0 (loopS (0, seed) seed) :=
     ⟨_, FMap.val_single_self _ _, Sub.of_join_left (join_emp _)⟩
-  -- Between boundaries, the invariant is a nonempty path to the next boundary.
-  let I (s : Finset ℤ × Config Unit × still.Q) :=
-    ∃ D σ, Relation.TransGen (sys engine sem still).step s (D, σ, ()) ∧ Ready D σ
-  refine ⟨params, σ, .refl _, I, first hs hm hp, ?_⟩
-  rintro s ⟨D, σ, path, ready⟩
-  induction path using Relation.TransGen.head_induction_on with
-  | single step => exact Or.inr ⟨_, step, next ready⟩
-  | head step rest _ => exact Or.inr ⟨_, step, D, σ, rest, ready⟩
+  obtain ⟨D, τ, hstart, hv⟩ := first hs hm hp
+  let seq : (k : ℕ) → Boundary k :=
+    Nat.rec ⟨(D, τ), hv⟩ (fun k s => Classical.choose (extend k s))
+  let f : ℕ → Finset ℤ × Config Unit
+    | 0 => (params, σ)
+    | k + 1 => (seq k).val
+  refine ⟨f, rfl, fun k => ⟨?_, size (seq k).property⟩⟩
+  cases k with
+  | zero => exact hstart
+  | succ k => exact Classical.choose_spec (extend k (seq k))
+
+theorem source_div : (sys engine sem still).Div (params, start (Tree.dagger source initial), ()) := by
+  obtain ⟨f, he, step⟩ := source_growth
+  let s (k : ℕ) := ((f k).1, (f k).2, ())
+  have path (k : ℕ) : Relation.TransGen (sys engine sem still).step (s k) (s (k + 1)) := (step k).1
+  let I u := ∃ k, Relation.TransGen (sys engine sem still).step u (s k)
+  refine ⟨I, ⟨1, ?_⟩, ?_⟩
+  · have h := (step 0).1
+    rw [he] at h
+    exact h
+  · rintro u ⟨k, h⟩
+    induction h using Relation.TransGen.head_induction_on with
+    | single h => exact Or.inr ⟨_, h, k + 1, path k⟩
+    | head h rest _ => exact Or.inr ⟨_, h, k, rest⟩
 
 end SSA.LocalDivergence.Relay.Proofs.Positive
