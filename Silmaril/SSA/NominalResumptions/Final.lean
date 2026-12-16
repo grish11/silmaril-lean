@@ -31,6 +31,16 @@ structure Display (T : NomSet A ⥤ NomSet A) where
     read (T.map f y) i = mapObs (arrow f) (read y i)
   bound {Y} (y : T.obj Y) (i : tests.I) : Bounded (tests.K i) (read y i).ex
 
+/-- A natural subfunctor inherits the same observations and bounds. -/
+def Display.pull (E : Display T) {S : NomSet A ⥤ NomSet A} (j : S ⟶ T)
+    (inj : ∀ X, Function.Injective (j.app X)) : Display S where
+  tests := E.tests
+  read {X} x := E.read (j.app X x)
+  injective {X} _ _ h := inj X (E.injective h)
+  natural f x i := (congrArg (fun y => E.read y i)
+    (HeapSlice.congr_apply (j.naturality f) x)).trans (E.natural f _ i)
+  bound x i := E.bound (j.app _ x) i
+
 def Display.encoding (E : Display T) (Fml X : NomSet A) : Encoding Fml X (heads Fml X ⋙ T) where
   tests := E.tests
   read {Y} := E.read (Y := (heads Fml X).obj Y)

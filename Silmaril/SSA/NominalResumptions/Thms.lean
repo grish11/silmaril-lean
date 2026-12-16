@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.NominalResumptions.Names
+public import Silmaril.SSA.NominalResumptions.Coproduct
 public import Silmaril.SSA.NominalResumptions.Obstruction
 public import Silmaril.SSA.NominalResumptions.Runs
 
@@ -13,4 +13,7 @@ and `docs/projects/compilers/ssa-nominal-resumptions.md`.
 
 `Early.accessible` and `Early.final` apply to the restricted-outcome
 frame proposal. `no_bounded_base` refutes the claimed monad premise.
+For lawful bases, `Display.resumptions` gives final coalgebras,
+`freeOn` gives the free complete Elgot monad and `coproduct`
+proves the universal property of the extension.
 -/

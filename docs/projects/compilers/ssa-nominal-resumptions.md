@@ -14,6 +14,8 @@ pinned development are unchanged.
 **The bounded functor has a final coalgebra. The specified operations fail
 to make its base a monad.** A size bound suffices for the first assertion.
 It cannot establish the claimed monad coproduct with the operations of §2.
+For a lawful replacement with bounded observations, the resumption **is**
+the coproduct with the free complete Elgot monad on the thread nodes.
 
 ## The early functor
 
@@ -100,6 +102,44 @@ uses auxiliary states retained in the observations. Neither the image theorem
 for separating tests nor `segment_final` for one named environment identifies
 the quotient with the coalgebra proved terminal here.
 
+## The corrected coproduct
+
+Let `N = nodes Fml` and let `T` be a complete Elgot monad on the nominal
+sets above. Suppose `Y ↦ T (X + N Y)` has a final coalgebra for every `X`.
+Its resumption monad is the coproduct of `T` and `free Fml` in `Total A`.
+Arrows are natural monad morphisms preserving the chosen iteration.
+
+1. [`hyperextensive`, `initialPartiality`](../../../Silmaril/SSA/NominalResumptions/Extensive.lean)
+   give an initial complete Elgot monad, `X ↦ X + 1`. Nominal coproducts
+   partition the carrier into invariant summands. Pullbacks give the
+   induced partition. An invariant complement supplies the remaining
+   summand of a disjoint union of injections.
+2. [`parameterIso`, `Display.resumptions`](../../../Silmaril/SSA/NominalResumptions/Layer.lean)
+   discharge the finality hypothesis for a bounded display. Splitting
+   a supported head into a return or an operation preserves support.
+   The resulting isomorphism is natural in the continuations. A lawful
+   base mapping naturally and injectively into the bounded frame
+   families inherits their display by `Display.pull`.
+3. [`partialityDisplay`, `freeOn`](../../../Silmaril/SSA/NominalResumptions/Extension.lean)
+   apply this criterion to partiality itself. One test distinguishes
+   divergence from a return under the empty binder. This constructs
+   the free complete Elgot monad on `N`, with carrier
+   `ν Y. (X + N Y) + 1`. The theorem allows any natural interpretation
+   of `N` in a complete Elgot target. It needs no bound on that target.
+4. [`coproduct`, `desc_unique`](../../../Silmaril/SSA/NominalResumptions/Coproduct.lean)
+   give a Mathlib colimit and the equivalent unique factorization.
+   `embed_out` and `step_out` describe one observation of a base
+   computation and a suspension. `generator_insertNodes` determines the
+   map from the free monad. The proof uses [Levy and Goncharov, CALCO
+   2019, Article 13](../logic/calco2019.md), in particular
+   `Maybe.resumption_freeOn` and `Exception.freeExtension_total`.
+
+The coproduct here imposes no tensorial strength condition on objects
+or maps. Naturality for equivariant maps alone does not provide the
+argument by arbitrary elements used for strength on sets. This theorem
+does not assert the additional strength claim of §3 or provide a lawful
+sequencing operation on the full early carrier.
+
 ## Reproduce
 
 ```sh
@@ -124,4 +164,15 @@ example : ((Early.frames fit (Early.Code A H S) true).layer Fml X).IsAccessible.
 example : HasTerminal
     (Endofunctor.Coalgebra ((Early.frames fit (Early.Code A H S) false).layer Fml X)) :=
   Early.final fit _ false Fml X
+
+example (T : Total A) (j : T.obj.monad.toFunctor ⟶ (Early.frames fit ℕ false).functor)
+    (inj : ∀ Y, Function.Injective (j.app Y)) : HasBinaryCoproduct T (free Fml) :=
+  ((Early.frames fit ℕ false).display.pull j inj).hasBinaryCoproduct Fml
+
+noncomputable example (T : Total A) (d : Display T.obj.monad.toFunctor) :
+    IsColimit (BinaryCofan.mk (embed (d.resumptions Fml)) (insertNodes (d.resumptions Fml))) :=
+  coproduct (d.resumptions Fml)
+
+example : HasBinaryCoproduct (partiality ℕ) (free (one ℕ)) :=
+  (partialityDisplay ℕ).hasBinaryCoproduct (one ℕ)
 ```
