@@ -55,7 +55,9 @@ projections from the same raw header.
 for each descriptor. The page-size code is field 1 of `numbers` and
 field 0 of `page`. It is the big-endian wire value, before the special interpretation of
 1 as 65,536 bytes. The byte family also has a source span for each tag.
-These projections do not construct a validated database header.
+A `Push` in the consumer moves a selected field into the right arm
+of `Pair View.page F` for an arbitrary `F : View`. These projections
+do not construct a validated database header.
 
 `SlotMap` checks declaration order, types and present labels.
 `FieldLayouts.ofProviders` and `FieldTrees.ofProviders` reuse the
@@ -90,10 +92,12 @@ a payload given the arm used. `LawfulTag` requires every injected payload
 to report the right arm. `Coproduct` additionally provides a two-sided
 inverse with the dependent sum of payloads.
 
-The consumer uses `ArmBundle.of` to select the overlapping arms of
+The consumer uses [ArmBundle.of](value-family-c-unions.md) to select the overlapping arms of
 `Mark`. Both carry `UInt32`. The generic `ValueFamily.CUnion` has
-four-byte storage. A `TaggedUnion` with a separate `UInt16` code and
-natural alignment occupies eight bytes. Both retain the logical choice.
+four-byte storage on x86-64 System V. The explicitly tagged declaration
+supplies `StoredTags` for its `UInt16` codes. A `TaggedUnion` with those
+codes and natural alignment occupies eight bytes. Both retain the logical
+choice.
 The consumer proves that no function of the payload bytes alone can
 always tell `begin` from `finish`.
 

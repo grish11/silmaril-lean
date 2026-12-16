@@ -64,7 +64,6 @@ abbrev Tagged := TaggedUnion sysv marks UInt16
 def arms : ArmBundle sysv marks CScalar := ArmBundle.of sysv marks Mark trivial
 local instance : ArmLayouts sysv marks := arms.layouts
 local instance : ArmTrees sysv marks CScalar := arms.trees
-local instance : StoredTags marks UInt16 := ⟨Mark.tags⟩
 
 theorem carriers (m : Mark) :
     let b := (inferInstance : LayoutIso Mark Bare)
@@ -79,6 +78,11 @@ theorem overlap :
     Nonempty (CReflect.CTypeLike Bare CScalar) ∧ Nonempty (CReflect.CTypeLike Tagged CScalar) ∧
     (layoutOf Bare).toPair = (4, 4) ∧ (layoutOf Tagged).toPair = (8, 4) :=
   ⟨⟨inferInstance⟩, ⟨inferInstance⟩, by decide +kernel⟩
+
+theorem known (n : UInt32) :
+    KnownArm.recover? (F := marks) Mark.VariantTag.finish (Mark.finish n) = some n ∧
+    CheckTag.check (F := marks) (t := Mark.VariantTag.begin) (Mark.finish n) = false :=
+  ⟨rfl, rfl⟩
 
 def bytes : Mark → ByteArray
   | .begin n | .finish n => Blob.bytes n

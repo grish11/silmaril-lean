@@ -2,6 +2,8 @@ module
 
 import Silmaril.Prelude.ValueFamily.CStruct.Thms
 import Silmaril.Prelude.ValueFamily.Layout
+import Silmaril.Prelude.ValueFamily.Algebra.Maps
+import Silmaril.Prelude.ValueFamily.CUnion.Defs
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Thms
 
 open Silmaril ValueFamily
@@ -81,6 +83,12 @@ theorem rebind (abi : ScalarABI.Target) :
 
 theorem collect (abi : ScalarABI.Target) (F : View) (h : Raw) (t : Tag F) :
     (CStruct.of abi F h).get t = getField F t h := rfl
+
+theorem choose (abi : ScalarABI.Target) (F : View) (t : Tag F) (h : Raw) :
+    let entry : ValueFamily.CUnion abi F := inject F t (getField F t h)
+    let right : Push F (Pair page F) := Map.of Sum.inr (fun _ => id)
+    let both : ValueFamily.CUnion abi (Pair page F) := right.lift entry
+    unpack (Pair page F) both = ⟨Sum.inr t, getField F t h⟩ := rfl
 
 theorem conflict :
     letI : Labels octets := ⟨fun _ => some "magic"⟩
