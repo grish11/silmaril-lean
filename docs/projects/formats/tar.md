@@ -102,8 +102,10 @@ agrees with the selected storage tree and typed field providers. Both the
 declared and tree policies use the payloads. There is no tag. The generated
 union uses one field per arm and requests no independent arm provider. A
 regression supplies a separate, geometrically valid provider for the raw
-buffer. Unknown arm metadata then fails agreement. Supplying the shared
-fixed-byte evidence for that arm restores agreement.
+buffer. Keeping that arm grouped or marking its independent metadata as
+unknown both fail `FullIn`. With unknown metadata, a nonempty vector of
+blocks cannot be certified free, while an empty one can. Supplying the
+shared fixed-byte evidence for just the independent arm restores `FullIn`.
 `block_tree_free` transfers positive pointer freedom to the storage tree for
 any aligned C scalar table. This does not certify a 512-byte width on custom
 tables. The `star_coherentIn` instance checks the 18 star fields individually to avoid
