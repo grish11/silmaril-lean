@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.GradedIteration.Structure
 public import Silmaril.SSA.Krishnaswami.Complete.Complete.Thms
+public import Silmaril.SSA.Krishnaswami.Lab.Record.Thms
 
 /-!
 # Bounds up to Krishnaswami's equations
@@ -42,5 +43,44 @@ def generated (q : G) {X Y : Syn S} (f : (Syn.K S).Hom X Y) : Prop :=
 
 @[simp] theorem direct_inst {B : S.Ty} (a : Tm S .imp [A] B) (v : Tm S .pure Γ A) :
     d.direct (a.inst v) = d.direct a := d.direct_subst a _
+
+variable {q r : G} {M N : S.LTy}
+
+theorem directAt_subst {a : Tm S .imp Γ A} {Ξ : Ctx S} (σ : Subst Γ Ξ) :
+    d.directAt q a → d.directAt q (a.subst σ) :=
+  fun ⟨b, e, hb⟩ => ⟨_, e.subst σ, (d.direct_subst b σ).le.trans hb⟩
+
+theorem controlAt_subst {t : LTm S Γ L P} {Ξ : Ctx S} (σ : Subst Γ Ξ) :
+    d.controlAt q t → d.controlAt q (t.subst σ) :=
+  fun ⟨s, e, hs⟩ => ⟨_, e.subst σ, (d.control_subst s σ).le.trans hs⟩
+
+theorem controlAt_ssubst {u : LTm S Γ M P} {t : Lbl S Γ L M} :
+    d.controlAt q u → d.controlAt r t → d.controlAt (q ⊔ r) (u.ssubst t) :=
+  fun ⟨_, e, h⟩ ⟨_, e', h'⟩ =>
+    ⟨_, e.ssubst e', d.control_ssubst _ _ (h.trans le_sup_left) (h'.trans le_sup_right)⟩
+
+theorem directAt_iter {B : S.Ty} {a : Tm S .imp Γ A} {b : Tm S .imp (A :: Γ) (.sum B A)} :
+    d.directAt q a → d.directAt r b → d.directAt (q ⊔ d.loop r) (.iter a b) :=
+  fun ⟨_, e, h⟩ ⟨_, e', h'⟩ => ⟨_, .iter_congr e e', sup_le_sup h (d.loop.monotone h')⟩
+
+theorem controlAt_fix {s : Lbl S Γ L M} {t : Lbl S Γ (.prod M N) N} :
+    d.controlAt q s → d.controlAt r t → d.controlAt (d.loop r ⊔ q) (.fix s t) :=
+  fun ⟨_, e, h⟩ ⟨_, e', h'⟩ => ⟨_, .fix_congr e e', sup_le_sup (d.loop.monotone h') h⟩
+
+/-- A single block is bounded precisely when jumping to it with a fresh
+argument is bounded. -/
+theorem controlAt_arr (t : Lbl S Γ L (.arr A)) :
+    d.controlAt q t ↔ d.controlAt q (.app t.wk (.var .z)) :=
+  ⟨fun ⟨s, e, hs⟩ => ⟨_, .app_congr e.wk (.refl _), (d.control_ren s _).le.trans hs⟩,
+    fun ⟨s, e, hs⟩ => ⟨.lam s, (LEqv.lam_congr e).trans (.arr_eta t), hs⟩⟩
+
+theorem controlAt_top (t : Lbl S Γ L .top) : d.controlAt q t :=
+  ⟨.top, (LEqv.top_eta t).symm, bot_le⟩
+
+theorem controlAt_prod (t : Lbl S Γ L (.prod M N)) :
+    d.controlAt q t ↔ d.controlAt q (.fst t) ∧ d.controlAt q (.snd t) :=
+  ⟨fun ⟨s, e, hs⟩ => ⟨⟨.fst s, .fst_congr e, hs⟩, ⟨.snd s, .snd_congr e, hs⟩⟩,
+    fun ⟨⟨s, e, hs⟩, ⟨u, e', hu⟩⟩ =>
+      ⟨.pair s u, (LEqv.pair_congr e e').trans (.pair_eta t), sup_le hs hu⟩⟩
 
 end SSA.GradedIteration.Grades

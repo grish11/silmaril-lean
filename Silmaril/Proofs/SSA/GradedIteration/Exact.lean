@@ -40,6 +40,19 @@ theorem controlAt_iff_D (q : G) (t : LTm S Γ L P) :
       rw [LTm.wk₁, d.control_ren]
       exact (d.control_dispatch _ _).trans bot_le
 
+theorem controlAt_record (K : Ctx S) (q : G) (t : Lbl S Γ L (lty K)) :
+    d.controlAt q t ↔ ∀ ⦃B : S.Ty⦄ (x : Var K B), d.controlAt q (LTm.proj x t) := by
+  induction K with
+  | nil => exact ⟨fun _ _ x => (nomatch x), fun _ => d.controlAt_top t⟩
+  | cons A K ih =>
+    rw [d.controlAt_prod t, ih (.fst t)]
+    constructor
+    · rintro ⟨hl, hr⟩ B x
+      cases x with
+      | z => exact hr
+      | s y => exact hl y
+    · exact fun h => ⟨fun _ x => h (.s x), h .z⟩
+
 /-- Unpack a bounded representative of the semantic arrow. Packing and
 decoding are pure, so the recovered term still has the specified bound. -/
 theorem reflect_bound (q : G) (a : Tm S .imp Γ A)

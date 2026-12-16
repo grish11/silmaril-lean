@@ -34,6 +34,18 @@ theorem directAt_iff_C (q : G) (a : Tm S .imp Γ L.erase) :
     d.directAt q a ↔ d.controlAt q (a.C (LTm.dispatch L (.var .z) .stoup)) := by
   rw [d.controlAt_iff_D, d.directAt_congr q (Eqv.D_C_dispatch L a)]
 
+/-- Bounds for SSA records reduce to the individual handlers. -/
+theorem controlAt_record (K : Ctx S) (q : G) (t : Lbl S Γ L (lty K)) :
+    d.controlAt q t ↔ ∀ ⦃B : S.Ty⦄ (x : Var K B), d.controlAt q (LTm.proj x t) :=
+  Silmaril.Proofs.SSA.GradedIteration.controlAt_record d K q t
+
+/-- Selecting or permuting fields only requires bounds for the selected fields. -/
+theorem controlAt_restrict {K K' : Ctx S} (ρ : Ren K K') (q : G) (t : Lbl S Γ L (lty K')) :
+    d.controlAt q (LTm.rstr ρ t) ↔
+      ∀ ⦃B : S.Ty⦄ (x : Var K B), d.controlAt q (LTm.proj (ρ x) t) := by
+  rw [d.controlAt_record]
+  exact forall_congr' fun _ => forall_congr' fun x => d.controlAt_congr q (LEqv.proj_rstr ρ t x)
+
 /-- Use bounded representatives of the existing one-variable quotient homs. -/
 def termModel : Filtration (Syn.K S) d.loop where
   allowed := d.generated
