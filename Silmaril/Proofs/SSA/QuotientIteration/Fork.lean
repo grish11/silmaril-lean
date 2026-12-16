@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.QuotientIteration.Fork.Defs
+import Silmaril.SSA.PoolBisim.Thms
 
 public section
 
@@ -83,6 +84,13 @@ theorem bind_gap :
   have wrong := (h emp).1
   rw [spawn_bind, spawn_bind] at wrong
   exact (counterexample .block s).2 wrong
+
+theorem not_localEnabled : ¬ LocalEnabled M := by
+  intro hl
+  apply bind_gap
+  refine toPool_eq_of_bisim hyp.w1 hyp.persistent hyp.equivariant hyp.noInvent hyp.formulas hl ?_
+  rw [spawn_bind, spawn_bind]
+  exact spawn_bisim .block
 
 theorem body_adm (k : Code Unit) : FsTree.Adm (body k) :=
   FsTree.adm_elim (FsTree.adm_const _) (FsTree.adm_const _)

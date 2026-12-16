@@ -29,10 +29,13 @@ theorem start_unsafe : ¬ Safe M sem start :=
 theorem parents_eq : toPool M sem inc = toPool M sem stay :=
   Proofs.parents_eq
 
-/-- The unsafe child can detect its sibling’s change of resources. -/
+/-- The unsafe child can detect its parent’s change of resources. -/
 theorem bind_gap :
     toPool M sem (FsTree.bind start (fun _ => inc)) ≠ toPool M sem (FsTree.bind start (fun _ => stay)) :=
   Proofs.bind_gap
+
+/-- This counterexample does not meet the stronger local enabling condition. -/
+theorem not_localEnabled : ¬ LocalEnabled M := Proofs.not_localEnabled
 
 theorem body_adm (k : Code Unit) : FsTree.Adm (body k) :=
   Proofs.body_adm k
