@@ -3,9 +3,9 @@ module
 public import Silmaril.SSA.SignatureTransport.Structural.Thms
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Logic signature morphisms
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
 theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 -/
 
@@ -14,7 +14,6 @@ theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 namespace SSA.SignatureTransport
 
 open Designated.Ref Nom SepAlg
-open SSA.Ref (TyDen EnvDen)
 open scoped ProdAlg
 
 variable {A W : Type} [DecidableEq A] [Infinite A] [NomSepAlg A W]

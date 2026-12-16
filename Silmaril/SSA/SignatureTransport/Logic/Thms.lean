@@ -4,9 +4,9 @@ public import Silmaril.SSA.SignatureTransport.Logic.Defs
 import Silmaril.Proofs.SSA.SignatureTransport.Transport
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Guarded derivability across signatures
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
 theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 -/
 
@@ -15,7 +15,6 @@ public section
 namespace SSA.SignatureTransport
 
 open Designated.Ref Nom SepAlg
-open SSA.Ref (TyDen EnvDen)
 open scoped ProdAlg
 
 variable {A W : Type} [DecidableEq A] [Infinite A] [NomSepAlg A W]
@@ -24,11 +23,9 @@ variable {A W : Type} [DecidableEq A] [Infinite A] [NomSepAlg A W]
   (p : Restriction h D B) (V : ThrModel D.toInterpretation (h.thr N))
   {Γ Δ : Ctx S} {X Y : S.Ty} {l : S.LTy}
 
-
 open SSA.Ref (CRuleD16)
 open Specified.Ref (OpSpecs)
 open Lockset.Ref (CDerOn)
-open AnnotatedTransport (Call Fits GradeFits)
 
 variable {p V} {G : OpSpecs (p.thread V)} {K : OpSpecs V} {E : CEffAlg (p.thread V)} {H : CEffAlg V}
   {Ax : CAx (p.thread V)} {Ay : CAx V} {R : Bool → CRuleD16 → Prop}

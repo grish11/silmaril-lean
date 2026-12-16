@@ -3,9 +3,9 @@ module
 public import Silmaril.Proofs.SSA.SignatureTransport.Labels
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Formula levels, observations, handles and locks
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
 theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 -/
 
@@ -40,8 +40,6 @@ theorem func (R : Assn p.model.toInterpretation (X :: Γ)) (γ : D.env (h.ctx Γ
   fun _ _ _ _ _ _ _ h₁ h₂ m₁ m₂ =>
     Function.LeftInverse.injective (TyDen.toMap_ofMap h.base D.base X) (hf h₁ h₂ m₁ m₂)
 
-theorem level (F : FmlIn (p.thread V) Γ) : ((p.annotations V).formula F).lv = F.lv := rfl
-
 theorem fwk (F : FmlIn (p.thread V) Γ) :
     (p.annotations V).formula (F.wk (A := X)) = ((p.annotations V).formula F).wk := rfl
 
@@ -51,8 +49,6 @@ theorem fassn (F : FmlIn (p.thread V) Γ) :
 theorem obs (m : WithTop ℕ) (O : Finset ℕ) :
     (p.annotations V).assn (Designated.Ref.obsA (p.thread V) Γ m O) =
       Designated.Ref.obsA V (h.ctx Γ) m O := rfl
-
-theorem anyObs : (p.annotations V).assn (obsAny (p.thread V) Γ) = obsAny V (h.ctx Γ) := rfl
 
 theorem map_handle (v : Tm S .pure Γ (.base N.tid)) (F : FmlIn (p.thread V) Γ) :
     (p.annotations V).assn (handle v F) = handle (v.map h) ((p.annotations V).formula F) :=

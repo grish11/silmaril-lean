@@ -3,9 +3,9 @@ module
 public import Silmaril.Proofs.SSA.SignatureTransport.Renaming
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Substitution under all marked binders
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
 theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 -/
 
@@ -51,7 +51,6 @@ theorem wk (e : h.ctx Γ = Γ') :
 theorem value (k : SubstAt e f ρ σ) (v : Tm S .pure Γ X) :
     (f ▸ (v.subst ρ).map h) = (e ▸ v.map h : Tm U .pure Γ' (h.ty X)).subst σ := by
   cases e; cases f; exact Tm.map_subst h v k
-
 
 theorem cons (k : SubstAt e f ρ σ) (v : Tm S .pure Δ X) :
     SubstAt (Γ := X :: Γ) (congrArg (List.cons _) e) f (ρ.cons v)

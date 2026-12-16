@@ -4,9 +4,9 @@ public import Silmaril.Proofs.SSA.SignatureTransport.Env
 public import Silmaril.Proofs.SSA.SignatureTransport.Values
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Assertion connectives and value tests
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
 theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 -/
 

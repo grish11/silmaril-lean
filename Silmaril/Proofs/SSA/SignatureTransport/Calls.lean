@@ -4,9 +4,9 @@ public import Silmaril.SSA.SignatureTransport.Logic.Defs
 public import Silmaril.Proofs.SSA.SignatureTransport.Labels
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Target operation rules under the result-type cast
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
 theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 -/
 
@@ -15,7 +15,6 @@ public section
 namespace SSA.SignatureTransport
 
 open Designated.Ref Nom SepAlg
-open SSA.Ref (TyDen EnvDen)
 open scoped ProdAlg
 
 variable {A W : Type} [DecidableEq A] [Infinite A] [NomSepAlg A W]

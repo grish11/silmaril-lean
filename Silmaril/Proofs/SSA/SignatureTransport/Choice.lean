@@ -1,12 +1,14 @@
 module
 
 public import Silmaril.Proofs.SSA.SignatureTransport.Equations
+import Silmaril.SSA.Krishnaswami9BA.Sig.Transport.Thms
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Preservation of the designated choice
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
-theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
+theorems §6.6 (X1). Adapts the erased map of choice from his
+`Generic/Calculus/Sig/Transport` to annotated terms. See `NOTICES/KrishnaswamiSSA`.
 -/
 
 public section
@@ -14,7 +16,6 @@ public section
 namespace SSA.SignatureTransport
 
 open Designated.Ref Nom SepAlg
-open SSA.Ref (TyDen EnvDen)
 open scoped ProdAlg
 
 variable {A W : Type} [DecidableEq A] [Infinite A] [NomSepAlg A W]

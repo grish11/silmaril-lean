@@ -3,9 +3,9 @@ module
 public import Silmaril.Proofs.SSA.SignatureTransport.Assertions
 
 /-!
-# Restricting Neel Krishnaswami's model of threads
+# Label types and well-founded ranks
 
-New Silmaril construction for `ssa-v2`, concurrent model §5.14 and
+New Silmaril work on Neel Krishnaswami's `ssa-v2`, concurrent model §5.14 and
 theorems §6.6 (X1). See `NOTICES/KrishnaswamiSSA`.
 -/
 
