@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Polling.Defs
 import Silmaril.Proofs.SSA.FairPools.Polling.Samples
+import Silmaril.Proofs.SSA.FairPools.Polling.Flag
 import Silmaril.Proofs.SSA.FairPools.Polling.Loop
 
 /-! # Fair polling of ordinary data in Neel Krishnaswami's release/acquire memory -/
@@ -28,6 +29,10 @@ theorem current {κ} (ht : c.pool.tree i = some (Tree.node (load x) κ))
     (hw : c.mem.WF) (hx : x ∈ c.mem.heap.dom) : ∃ d, Sample root c i x (c.mem.clock.ts x) d :=
   Proofs.current ht hw hx
 
+theorem Latest.propagates {q : Trace root X} (h : Latest q x obs) : Propagates q x obs := by
+  rintro b ⟨t, ht⟩
+  exact ⟨t, fun k r hk he => (h k r he).symm ▸ (ht k hk).2⟩
+
 /-- A live polling thread eventually observes the stable publication and returns.
 There is no latency bound and no hypothesis on CAS probes. -/
 theorem returns {n : ℕ} (ht : (p.state n).pool.tree i = some (loop x))
@@ -37,6 +42,12 @@ theorem returns {n : ℕ} (ht : (p.state n).pool.tree i = some (loop x))
       ((p.state k).mem.log x).msg r = some (.num 1,U) ∧
       (p.state (k+1)).pool.tree i = some (Tree.ret PUnit.unit) :=
   Proofs.returns ht hw hf hs hm ho
+
+/-- Reach the example state using an actual fresh fork and one child write. -/
+theorem fork_write (root x : A) :
+    ∃ a d, root ≠ a ∧ x ≠ a ∧ Takes root (startFlag root x) Thr.main {a} d ∧
+      Takes root d (.inl a) ∅ (afterWrite root a x) :=
+  Proofs.fork_write root x
 
 end
 end SSA.FairPools.Polling

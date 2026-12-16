@@ -41,6 +41,10 @@ def Samples (p : Trace root X) (i : Thr A) (x : A) (obs : ℕ → Option ℕ) : 
   | none => ¬ (p.pick k = i ∧ ∃ κ, (p.state k).pool.tree i = some (Tree.node (load x) κ))
   | some r => p.pick k = i ∧ Sample root (p.state k) i x r (p.state (k+1))
 
+/-- Each recorded data read takes the newest message. -/
+def Latest (p : Trace root X) (x : A) (obs : ℕ → Option ℕ) : Prop :=
+  ∀ k r, obs k = some r → r = (p.state k).mem.clock.ts x
+
 /-- Stale reads below a persistent timestamp occur only finitely often.
 No scheduling or silent memory step is required by this predicate. -/
 def Propagates (p : Trace root X) (x : A) (obs : ℕ → Option ℕ) : Prop :=
@@ -53,10 +57,24 @@ def Signalled (p : Trace root X) (x : A) : Prop :=
   ∃ b t, ∀ k, t ≤ k → x ∈ (p.state k).mem.heap.dom ∧ b ≤ (p.state k).mem.clock.ts x ∧
     ∀ r v U, b ≤ r → ((p.state k).mem.log x).msg r = some (v,U) → v = .num 1
 
-/-- The writer has published one. The main thread starts with a zero view. -/
+/-- Keep the child active by repeatedly reading the flag and ignoring its value. -/
+def background (x : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
+  Tree.dagger (fun _ : PUnit =>
+    Tree.node (load x) fun _ => Tree.ret (.inr PUnit.unit)) PUnit.unit
+
+/-- The parent polls. The fresh child publishes one and keeps running. -/
+def flag (x : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
+  Tree.node ⟨.inr .fork, PUnit.unit⟩ (Sum.elim (fun _ => loop x) (fun _ =>
+    Tree.node ⟨.inl (.inl Std.SEOp.write), (x, Val.num 1)⟩ fun _ => background x))
+
+/-- Start with one live cell and no children or locks. -/
+def startFlag (root x : A) : State A PUnit :=
+  snap (St.init (flag x)) FMap.empty (Memory.initial (Heap.single x (.num 0))) {root, x}
+
+/-- The state immediately after the child writes one at timestamp one. -/
 def afterWrite (root writer x : A) : State A PUnit :=
-  snap (St.init (loop x)) FMap.empty ((Memory.initial (Heap.single x (.num 0))).write writer x (.num 1) 1)
-    {root, writer, x}
+  snap ((St.init (loop x)).addThr writer (background x)) FMap.empty
+    ((Memory.initial (Heap.single x (.num 0))).write writer x (.num 1) 1) ({root, x} ∪ {writer})
 
 end
 end SSA.FairPools.Polling
