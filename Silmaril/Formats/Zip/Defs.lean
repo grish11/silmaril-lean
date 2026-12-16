@@ -58,6 +58,11 @@ def Tail.read? (b : ByteArray) (endPos : Nat) : Option (Tail b.size) := do
     if h : directory.Fits b.size then return ⟨e, comment, some wide, w.entries.toNat, directory, h⟩
     else none
 
+def Flags.encrypted (f : UInt16) : Bool := f &&& 0x0041 != 0
+def Flags.descriptor (f : UInt16) : Bool := f &&& 0x0008 != 0
+def Flags.utf8 (f : UInt16) : Bool := f &&& 0x0800 != 0
+def Flags.masked (f : UInt16) : Bool := f &&& 0x2000 != 0
+
 structure Central where
   header : CentralHeader
   name : ByteArray
@@ -67,7 +72,7 @@ structure Central where
 
 def readCentral : Reader Central := do
   let h ← Reader.fixed CentralHeader.read?
-  guard (h.signature == 0x02014b50 && h.flags &&& 0x2041 == 0)
+  guard (h.signature == 0x02014b50 && !Flags.encrypted h.flags && !Flags.masked h.flags)
   let name ← Reader.take h.nameLength.toNat
   let xs ← liftM (extras? (← Reader.take h.extraLength.toNat))
   let comment ← Reader.take h.commentLength.toNat
@@ -102,9 +107,8 @@ structure Entry (directoryStart : Nat) where
   extras : Array Extra
   payload : Span
   descriptor : Option Descriptor
+  length_eq : payload.length = central.resolved.sizes.compressedSize.toNat
   fits : payload.Fits directoryStart
-
-def LocalHeader.hasDescriptor (h : LocalHeader) : Bool := h.flags &&& 8 != 0
 
 def Entry.read? (b : ByteArray) (directoryStart stop : Nat) (c : Central) :
     Option (Entry directoryStart) := do
@@ -118,14 +122,14 @@ def Entry.read? (b : ByteArray) (directoryStart stop : Nat) (c : Central) :
   let xs ← extras? extra
   let sizes ← h.resolve? xs
   let matchesValue := fun (v expected : UInt64) =>
-    v == expected || (h.hasDescriptor && v == 0)
+    v == expected || (Flags.descriptor h.flags && v == 0)
   guard (matchesValue h.crc32.toUInt64 c.header.crc32.toUInt64 &&
     matchesValue sizes.compressedSize r.sizes.compressedSize &&
     matchesValue sizes.uncompressedSize r.sizes.uncompressedSize)
   let payload : Span := ⟨start, r.sizes.compressedSize.toNat⟩
   guard (payload.stop ≤ stop)
   let mut descriptor := none
-  if h.hasDescriptor then
+  if Flags.descriptor h.flags then
     guard (stop - payload.stop ≤ 24)
     let wide := h.compressedSize == 0xffffffff || c.header.wideSizes
     let d ← Descriptor.read? wide (b.extract payload.stop stop)
@@ -133,7 +137,7 @@ def Entry.read? (b : ByteArray) (directoryStart stop : Nat) (c : Central) :
     descriptor := some d
   else
     guard (payload.stop == stop)
-  if fits : payload.Fits directoryStart then return ⟨c, h, xs, payload, descriptor, fits⟩
+  if fits : payload.Fits directoryStart then return ⟨c, h, xs, payload, descriptor, rfl, fits⟩
   else none
 
 structure Archive (extent : Nat) where

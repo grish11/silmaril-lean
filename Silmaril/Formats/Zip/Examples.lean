@@ -98,6 +98,27 @@ private def unsigned32 : ByteArray :=
 #guard (archive? (classic ++ "x".toUTF8)).isNone
 #guard (archive? (classic.set! 37 0)).isSome
 
+private def extended64 : ByteArray :=
+  (stream64.extract 0 218).set! 166 51 ++ ⟨#[0xfe,0xca,1,0,0,0,42]⟩ ++
+    stream64.extract 218 stream64.size
+
+#guard (archive? extended64).any fun a => a.tail.wide.any fun w =>
+  w.extensions[0]?.any fun x => x.header.id == 0xcafe && x.data.data == #[42]
+#guard (archive? (extended64.set! 220 2)).isNone
+
+private def saturated64 : ByteArray :=
+  (List.range 12).foldl (fun b i => b.set! (238 + 8 + i) 255) stream64
+
+#guard (archive? saturated64).isSome
+#guard (archive? ((saturated64.set! 193 255).set! 201 255)).isNone
+
+private def empty : ByteArray := Blob.bytes (EndRecord.mk 0x06054b50 0 0 0 0 0 0 0)
+#guard (archive? empty).isSome
+#guard (archive? (empty.set! 20 22 ++ empty)).any (·.tail.comment == empty)
+#guard (archive? ((classic.set! 7 8).set! (71+9) 8)).any fun a =>
+  a.entries.head?.any (fun e => Flags.utf8 e.header.flags)
+#guard (archive? ((classic.set! 6 1).set! (71+8) 1)).isNone
+
 private def field (id : UInt16) (xs : Array UInt8) : Extra := ⟨⟨id, xs.size.toUInt16⟩, ⟨xs⟩⟩
 private def offsetOnly := field 1 #[1,2,3,4,5,6,7,8]
 

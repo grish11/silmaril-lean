@@ -82,6 +82,14 @@ theorem Archive.payload_fits {n : Nat} (a : Archive n) (e : Entry a.tail.directo
 theorem CentralHeader.offset_position :
     CentralHeader.defaultLayout.offset CentralHeader.field.localOffset = 42 := by decide +kernel
 
+theorem Descriptor.bytes_size (d : Descriptor) :
+    d.bytes.size = match d with
+      | .bare32 _ => 12
+      | .bare64 _ => 20
+      | .signed32 _ => 16
+      | .signed64 _ => 24 := by
+  cases d <;> rename_i x <;> exact Blob.bytes_size x
+
 theorem descriptor_widths :
     [Descriptor32.defaultLayout.size, SignedDescriptor32.defaultLayout.size,
      Descriptor64.defaultLayout.size, SignedDescriptor64.defaultLayout.size] = [12, 16, 20, 24] :=
