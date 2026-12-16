@@ -43,7 +43,11 @@ pure test of type `1 → 1 + 1` and no data variables. On the left
 result they exit. On the right, `tested active` runs `tick()` forever
 and `tested silent` repeatedly jumps to the same label. The extra
 scheduler symbol occurs in neither term. Each interpretation fixes
-the test result, which can be either tag.
+the test result, which can be either tag. More generally, `branch_eq`
+allows any pure test on the input. Only the right arm needs the
+progress condition. In the separating model, `branch_control_iff`
+proves the original control equation derivable exactly when every
+admitted input selects the left arm.
 
 | Class of interpretations | Input assertion | Framed validity | Failure of C3 |
 | --- | --- | --- | --- |
@@ -104,6 +108,53 @@ completeness for a fixed standard heap, trace semantics or the full
 derivation system. The state bit is a cancellative group resource.
 The proof uses that any owned bit can be framed to either physical
 bit. See the [checked examples](ActiveLoop/Checks.lean).
+
+## A typing rule for nonreturning regions
+
+Import [Divergence.Thms](Divergence/Thms.lean) and open
+`Silmaril.SSA.AssertionFlowcharts.Divergence`.
+The new rule equates two regions when each has a **nonblocking
+partial typing with an impossible postcondition at every label**.
+It is sound for sequential outcomes, including state-changing
+instructions, arbitrary nested fixes and multiple exits.
+
+[Nonreturning](Divergence/Defs.lean) requires an ordinary `Ref.Der`
+typing. The port's predicate `nb` means there is at least one outcome
+in every frame, with a support condition on exits. It does not mean
+that every possible run avoids blocking. With all exits forbidden,
+the only outcome left is divergence. `valid_iff` characterizes
+exactly this behavior at the level of **semantic** typings.
+`Only.typed` also explains why a whole diverging region can
+satisfy the sequential read-only predicate even when its individual
+steps modify the state. No such replacement is justified here for
+observers of intermediate states or concurrent executions.
+
+| Declaration | Conclusion |
+| --- | --- |
+| `Nonreturning.only`, `Only.eq_iff` | Derivable nonreturning typing implies the divergence-only behavior. Equivalence to such a region is exactly that behavior. |
+| `Certificate.nonreturning`, `Certificate.sound` | Two independent typings yield a sound equation. A certificate can also use a control-and-discard proof on another part of the input. |
+| `complete` | For regions with independent `Split` typings, certificates are equivalent to framed validity with one unrestricted exit. |
+| [`tested_certificate`, `branch_certificate`](Divergence/Branch.lean) | Construct certificates directly for the counterexample, even when a pure input-dependent test chooses the branch. |
+
+For `complete`, each region must cover the input by two assertions.
+On one it has a total read-only typing specifying a pure result.
+On the other it has a nonreturning typing. The identity effect
+must carry all three guarantees. The [proof](../../Proofs/SSA/AssertionFlowcharts/Divergence/Complete.lean)
+uses agreement at the empty frame to rule out unlike cases. On the
+common returning part it applies the discard repair below. On the
+common diverging part it uses the two typings. The theorem assumes
+neither that the covers are the same nor that the result expressions
+are equal.
+
+This is a separate certificate checked against the original
+semantics. The new divergence rule is **outside** `ControlEq`
+and is not claimed derivable by `Der`. No rule or axiom is added
+to the pinned calculus. Establishing the needed typings is a real
+restriction on completeness. This repair does not cover arbitrary
+returning effects, programs that can both return and diverge on
+the same input, or unconditional blocking. See the
+[examples](Divergence/Checks.lean) and the port of
+`lean/SSA/Run/{Behave,Div,Holds}.lean`.
 
 ## All partial interpretations with trivial assertions
 
