@@ -33,7 +33,7 @@ theorem tree_eta (A : Fin n → S.Ty) (v : Tm S ε Γ (sum.fold A)) (k : Rgn S (
   let r := fun i => k.subst (Subst.wk.cons (Iter.inj A i (.var .z)))
   let l := fun i => k.tr.substTop (Iter.inj A i (.var .z))
   have h : ∀ i, LEqv (r i).tr (l i) := fun i => Rgn.tr_subst k _
-  refine LEqv.trans ?_ (Tm.Cren_congr v (Ren.id Γ) (lab_pack_eta A k.tr))
+  refine LEqv.trans ?_ (Tm.Cren_congr v (Ren.id Γ) (Elimination.lab_pack_eta A k.tr))
   rcases n with _ | _ | n
   · exact Tm.Cren_congr v _ (Rgn.tr_abort _)
   · exact Tm.Cren_congr v _ (h 0)

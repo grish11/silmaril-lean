@@ -15,7 +15,7 @@ public section
 
 namespace SSA.Indexed
 
-open Silmaril.Proofs.SSA.IndexedKrishnaswami
+open Silmaril.Proofs.SSA.IndexedKrishnaswami.Elimination
 
 variable {S : Sig} {n : Nat} {Γ : Ctx S} {C : S.Ty} {L : S.LTy}
 

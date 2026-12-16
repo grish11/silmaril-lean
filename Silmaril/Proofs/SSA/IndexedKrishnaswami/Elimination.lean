@@ -10,7 +10,7 @@ public import Silmaril.Proofs.SSA.IndexedKrishnaswami.Sums
 
 public section
 
-namespace Silmaril.Proofs.SSA.IndexedKrishnaswami
+namespace Silmaril.Proofs.SSA.IndexedKrishnaswami.Elimination
 
 open _root_.SSA SSA.Indexed
 
@@ -253,4 +253,4 @@ theorem cmp_eta (A : Fin n → VTy S.Base) (v : Val S Ξ (Indexed.EEC.sum.fold A
     rw [SSA.EEC.Ren.lift_id, Cmp.ren_id, Cmp.ren_id] at e
     exact .case_congr (.refl _) (.refl _) e
 
-end Silmaril.Proofs.SSA.IndexedKrishnaswami
+end Silmaril.Proofs.SSA.IndexedKrishnaswami.Elimination
