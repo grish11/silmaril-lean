@@ -131,10 +131,50 @@ def spec (k : Op) : Spec model k where
   pre_smul := fun _ _ _ _ h => h
   post_smul := fun _ _ _ _ _ h => h
 
+/-- Schemas covering theory (I3)–(I5). Points-to is `emp` for every
+location and value. `unitStep` covers write-same, write-write, write-free
+and write-havoc. `havocEmp` covers havoc-write and havoc-free. -/
+inductive Rule {Γ : Ctx sig} {z : sig.LTy} (P : Assn model Γ) :
+    RTm model Γ z .reg → RTm model Γ z .reg → Prop
+  | commute {k l : Op} (v : Tm sig .pure Γ (sig.esrc k)) (u : Tm sig .pure Γ (sig.esrc l))
+      (r : RTm model (sig.etrg l :: sig.etrg k :: Γ) z .reg) :
+      Rule P (.op k v (.op l (u.ren Ren.wk) r)) (.op l u (.op k (v.ren Ren.wk) (r.ren Ren.swap)))
+  | read (v : Tm sig .pure Γ (.base .loc)) (u : Tm sig .pure Γ (.base .val))
+      (r : RTm model (.base .val :: Γ) z .reg) :
+      Rule P (.op Op.read v r) (r.subst₁ u)
+  | unitStep {k : Op} (hk : k = .write ∨ k = .free) (v : Tm sig .pure Γ (sig.esrc k))
+      (r : RTm model Γ z .reg) : Rule P (.op k v r.wk) r
+  | allocWrite (v v' : Tm sig .pure Γ (.base .val))
+      (u : Tm sig .pure (.base .loc :: Γ) (sig.esrc Op.write))
+      (r : RTm model (.base .loc :: Γ) z .reg) :
+      Rule P (.op Op.alloc v (.op Op.write u r.wk)) (.op Op.alloc v' r)
+  | allocFree (v : Tm sig .pure Γ (.base .val)) (r : RTm model Γ z .reg) :
+      Rule P (.op Op.alloc v (.op Op.free (.var .z) r.wk.wk)) r
+  | allocNew (v : Tm sig .pure Γ (.base .val)) (r : RTm model (.base .loc :: Γ) z .reg) :
+      Rule P (.op Op.alloc v r) (.new (.inhale .unit .emp r.wk))
+  | freeExhale (v : Tm sig .pure Γ (.base .loc)) (r : RTm model Γ z .reg) :
+      Rule P (.op Op.free v r.wk) (.exhale .unit .emp r.wk)
+  | writeRefill (v : Tm sig .pure Γ (sig.esrc .write)) (r : RTm model Γ z .reg) :
+      Rule P (.op Op.write v r.wk) (RTm.havoc .emp r)
+  | readObserve (v : Tm sig .pure Γ (.base .loc)) (r : RTm model (.base .val :: Γ) z .reg) :
+      Rule P (.op Op.read v r) (.observe (.base BaseType.val) .emp r)
+  | havocEmp (r : RTm model Γ z .reg) : Rule P (RTm.havoc .emp r) r
+  | commuteHavoc {k : Op} {Q : Assn model Γ} (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
+      (v : Tm sig .pure Γ (sig.esrc k)) (e : Tm sig .pure Γ (spec k).G)
+      (h : P.Entails ((Q.star ((spec k).preAt v e)).star .top))
+      (r : RTm model (sig.etrg k :: Γ) z .reg) :
+      Rule P (RTm.havoc Q (.op k v r)) (.op k v (RTm.havoc Q.wk r))
+  | havocPast {k : Op} {Q : Assn model Γ} (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
+      (v : Tm sig .pure Γ (sig.esrc k)) (h : P.Entails (Q.star .top))
+      (r : RTm model (sig.etrg k :: Γ) z .reg) :
+      Rule P (RTm.havoc Q (.op k v (RTm.havoc Q.wk r))) (.op k v (RTm.havoc Q.wk r))
+
+/-- An equation requires a typing. Agreement and the second triple follow
+from the schema. Neither is a premise. -/
 def specs : Specs model where
   sp := spec
   fresh k := k = Op.alloc
-  ax _ _ _ _ := False
+  ax L r s P := Rule P r s ∧ TypReg L r P
 
 /-- A real primitive in the extended machine, with its typed argument. -/
 abbrev inst (k : Op) (a : model.ty (sig.esrc k)) : model.sig.Act := ⟨.inl k, a⟩

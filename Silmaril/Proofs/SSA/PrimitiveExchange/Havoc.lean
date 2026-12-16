@@ -32,7 +32,7 @@ private theorem keep {A B : Assn model Γ} : (A.star (B.star .top)).Entails (B.s
 
 theorem commute_havoc (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
     (v : Tm sig .pure Γ (sig.esrc k)) (e : Tm sig .pure Γ (spec k).G)
-    (h : P.Entails (((spec k).preAt v e).star (Q.star .top)))
+    (h : P.Entails ((Q.star ((spec k).preAt v e)).star .top))
     (r : RTm model (sig.etrg k :: Γ) z .reg) :
     AgreeReg (RTm.havoc Q (.op k v r)) (.op k v (RTm.havoc Q.wk r)) P := by
   have j : AgreeReg (RTm.havoc Q.wk r) r (((spec k).postAt v e).star (Q.star .top).wk) :=
@@ -41,7 +41,12 @@ theorem commute_havoc (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
       (keep (B := Q.wk))
   have p := AgreeReg.op equivariant noInvent w1 (spec k) (specs_valid k) e
     (F := Q.star .top) (v := v) (v' := v) (fun _ => rfl) j
-  exact (havoc_id hd (fun γ w hw => keep γ (h γ hw)) _).trans (p.conseq h).symm
+  have h' : P.Entails (((spec k).preAt v e).star (Q.star .top)) := by
+    intro γ w hw
+    obtain ⟨_, f, ⟨q, o, hq, ho, a⟩, hf, b⟩ := h γ hw
+    obtain ⟨t, c, d⟩ := join_assoc (join_comm a) b
+    exact ⟨o, t, ho, ⟨q, f, hq, hf, c⟩, d⟩
+  exact (havoc_id hd (fun γ w hw => keep γ (h' γ hw)) _).trans (p.conseq h').symm
 
 theorem havoc_past (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
     (v : Tm sig .pure Γ (sig.esrc k)) (h : P.Entails (Q.star .top))

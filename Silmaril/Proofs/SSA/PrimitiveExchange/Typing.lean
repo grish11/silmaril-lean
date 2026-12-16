@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.PrimitiveExchange.Typing.Defs
 import Silmaril.Proofs.SSA.PrimitiveExchange.Model
+import Silmaril.Proofs.SSA.PrimitiveExchange.Rules
 import Silmaril.Proofs.SSA.PrimitiveExchange.Loop
 
 public section
@@ -88,7 +89,7 @@ theorem independent (a b : Cmd) : Independent (grade a) (grade b) :=
   ⟨fun _ h => ⟨.cmd a, h.symm⟩, fun _ h => ⟨.cmd b, h.symm⟩⟩
 
 theorem sound {j : Judg model effects} (h : Der specs effects j) : j.Valid :=
-  Der.sound equivariant noInvent w1 w2 specs_valid (fun _ _ _ _ h => False.elim h) h
+  Der.sound equivariant noInvent w1 w2 specs_valid rules_valid h
 
 theorem inputs_sat (w : State) : w ∈ inputs.sat PUnit.unit :=
   ⟨w, emp, ⟨w, emp, Set.mem_univ _, Set.mem_univ _, join_emp w⟩, rfl, join_emp w⟩
@@ -106,7 +107,7 @@ theorem not_exchange : ¬ EqReg exits before after inputs :=
 theorem not_i9 : ¬ LocalOutcomes.I9 specs := by
   intro h
   have r := LocalOutcomes.region equivariant noInvent w1 w2 specs_valid
-    (fun _ _ _ _ h => False.elim h) h loop_typed (grade_nb .tick)
+    rules_valid h loop_typed (grade_nb .tick)
   exact not_framed ((LocalOutcomes.localAt_iff_framed w1).1 (r PUnit.unit ⟨0⟩ (Set.mem_univ _)))
 
 end SSA.PrimitiveExchange.Proofs
