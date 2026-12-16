@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.MergeRuns.Atomic.Thms
+public import Silmaril.SSA.MergeRuns.Observations.Thms
 public import Silmaril.SSA.SpawnLaws.Thms
 import Silmaril.Proofs.SSA.MergeRuns.Projection
 import Silmaril.Proofs.SSA.MergeRuns.Pools
@@ -61,6 +62,31 @@ theorem poolFault_iff {J : Tree S.R X → W → Prop} (hW : NomSepAlg.W1 𝔸 W)
     (hL : M.PersInv L) (hc : J c h) (ht : L t p) (hp : Join p u g) (hw : Join h g w) :
     PoolFault M false D c t w ↔ ∃ r, FaultAt M (M.threadEnv u Y) D c h (t, p, g) r :=
   Proofs.poolFault_iff hW frame hL hc ht hp hw
+
+/-- Project and reassemble a raw exit, retaining the name set, both return
+values and the final world. Other runs may fault. -/
+theorem poolExits_iff {J : Tree S.R X → W → Prop} (hW : NomSepAlg.W1 𝔸 W)
+    (frame : ∀ {c h g w B d v}, J c h → Join h g w → M.Step c w B d v →
+      ∃ i, Join i g v ∧ J d i)
+    (hL : M.PersInv L) (hc : J c h) (ht : L t p) (hp : Join p u g) (hw : Join h g w)
+    {y : X} {z : Y} :
+    M.PExits D c t w B y z v ↔ ∃ B₁ N k p' g' hs qs ms,
+      Trace M (M.threadEnv u Y) D c h (t, p, g) B₁ N (Tree.ret y) k (Tree.ret z, p', g')
+        (h :: hs) ((t, p, g) :: qs) ms ∧ Join k g' v ∧ B = B₁ ∪ N :=
+  Proofs.poolExits_iff hW frame hL hc ht hp hw
+
+/-- A divergent pool admits finite interference followed by thread divergence,
+a finite prefix reaching peer bottom, or infinitely many peer moves. Apply
+`divAt_iff`, `covers_iff` and `infs_iff` for the respective trace criteria. -/
+theorem poolDiv_iff {J : Tree S.R X → W → Prop} (hW : NomSepAlg.W1 𝔸 W)
+    (frame : ∀ {c h g w B d v}, J c h → Join h g w → M.Step c w B d v →
+      ∃ i, Join i g v ∧ J d i)
+    (hL : M.PersInv L) (hc : J c h) (ht : L t p) (hp : Join p u g) (hw : Join h g w) :
+    M.PDiv D c t w ↔
+      (∃ r, M.ADivAt (M.threadEnv u Y) D c h (t, p, g) r) ∨
+      (∃ r, M.ACovers (M.threadEnv u Y) D c h (t, p, g) r ∧ r.1 = ⊥) ∨
+      M.AInfs (M.threadEnv u Y) D c h (t, p, g) :=
+  Proofs.poolDiv_iff hW frame hL hc ht hp hw
 
 /-- The same raw exits, faults and may-divergence beside any persistent peer.
 There is no invariant or safety premise on the common continuation. -/

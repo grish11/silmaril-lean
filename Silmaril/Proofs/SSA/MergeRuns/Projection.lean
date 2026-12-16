@@ -6,8 +6,9 @@ public import Silmaril.SSA.SpawnLaws.Thms
 /-!
 # A peer as a changing frame
 
-Silmaril adaptation of Neel Krishnaswami's `PExits.along` and `AExits.pool`
-in *ssa-v2*, `lean/SSA/Par/Along.lean`, to arbitrary reachable configurations.
+Silmaril adaptations of Neel Krishnaswami's `PExits.along`, `AExits.pool`,
+`PDiv.joined` and `PDiv.shows` in *ssa-v2*, `lean/SSA/Par/Along.lean`.
+Only the frame field is needed on the left, even for divergence.
 See `NOTICES/KrishnaswamiSSA`.
 -/
 
@@ -95,5 +96,72 @@ theorem poolFault_iff {J : Tree S.R X → W → Prop} (hW : NomSepAlg.W1 𝔸 W)
       exact (hL.safe hf hv' node bad).elim
   · rintro ⟨_, fault⟩
     exact fault_pool fault hW hL ht hp hw
+
+theorem poolExits_iff {J : Tree S.R X → W → Prop} (hW : NomSepAlg.W1 𝔸 W)
+    (frame : ∀ {c h g w B d v}, J c h → Join h g w → M.Step c w B d v →
+      ∃ i, Join i g v ∧ J d i)
+    (hL : M.PersInv L) (hc : J c h) (ht : L t p) (hp : Join p u g) (hw : Join h g w)
+    {y : X} {z : Y} :
+    M.PExits D c t w B y z v ↔ ∃ B₁ N k p' g' hs qs ms,
+      Trace M (M.threadEnv u Y) D c h (t, p, g) B₁ N (Tree.ret y) k (Tree.ret z, p', g')
+        (h :: hs) ((t, p, g) :: qs) ms ∧ Join k g' v ∧ B = B₁ ∪ N := by
+  constructor
+  · intro ex
+    induction ex generalizing h p g with
+    | ret =>
+      exact ⟨_, _, _, _, _, [], [], [], .refl _ _ ⟨_, hw⟩, hw, by simp⟩
+    | step st hd _ ih =>
+      cases st with
+      | left s =>
+        obtain ⟨_, hw', hc'⟩ := frame hc hw s
+        obtain ⟨_, _, _, _, _, _, _, _, tr, hv, rfl⟩ := ih hc' ht hp hw'
+        exact ⟨_, _, _, _, _, _, _, _, .step hw s hw' hd tr, hv, (Finset.union_assoc _ _ _).symm⟩
+      | right s =>
+        obtain ⟨_, _, ht', sa, hp', hw', hu, hh⟩ := hL.right_step hW ht hp hw s
+        obtain ⟨_, _, _, _, _, _, _, _, tr, hv, rfl⟩ := ih hc ht' hp' hw'
+        exact ⟨_, _, _, _, _, _, _, _,
+          .move (acc := true) ⟨_, hw⟩ ⟨sa, hp', hu⟩ hw' hd hh tr, hv, Finset.union_left_comm _ _ _⟩
+  · rintro ⟨_, _, _, _, _, _, _, _, tr, hv, rfl⟩
+    obtain ⟨_, jv, ex⟩ := (tr.runs.exits rfl).pool hW hL rfl rfl ht hp hw
+    exact join_func jv hv ▸ ex
+
+theorem poolDiv_iff {J : Tree S.R X → W → Prop} (hW : NomSepAlg.W1 𝔸 W)
+    (frame : ∀ {c h g w B d v}, J c h → Join h g w → M.Step c w B d v →
+      ∃ i, Join i g v ∧ J d i)
+    (hL : M.PersInv L) (hc : J c h) (ht : L t p) (hp : Join p u g) (hw : Join h g w) :
+    M.PDiv D c t w ↔
+      (∃ r, M.ADivAt (M.threadEnv u Y) D c h (t, p, g) r) ∨
+      (∃ r, M.ACovers (M.threadEnv u Y) D c h (t, p, g) r ∧ r.1 = ⊥) ∨
+      M.AInfs (M.threadEnv u Y) D c h (t, p, g) := by
+  constructor
+  · intro div
+    have hd : (M.tsys X u Y).joined.Div (D, c, h, (t, p, g)) := by
+      refine ⟨fun (T, c, h, t, p, g) =>
+        ∃ w, J c h ∧ L t p ∧ Join p u g ∧ Join h g w ∧ M.PDiv T c t w,
+        ⟨w, hc, ht, hp, hw, div⟩, ?_⟩
+      rintro ⟨T, c, h, t, p, g⟩ ⟨w, hc, ht, hp, hw, run⟩
+      rcases run.unfold with hb | hb | ⟨B, d, t', v, st, fresh, tail⟩
+      · exact .inl (.inl hb)
+      · exact .inl (.inr hb)
+      cases st with
+      | left s =>
+        obtain ⟨i, j, hi⟩ := frame hc hw s
+        exact .inr ⟨(T ∪ B, d, i, t, p, g),
+          .inl (asys_step_iff.mpr ⟨_, _, _, hw, s, j, fresh, rfl, rfl⟩), v, hi, ht, hp, j, tail⟩
+      | right s =>
+        obtain ⟨p', g', ht', sa, hp', j, hu, hh⟩ := hL.right_step hW ht hp hw s
+        exact .inr ⟨(T ∪ B, c, h, t', p', g'),
+          .inr ((asys_move_iff (M := M)).mpr ⟨_, _, ⟨sa, hp', hu⟩, j, fresh, hh, rfl, rfl, rfl⟩),
+          v, hc, ht', hp', j, tail⟩
+    rcases Sys3.div_cases (fun _ => True) hd with
+      ⟨⟨T, e, k, r⟩, hr, tail⟩ | ⟨⟨T, e, k, r⟩, hr, bot⟩ | hi
+    · exact .inl ⟨r, T, e, k, tsys_reach hr, tsys_sim'.div rfl tail⟩
+    · exact .inr (.inl ⟨r, ⟨T, e, k, tsys_reach hr⟩, bot⟩)
+    · exact .inr (.inr (tsys_sim'.inf rfl
+        (Sys3.inf_apart_of_infB (F := fun _ => True) (fun _ _ _ _ => trivial) trivial hi)))
+  · rintro (⟨_, hd⟩ | ⟨_, cv, hb⟩ | hi)
+    · exact PDiv.of_divAt hW hL ht hp hw hd
+    · exact PDiv.of_covers hW hL ht hp hw cv hb
+    · exact PDiv.of_infs hW hL ht hp hw hi
 
 end SSA.MergeRuns.Proofs
