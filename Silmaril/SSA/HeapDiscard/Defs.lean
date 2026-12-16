@@ -13,7 +13,7 @@ See NOTICES/KrishnaswamiSSA. These proofs are new to Silmaril.
 
 namespace Silmaril.SSA.HeapLocal
 
-open _root_.SSA SSA.Nom HeapSlice
+open _root_.SSA _root_.SSA.Nom HeapSlice
 
 variable {A H : Type} [DecidableEq A] [NomSepAlg A H] [Store A H]
 
