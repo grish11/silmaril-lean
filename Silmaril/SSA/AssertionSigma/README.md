@@ -70,6 +70,7 @@ does not imply success on all branches or absence of divergent paths.
 | --- | --- |
 | Arbitrary external tests | [`covers_iff_represents`](Representation/Thms.lean) gives a necessary and sufficient cover condition. `represents_kernel` constructs the maximal relation, removing points in rejected tests. When tests admit arbitrary unions, the condition is equivalent to preserving those unions, including the empty one. |
 | All subsets | `powerset_representation` gives a unique relation. `powerset_partial_representation` gives a unique partial function when binary intersections are also preserved. Neither assumes preservation of top. `demonic_finite` characterizes liberal transformers preserving top, binary meets and nonempty directed unions by **finite** outcome sets. |
+| Semidecidable subsets | [`effective_representation`](EffectiveRepresentation/Thms.lean) requires preservation of observable covers and joint semidecidability of the images of singleton tests. It yields a unique recursively enumerable relation. With binary intersections, `effective_partial_representation` yields a unique partial recursive function. Both are equivalences. |
 | Topological opens | `closed_representation` constructs closed outcome sets. Binary meets characterize preirreducibility. `quasiSober_iff_representation` proves existence of a generic point for every nonempty irreducible closed set is necessary and sufficient, even testing a single input. `partial_unique` uses T₀. `open_partial_representation` gives open inverse images, including an open domain, when the transformer returns opens. |
 | Global presheaf observations | [`Dominance.kleisli_iff_extension`](Stages/Thms.lean) characterizes representation by the existence of a coherent extension to the stagewise powersets. [`Coherent`](Stages/Defs.lean) requires arbitrary unions, binary intersections, stability of success on direct images under restriction, and an open sieve of definedness. `stage_representation` gives uniqueness for a **specified extension**. No uniqueness from global tests alone is implied. |
 | Internal presheaf observations | [`Dominance.internal_representation`](Internal/Thms.lean) gives a criterion on the actual map Σ^B ⟶ Σ^A and uniqueness of the Kleisli arrow A ⟶ L B when equality on B is observable. |
@@ -125,12 +126,16 @@ action on answers, even for two distinct total Boolean constants.
   poset. `atInfinity_counterexample` checks a limitation of §4.2.
   On the upper sets of the naturals, the test for nonemptiness preserves
   joins and binary meets but has **no representing partial point**.
+  For continuous observations of a dcpo, use the topological results
+  with the Scott topology. An arbitrary upper set need not be Scott open.
 * `supported_rename` fixes the observer's allowed names.
   `agrees_nominal` shows that quantifying over **all** finite supports
   permits every singleton. In a nominal poset with monotone permutation
   action, `mem_hull_supported_upper` allows precisely renaming outside
   the fixed support followed by extension. `hull_nominal_upper` shows
   the order alone matters if support varies freely.
+  The earlier [`Heap.alloc_free_dependent`](../AssertionPowerset/Instructions/Thms.lean)
+  checks the known-address counterexample to commuting free and allocation.
 * `agrees_enumerable` separates outcomes on primitive-recursively
   coded types, again by singletons. `enumerable_not_complemented` and
   `enumerable_not_countably_closed` use Mathlib's halting theorem.
@@ -143,6 +148,39 @@ action on answers, even for two distinct total Boolean constants.
   `leak_strict` use the existing finite heap. The positive leak
   inequality requires fresh space and monotonicity of the suffix on
   the tests under consideration. Even an unreturned cell is visible.
+
+### Assertion connectives for names and effective codes (§§3.2, 5)
+
+[Predicates](Predicates/Thms.lean) proves that tests with a **common**
+support admit complement and arbitrary unions. In a nominal separation
+algebra, separating conjunction and wand preserve the common support.
+`nominal_separation` combines two finite supports for these operations.
+
+For primitive-recursively coded types, `enumerable_both` applies
+Post's theorem to characterize tests available in both polarities.
+`enumerable_inter`, `enumerable_union` and `enumerable_exists`
+give the positive connectives. Existential projection uses joint
+semidecidability. `enumerable_select` searches over witness codes
+and time bounds simultaneously. `enumerable_star` therefore needs
+only a semidecidable separation relation, even for infinite sets of
+splittings.
+
+`not_enumerable_forall` and `TwoCells.wand_not_enumerable` refute
+closure under unbounded universal quantification and separating
+implication. Open the `TwoCells` scope for the effective coding of
+the existing powerset heap on two Boolean addresses. The first cell
+stores a program. The second may be filled by the frame with an
+arbitrary time bound. The join relation and the bounded test for
+absence of a result are primitive recursive. `wand_iff_nonhalting`
+shows that requiring this test after every extension detects nonhalting.
+
+[`all_of_chainClosed`](EffectiveRepresentation/Thms.lean) explains
+the uniformity requirement. On an encodable carrier, if the tests
+contain singletons, the empty set, finite unions and **all** increasing
+countable unions, every subset is a test. `enumerable_not_chainClosed`
+rules this out for semidecidable tests on program codes.
+[`enumerable_graph_iff`](EffectiveRuns/Thms.lean) recovers joint
+semidecidability by parameterizing observations over the exit type.
 
 ## §§4–5, 7. Errors and loops
 
@@ -174,6 +212,13 @@ refutes termination by invariance alone. [`agreement_not_re`](Limits/Thms.lean)
 reduces nonhalting to agreement with divergence for an explicit
 primitive-recursive family of transition functions. It requires only
 the always-true continuation.
+
+[`enumerable_runs`](EffectiveRuns/Thms.lean) assumes a jointly
+semidecidable transition relation. It semidecides finite reachability
+by checking lists of intermediate states with Mathlib's `Partrec.fix`
+and projecting over the lists. The branching can be infinite.
+`observable_effective_loop` gives the hypothesis of both relative
+completeness results without any assumption of arbitrary chain closure.
 
 ### Loops in the presheaf category
 
