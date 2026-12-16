@@ -4,13 +4,11 @@ public import Silmaril.SSA.RefinedConcurrent.Defs
 import Silmaril.Proofs.SSA.RefinedConcurrent.Read
 import Silmaril.Proofs.SSA.RefinedConcurrent.Stoup
 import Silmaril.Proofs.SSA.RefinedConcurrent.Positive
-
 import Silmaril.Proofs.SSA.RefinedConcurrent.Sub
-
 import Silmaril.Proofs.SSA.RefinedConcurrent.Fork
-
 import Silmaril.Proofs.SSA.RefinedConcurrent.Transport
-
+import Silmaril.Proofs.SSA.RefinedConcurrent.Reindex
+import Silmaril.Proofs.SSA.RefinedConcurrent.Eta
 import Silmaril.Proofs.SSA.RefinedConcurrent.Separate
 
 /-!
@@ -167,9 +165,9 @@ variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [
 
 variable {ν : Mode} {D : CAssn T Γ}
 
-/-- Agreement is reflexive without any availability condition in partial mode. -/
-theorem agree_self (r : CTm T Γ l P) (ha : ν = .tot → Available r) : Agree ν D r r :=
-  Proofs.agree_self r ha
+/-- Unchanged inhale annotations need no global availability test here. -/
+theorem agree_self (r : CTm T Γ l P) : Agree ν D r r :=
+  Proofs.agree_self r
 
 variable {E : CAssn T Δ} {σ τ : Subst Γ Δ}
 
@@ -186,6 +184,10 @@ theorem agree_values {A : S.Ty} (r : CTm T (A :: Γ) l P) {v w : Tm S .pure Γ A
     (ha : ν = .tot → Available r) (hv : EqualAt D v w) :
     Agree ν D (r.subst₁ v) (r.subst₁ w) :=
   Proofs.agree_values r ha hv
+
+theorem agree_reindex {r s : CTm T Γ l P} (a : Agree ν D r s) (σ : Subst Γ Δ) :
+    Agree ν (D.substS σ) (r.subst σ) (s.subst σ) :=
+  Proofs.agree_reindex a σ
 
 end
 /-! ## S7. Pure facts at a fork -/
@@ -301,6 +303,11 @@ theorem frame_label (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
     Updated Sg 𝓔 Ax true false (.lab ν (L.star D) u (M.star D)) :=
   Proofs.frame_label hC hm h a
 
+theorem replace_assuming (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (a : Agree ν D r s) (hd : U.Entails (ceil D)) :
+    Updated Sg 𝓔 Ax true false (.reg ν L s U ε) :=
+  Proofs.replace_assuming hC hm h a hd
+
 theorem replace_region (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
     (h : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (a : Agree ν U r s) :
     Updated Sg 𝓔 Ax true false (.reg ν L s U ε) :=
@@ -333,8 +340,89 @@ theorem rewrite_left (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l .reg) (hv
     Updated Sg 𝓔 Ax true false (.eqReg b L (body.subst₁ v) (body.subst₁ w) U) :=
   Proofs.rewrite_left hC body hv h
 
+theorem rewrite_framed_label (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l (.lab k))
+    (ha : μ = .tot → Available body) (hv : EqualAt D v w)
+    (h : Updated Sg 𝓔 Ax true false (.lab μ L (body.subst₁ v) M)) :
+    Updated Sg 𝓔 Ax true false (.lab μ (L.star D) (body.subst₁ w) (M.star D)) :=
+  Proofs.rewrite_framed_label hC body ha hv h
+
 end
-/-! ## S7. Necessity of the fork premise -/
+/-! ## S7. Value substitution in revised typings -/
+
+section
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Ref.Model 𝔸 S W} {T : ThrModel I} {Γ Δ : Ctx S} {l k : S.LTy} {P : S.CTy}
+
+variable {Sg : Specs I} {𝓔 : CEffAlg T} {Ax : CAx T}
+
+theorem child_subst (B Q : FmlIn T Γ) (F : CAssn T Γ) (σ : Subst Γ Δ) :
+    (child true B Q F).substS σ = child true (B.subst σ) (Q.subst σ) (F.substS σ) :=
+  Proofs.child_subst B Q F σ
+
+variable {μ : Mode} {L : LTyR T.parts Γ l} {M : LTyR T.parts Γ k} {r : CTm T Γ l .reg}
+  {U : CAssn T Γ} {ε : 𝓔.E Γ}
+
+theorem reindex_region (d : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (σ : Subst Γ Δ) :
+    Updated Sg 𝓔 Ax true false (.reg μ (L.substS σ) (r.subst σ) (U.substS σ) (𝓔.subst σ ε)) :=
+  Proofs.reindex_region d σ
+
+theorem reindex_label {t : CTm T Γ l (.lab k)} (d : Updated Sg 𝓔 Ax true false (.lab μ L t M))
+    (σ : Subst Γ Δ) :
+    Updated Sg 𝓔 Ax true false (.lab μ (L.substS σ) (t.subst σ) (M.substS σ)) :=
+  Proofs.reindex_label d σ
+
+theorem weaken_region (d : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (A : S.Ty) :
+    Updated Sg 𝓔 Ax true false (.reg μ (L.wk (A := A)) r.wk U.wk (𝓔.wk ε)) :=
+  Proofs.weaken_region d A
+
+end
+/-! ## S7. Value eta -/
+
+section
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Ref.Model 𝔸 S W} {T : ThrModel I} {Γ Δ : Ctx S} {l k : S.LTy} {P : S.CTy}
+
+variable {Sg : Specs I} {𝓔 : CEffAlg T} {Ax : CAx T} {μ ν : Mode}
+  {A B : S.Ty} {L : LTyR T.parts Γ l} {U D : CAssn T Γ} {ε : 𝓔.E Γ}
+
+/-- Product η in both directions with the exact effect. -/
+theorem prod_eta (hC : 𝓔.ThreadCongr) (v : Tm S .pure Γ (.prod A B))
+    (r : CTm T (.prod A B :: Γ) l .reg) (ha : μ = .tot → Available r) :
+    Updated Sg 𝓔 Ax true false (.reg μ L (.letpair v (r.subst Subst.pair)) U ε) ↔
+      Updated Sg 𝓔 Ax true false (.reg μ L (r.subst₁ v) U ε) :=
+  Proofs.prod_eta hC v r ha
+
+/-- Sum η in both directions. Existentially close each branch and
+    use the disjoint cases of the scrutinee. -/
+theorem sum_eta (hC : 𝓔.ThreadCongr) (v : Tm S .pure Γ (.sum A B))
+    (r : CTm T (.sum A B :: Γ) l .reg) (ha : μ = .tot → Available r) :
+    Updated Sg 𝓔 Ax true false (.reg μ L
+      (.case v (r.substTop (.inl (.var .z))) (r.substTop (.inr (.var .z)))) U ε) ↔
+      Updated Sg 𝓔 Ax true false (.reg μ L (r.subst₁ v) U ε) :=
+  Proofs.sum_eta hC v r ha
+
+/-- Either partial typing suffices to derive the product equation. -/
+theorem prod_equation (hC : 𝓔.ThreadCongr) (v : Tm S .pure Γ (.prod A B))
+    (r : CTm T (.prod A B :: Γ) l .reg) {b : Bool}
+    (h : Updated Sg 𝓔 Ax true false (.reg .part L (.letpair v (r.subst Subst.pair)) U ε) ∨
+      Updated Sg 𝓔 Ax true false (.reg .part L (r.subst₁ v) U ε)) :
+    Updated Sg 𝓔 Ax true false (.eqReg b L (.letpair v (r.subst Subst.pair)) (r.subst₁ v) U) :=
+  Proofs.prod_equation hC v r h
+
+/-- Either partial typing suffices to derive the sum equation. -/
+theorem sum_equation (hC : 𝓔.ThreadCongr) (v : Tm S .pure Γ (.sum A B))
+    (r : CTm T (.sum A B :: Γ) l .reg) {b : Bool}
+    (h : Updated Sg 𝓔 Ax true false (.reg .part L
+      (.case v (r.substTop (.inl (.var .z))) (r.substTop (.inr (.var .z)))) U ε) ∨
+      Updated Sg 𝓔 Ax true false (.reg .part L (r.subst₁ v) U ε)) :
+    Updated Sg 𝓔 Ax true false (.eqReg b L
+      (.case v (r.substTop (.inl (.var .z))) (r.substTop (.inr (.var .z)))) (r.subst₁ v) U) :=
+  Proofs.sum_equation hC v r h
+
+end
+/-! ## S7. Counterexamples for fork and inhale -/
 
 section
 

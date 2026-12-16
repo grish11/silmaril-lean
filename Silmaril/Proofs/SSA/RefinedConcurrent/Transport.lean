@@ -312,14 +312,14 @@ private theorem transfer_step (hC : 𝓔.ThreadCongr) {j : CJudg T 𝓔} {c : CR
         rw [← domain_wk, switched _ (same_ghost hu)] at h
         exact inherit_step (.inhale h) rfl
     · cases hm rfl
-  case inhaleTotal _ ih =>
+  case inhaleTotal hav ih =>
     cases a with
     | inhale _ hu ha ar =>
       have h := ih hm ar
       rw [← domain_wk, switched _ (same_ghost hu)] at h
       cases ν with
       | part => exact inherit_step (.inhale h) rfl
-      | tot => exact inherit_step (.inhaleTotal (ha rfl) h) rfl
+      | tot => exact inherit_step (.inhaleTotal ((ha rfl).elim (fun he => he ▸ hav) id) h) rfl
   case join Q F v r ε ih =>
     cases ν
     · cases a with
@@ -544,10 +544,15 @@ theorem frame_label (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
   have hh := Updated.narrowLab _ (restrict_label hC hm h a) (domain_drop D L)
   exact .subLab _ (inherit_step (.frameLab _ hh D) rfl) (domain_frame D M)
 
+theorem replace_assuming (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
+    (h : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (a : Agree ν D r s) (hd : U.Entails (ceil D)) :
+    Updated Sg 𝓔 Ax true false (.reg ν L s U ε) :=
+  consequence (.narrowReg _ (restrict_region hC hm h a) (domain_drop D L)) (fun γ _ p => ⟨p, hd γ p⟩)
+
 theorem replace_region (hC : 𝓔.ThreadCongr) (hm : ν = .tot → μ = .tot)
     (h : Updated Sg 𝓔 Ax true false (.reg μ L r U ε)) (a : Agree ν U r s) :
     Updated Sg 𝓔 Ax true false (.reg ν L s U ε) :=
-  consequence (.narrowReg _ (restrict_region hC hm h a) (domain_drop U L)) (fun _ w p => ⟨p, ⟨w, p⟩⟩)
+  replace_assuming hC hm h a (fun _ w p => ⟨w, p⟩)
 
 private theorem domain_add (hd : Promises M (ceil D)) : SubDRev (M.and (ceil D)) M := by
   induction M with
@@ -581,5 +586,11 @@ theorem rewrite_left (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l .reg) (hv
     (h : Updated Sg 𝓔 Ax true false (.reg .part L (body.subst₁ v) U ε)) :
     Updated Sg 𝓔 Ax true false (.eqReg b L (body.subst₁ v) (body.subst₁ w) U) :=
   inherit_step (.rewrite body hv h (rewrite_typing hC body nofun hv h)) rfl
+
+theorem rewrite_framed_label (hC : 𝓔.ThreadCongr) (body : CTm T (A :: Γ) l (.lab k))
+    (ha : μ = .tot → Available body) (hv : EqualAt D v w)
+    (h : Updated Sg 𝓔 Ax true false (.lab μ L (body.subst₁ v) M)) :
+    Updated Sg 𝓔 Ax true false (.lab μ (L.star D) (body.subst₁ w) (M.star D)) :=
+  frame_label hC id h (agree_values body ha hv)
 
 end SSA.RefinedConcurrent.Proofs

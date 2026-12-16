@@ -1,9 +1,9 @@
 module
+
 public import Silmaril.SSA.Krishnaswami.Conc.MetaRewrite.Thms
 public import Silmaril.SSA.Krishnaswami.Conc.MetaStar.Thms
 public import Silmaril.SSA.KrishnaswamiRevised.Conc.Model.Thms
 public import Silmaril.SSA.KrishnaswamiRevised.Ref.Judge.Thms
-
 public import Silmaril.SSA.Krishnaswami.Conc.MetaThen.Thms
 public import Silmaril.SSA.Krishnaswami.Conc.Judg.Thms
 public import Silmaril.SSA.Krishnaswami.Conc.MetaLaw.Thms
@@ -78,7 +78,9 @@ inductive Checked (Sg : Specs I) (𝓔 : CEffAlg T) (Ax : CAx T) : CJudg T 𝓔 
 
 The changed rules and ceiling adapt Neel Krishnaswami’s *ssa-v2*, decisions
 41–43, `lean/SSA/Conc/Rules.lean` and `Ref/Assn.lean` at `711cf0c`.
-The two switches and the local analogue of `CTm.Sim` are Silmaril additions.
+Silmaril adds the two switches and a mode-sensitive analogue of `CTm.Sim`.
+Compare Krishnaswami’s `Conc/MetaSimAt.lean` and `MetaEtaVal.lean` at
+`c046b5a` for local agreement and value replacement without inhale.
 -/
 
 /-- Krishnaswami's strongest pure consequence of the precondition. -/
@@ -261,7 +263,7 @@ def FormulaAt (D : CAssn T Γ) (U V : FmlIn T Γ) : Prop :=
   U.lv = V.lv ∧ ∀ γ, (D.sat γ).Nonempty → U.at γ = V.at γ
 
 /-- Structural agreement on the environments of D. In total mode
-    an inhale must be available everywhere. -/
+    a changed inhale must be available everywhere. -/
 inductive Agree (ν : Mode) : {Γ : Ctx S} → {l : S.LTy} → {P : S.CTy} →
     CAssn T Γ → CTm T Γ l P → CTm T Γ l P → Prop
   | stoup {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy}  :
@@ -293,7 +295,7 @@ inductive Agree (ν : Mode) : {Γ : Ctx S} → {l : S.LTy} → {P : S.CTy} →
   | slet {Γ : Ctx S} {D : CAssn T Γ} {l M : S.LTy} {P : S.CTy} {t t' : CTm T Γ l (.lab M)} {u u' : CTm T Γ M P} :
       Agree ν D t t' → Agree ν D u u' → Agree ν D (.slet t u) (.slet t' u')
   | inhale {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)} {r r' : CTm T (A :: Γ) l .reg} :
-      FamilyAt D Q Q' → (ν = .tot → Q'.Avail) → Agree ν D.wk r r' → Agree ν D (.inhale A Q r) (.inhale A Q' r')
+      FamilyAt D Q Q' → (ν = .tot → Q = Q' ∨ Q'.Avail) → Agree ν D.wk r r' → Agree ν D (.inhale A Q r) (.inhale A Q' r')
   | exhale {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)} {r r' : CTm T (A :: Γ) l .reg} :
       FamilyAt D Q Q' → Agree ν D.wk r r' → Agree ν D (.exhale A Q r) (.exhale A Q' r')
   | observe {Γ : Ctx S} {D : CAssn T Γ} {l : S.LTy} (A : S.Ty) {Q Q' : Assn I (A :: Γ)} {r r' : CTm T (A :: Γ) l .reg} :

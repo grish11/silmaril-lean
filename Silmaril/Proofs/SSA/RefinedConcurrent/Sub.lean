@@ -21,15 +21,15 @@ variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [
 
 variable {ν : Mode} {D : CAssn T Γ}
 
-/-- Agreement is reflexive without any availability condition in partial mode. -/
-theorem agree_self (r : CTm T Γ l P) (ha : ν = .tot → Available r) : Agree ν D r r := by
+/-- Unchanged inhale annotations need no global availability test here. -/
+theorem agree_self (r : CTm T Γ l P) : Agree ν D r r := by
   induction r <;> constructor
   all_goals first
     | exact fun _ _ => rfl
     | exact ⟨rfl, fun _ _ => rfl⟩
     | exact fun _ _ _ => rfl
-    | exact fun h => (ha h).1
-    | apply_assumption; first | exact ha | exact fun h => (ha h).1 | exact fun h => (ha h).2
+    | exact fun _ => Or.inl rfl
+    | apply_assumption
 
 private def Maps {Γ Δ : Ctx S} (D : CAssn T Γ) (E : CAssn T Δ) (σ τ : Subst Γ Δ) :=
   ∀ δ : I.env Δ, (E.sat δ).Nonempty → (D.sat (I.substEnv σ δ)).Nonempty ∧ I.substEnv σ δ = I.substEnv τ δ
@@ -63,15 +63,35 @@ private theorem Maps.formula (h : Maps D E σ τ) {U V : FmlIn T Γ} (hu : Formu
   change U.at (I.substEnv σ δ) = V.at (I.substEnv τ δ)
   rw [hu.2 _ h1, h2]
 
-private theorem map_agree {r s : CTm T Γ l P} (a : Agree ν D r s) (h : Maps D E σ τ) :
-    Agree ν E (r.subst σ) (s.subst τ) := by
+private theorem map_agree {r s : CTm T Γ l P} (a : Agree ν D r s) (h : Maps D E σ σ) :
+    Agree ν E (r.subst σ) (s.subst σ) := by
   induction a generalizing Δ <;> constructor
-  all_goals first
+  all_goals try first
     | exact h.value ‹_›
     | exact h.formula ‹_›
     | exact h.family ‹_›
-    | intro e; apply Assn.Avail.substS; apply_assumption; exact e
     | apply_assumption; first | exact h | exact h.lift | exact h.lift.lift
+  rename_i A U V r s h₁ hav _ _
+  intro e
+  rcases hav e with eq | hv
+  · exact Or.inl (by rw [eq])
+  · exact Or.inr (hv.substS σ)
+
+private theorem map_self (r : CTm T Γ l P) (ha : ν = .tot → Available r) (h : Maps D E σ τ) :
+    Agree ν E (r.subst σ) (r.subst τ) := by
+  induction r generalizing Δ <;> constructor
+  all_goals first
+    | exact h.value (fun _ _ => rfl)
+    | exact h.formula ⟨rfl, fun _ _ => rfl⟩
+    | exact h.family (fun _ _ _ => rfl)
+    | exact fun e => Or.inr (Assn.Avail.substS (ha e).1 τ)
+    | apply_assumption <;> first
+        | exact ha
+        | exact fun e => (ha e).1
+        | exact fun e => (ha e).2
+        | exact h
+        | exact h.lift
+        | exact h.lift.lift
 
 theorem agree_wk {r s : CTm T Γ l P} (a : Agree ν D r s) (A : S.Ty) :
     Agree ν (D.wk (A := A)) r.wk s.wk := by
@@ -86,11 +106,19 @@ theorem agree_wk {r s : CTm T Γ l P} (a : Agree ν D r s) (A : S.Ty) :
 theorem agree_subst (r : CTm T Γ l P) (ha : ν = .tot → Available r)
     (h : ∀ δ, (E.sat δ).Nonempty → I.substEnv σ δ = I.substEnv τ δ) :
     Agree ν E (r.subst σ) (r.subst τ) :=
-  map_agree (agree_self (D := .top) r ha) (fun δ hd => ⟨⟨emp, trivial⟩, h δ hd⟩)
+  map_self (D := .top) r ha (fun δ hd => ⟨⟨emp, trivial⟩, h δ hd⟩)
 
 theorem agree_values {A : S.Ty} (r : CTm T (A :: Γ) l P) {v w : Tm S .pure Γ A}
     (ha : ν = .tot → Available r) (hv : EqualAt D v w) :
     Agree ν D (r.subst₁ v) (r.subst₁ w) :=
   agree_subst r ha (fun γ h => by rw [I.substEnv_cons, I.substEnv_cons, hv γ h])
+
+theorem agree_reindex {r s : CTm T Γ l P} (a : Agree ν D r s) (σ : Subst Γ Δ) :
+    Agree ν (D.substS σ) (r.subst σ) (s.subst σ) := by
+  apply map_agree a
+  intro δ hd
+  change (D.sat (T.parts.substEnv σ δ)).Nonempty at hd
+  rw [T.substEnv_eq] at hd
+  exact ⟨hd, rfl⟩
 
 end SSA.RefinedConcurrent.Proofs

@@ -1,12 +1,11 @@
 module
 
 public import Silmaril.SSA.RefinedConcurrent.Defs
-import Silmaril.Proofs.SSA.RefinedConcurrent.Sub
 import Silmaril.Proofs.SSA.RefinedConcurrent.Fork
 import Silmaril.Proofs.SSA.RefinedConcurrent.Transport
 
 /-!
-# Necessity of the fork premise
+# Counterexamples for fork and inhale
 
 Extends Neel Krishnaswami's *ssa-v2*, §6.1 of `notes/concurrent/theorems.md`.
 See `NOTICES/KrishnaswamiSSA` and `docs/projects/compilers/ssa-refined-concurrent.md`.
