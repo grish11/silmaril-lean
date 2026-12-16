@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.ExecGhost.Code.Thms
 public import Silmaril.SSA.ExecGhost.Parts.Thms
+public import Silmaril.SSA.ExecGhost.Support.Thms
 
 /-! # S12 with tokens in Neel Krishnaswami's closed pool -/
 

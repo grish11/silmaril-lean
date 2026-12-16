@@ -65,4 +65,42 @@ theorem local_graph_runs (hE : M.Equivariant)
   exact closed_runs (withGhost_equivariant hE) hs fit known main hu (graph_erases he c g)
     (valid_of_determines exec pre)
 
+/-- For inhabited observation sorts, finite support of the erased
+program follows from safety of the source. -/
+theorem typed_erasure [∀ s, Nonempty (El s)] (hE : M.Equivariant)
+    (hs : (M.withGhostT El).SafeD sem Q (fun _ => ∅) D (r.den (c, g)) k)
+    (fit : FitsAt sem (Cfg.closed m (r.den (c, g)) k) frame (w, tokens))
+    (known : tokens.2.2.dom ⊆ D) (main : m ∈ D) (he : Exec exec r.effect) :
+    Corresponds (M.withGhostT El) sem frame D m (Cfg.closed m (r.den (c, g)) k) (r.bare c) w := by
+  have hin : InhabitedObs (kinds (𝔸 := 𝔸) (El := El) (W := W) exec) := by
+    rintro (k | k) hp
+    · by_cases hk : exec k <;> simp [kinds, hk] at hp
+    · cases k with
+      | observe s => exact inferInstanceAs (Nonempty (El s))
+      | inhale _ | exhale _ | new => cases hp
+  have hu := erases_supports hin (graph_erases he c g) (Tree.forget_supports hs.supports)
+  exact typed_graph_runs hE hs fit known main ⟨D, hu⟩ he
+
+variable {p : S.Kind → Kind} {σ τ τ' : St 𝔸 S X} {z z' : Cfg 𝔸 S W F X}
+  {B E : Finset 𝔸} {w' : W}
+
+/-- Finite prefixes project even when the resource pool has not yet
+terminated. Rel and Link preserve the lock table at the endpoint. -/
+theorem erase_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ w z)
+    (L : Link (Erases p) σ τ) (hv : Valid p M σ w) (hr : RunG M sem frame D z B E z') :
+    ∃ π : FinPerm 𝔸, ∃ σ' τ' v, Pool.Rel M sem m frame E σ' v z' ∧
+      M.PoolReaches τ w τ' (π • v) ∧ Link (Erases p) (π • σ') τ' := by
+  obtain ⟨s, v, path, h'⟩ := forget_path h hr
+  obtain ⟨π, t, hr', L'⟩ := erase_reaches hE L hv path
+  exact ⟨π, s, t, v, h', hr', L'⟩
+
+theorem restore_token_path (hE : M.Equivariant) (h : Pool.Rel M sem m frame D σ w z)
+    (L : Link (Erases p) σ τ) (hv : Valid p M σ w) (hr : M.PoolReaches τ w τ' w') :
+    ∃ π : FinPerm 𝔸, ∃ B E z' σ', RunG M sem frame D z B E z' ∧
+      Pool.Rel M sem m frame E σ' (π • w') z' ∧ Link (Erases p) σ' (π • τ') := by
+  obtain ⟨π, s, path, L', _⟩ := lift_reaches hE L hv hr
+  obtain ⟨ρ, B, E, y, hr', h'⟩ := restore_path hE h path
+  exact ⟨ρ * π, B, E, y, ρ • s, hr', by simpa only [mul_smul] using h',
+    by simpa only [mul_smul] using link_smul ρ L'⟩
+
 end SSA.ExecGhost.Proofs
