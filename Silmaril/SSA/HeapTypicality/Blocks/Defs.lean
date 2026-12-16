@@ -75,4 +75,17 @@ def LocalPost (n : ℕ) (r : RTm (model N) Γ (.arr A) .reg) (P : Assn (model N)
     ∀ B a u, (model N).M.Exits (r.den γ) w B a u → Disjoint B (supp γ) →
       B.card ≤ n → u ∈ U.sat (γ, a)
 
+/-- Count only private names that actually occur in the result or final heap.
+Names still stored as dangling pointers count, even if their cell was freed. -/
+def OneLive (n : ℕ) (r : RTm (model N) Γ (.arr A) .reg) (P : Assn (model N) Γ) : Prop :=
+  ∀ γ w, w ∈ P.sat γ → ∀ B a u, (model N).M.Exits (r.den γ) w B a u →
+    Disjoint B (supp γ) → B.card ≤ n → (B ∩ supp (a, u)).card ≤ 1
+
+/-- The graph of the unframed exit outcomes in the one-name representation.
+The final conjunct retains exactly the requested exit assertion. -/
+def Graph (r : RTm (model N) Γ (.arr A) .reg) (P : Assn (model N) Γ)
+    (U : Assn (model N) (A :: Γ)) (γ : (model N).env Γ) (y : N)
+    (a : (model N).ty A) (u : Heap N) : Prop :=
+  (∃ w ∈ P.sat γ, (model N).M.ExitsTo (r.den γ) w (Res.mk {y} (a, u))) ∧ u ∈ U.sat (γ, a)
+
 end SSA.HeapTypicality
