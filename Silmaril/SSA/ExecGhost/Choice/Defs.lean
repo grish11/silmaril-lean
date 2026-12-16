@@ -61,4 +61,18 @@ noncomputable def twice (S : ActSig) : Tree (withFlip S).R (Bit × Bit) :=
 noncomputable def shared (S : ActSig) : Tree (withFlip S).R (Bit × Bit) :=
   Tree.node (flip S) fun x => Tree.ret (x, x)
 
+/-- The four may-observations of a sequential action tree. -/
+inductive Outcome (𝔸 W X : Type) where
+  | exit (made : Finset 𝔸) (value : X) (state : W)
+  | fault
+  | block
+  | diverge
+
+def shows [Nominal 𝔸 X] (M : Machine 𝔸 S W) (t : Tree S.R X) (w : W) :
+    Outcome 𝔸 W X → Prop
+  | .exit B x v => M.Exits t w B x v
+  | .fault => M.Faults t w
+  | .block => M.Blocked t w
+  | .diverge => M.Diverges t w
+
 end SSA.ExecGhost
