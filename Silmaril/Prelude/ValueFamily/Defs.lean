@@ -11,97 +11,111 @@ Weak operations require neither names, finite cardinality nor inverse laws.
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-universe u v w
-variable {τ : Type u} {T : Type w}
+universe k u v w
+variable {T : Type w}
 
-class Family (τ : Type u) where
-  type : τ → Type v
+/-- A nominal key chooses an interpretation. Other keys can share the same tags. -/
+class Family (F : Type k) where
+  Tag : Type u
+  type : Tag → Type v
 
-abbrev El [Family τ] (t : τ) := Family.type t
+abbrev Tag (F : Type k) [Family F] := Family.Tag F
+abbrev El (F : Type k) [Family F] (t : Tag F) := Family.type (F := F) t
 
-abbrev family (τ : Type u) [Family τ] : TypeFamily τ := ⟨El⟩
+abbrev family (F : Type k) [Family F] : TypeFamily (Tag F) := ⟨El F⟩
 
-class Labels (τ : Type u) where
-  label? : τ → Option String
+class Labels (F : Type k) [Family F] where
+  label? : Tag F → Option String
+
+abbrev label? (F : Type k) [Family F] [Labels F] (t : Tag F) := Labels.label? (F := F) t
 
 /-- Declaration order may differ from an external ordering of the tags. -/
-class Ordered (τ : Type u) where
+class Ordered (F : Type k) [Family F] where
   count : Nat
-  toFin : τ → Fin count
-  fromFin : Fin count → τ
+  toFin : Tag F → Fin count
+  fromFin : Fin count → Tag F
   from_to : ∀ t, fromFin (toFin t) = t
   to_from : ∀ i, toFin (fromFin i) = i
 
-abbrev Tuple (τ : Type u) [Family τ] := (t : τ) → El t
-abbrev Sum (τ : Type u) [Family τ] := Sigma (El (τ := τ))
+abbrev toFin (F : Type k) [Family F] [Ordered F] (t : Tag F) := Ordered.toFin (F := F) t
+abbrev fromFin (F : Type k) [Family F] [Ordered F] (i : Fin (Ordered.count F)) :=
+  Ordered.fromFin (F := F) i
 
-class ProjectFieldTo (T : Type w) (t : τ) (U : Type v) where
+abbrev Tuple (F : Type k) [Family F] := (t : Tag F) → El F t
+abbrev Payload (F : Type k) [Family F] := Sigma (El F)
+
+class ProjectFieldTo (T : Type w) (F : Type k) [Family F] (t : Tag F) (U : Type v) where
   project : T → U
 
-abbrev ProjectField (T : Type w) [Family τ] (t : τ) := ProjectFieldTo T t (El t)
+abbrev ProjectField (T : Type w) (F : Type k) [Family F] (t : Tag F) :=
+  ProjectFieldTo T F t (El F t)
 
-class Intersection (T : Type w) (τ : Type u) [Family τ] where
-  project : (t : τ) → T → El t
+class Intersection (T : Type w) (F : Type k) [Family F] where
+  project : (t : Tag F) → T → El F t
 
-abbrev project [Family τ] [Intersection T τ] (t : τ) (x : T) : El t :=
-  Intersection.project t x
+abbrev project (F : Type k) [Family F] [Intersection T F] (t : Tag F) (x : T) : El F t :=
+  Intersection.project (F := F) t x
 
-instance (priority := low) [Family τ] [Intersection T τ] (t : τ) : ProjectField T t :=
-  ⟨project t⟩
+instance (priority := low) {F : Type k} [Family F] [Intersection T F] (t : Tag F) :
+    ProjectField T F t := ⟨project F t⟩
 
-abbrev fields [Family τ] [Intersection T τ] (x : T) : Tuple τ := fun t => project t x
+abbrev fields (F : Type k) [Family F] [Intersection T F] (x : T) : Tuple F :=
+  fun t => project F t x
 
 /-- Successful assembly is exact. Every reflected value supplies an admissible tuple. -/
-class PartialProduct (T : Type w) (τ : Type u) [Family τ] [Intersection T τ] where
-  assemble? : Tuple τ → Option T
-  project_assemble? : ∀ f x, assemble? f = some x → ∀ t, project t x = f t
-  assemble?_project : ∀ x, assemble? (fields x) = some x
+class PartialProduct (T : Type w) (F : Type k) [Family F] [Intersection T F] where
+  assemble? : Tuple F → Option T
+  project_assemble? : ∀ f x, assemble? f = some x → ∀ t, project F t x = f t
+  assemble?_project : ∀ x, assemble? (fields F x) = some x
 
-class Product (T : Type w) (τ : Type u) [Family τ] [Intersection T τ] where
-  assemble : Tuple τ → T
-  project_assemble : ∀ f t, project t (assemble f) = f t
-  assemble_project : ∀ x, assemble (fields x) = x
+class Product (T : Type w) (F : Type k) [Family F] [Intersection T F] where
+  assemble : Tuple F → T
+  project_assemble : ∀ f t, project F t (assemble f) = f t
+  assemble_project : ∀ x, assemble (fields F x) = x
 
-class InjectVariantFrom (T : Type w) (t : τ) (U : Type v) where
+class InjectVariantFrom (T : Type w) (F : Type k) [Family F] (t : Tag F) (U : Type v) where
   inject : U → T
 
-abbrev InjectVariant (T : Type w) [Family τ] (t : τ) := InjectVariantFrom T t (El t)
+abbrev InjectVariant (T : Type w) (F : Type k) [Family F] (t : Tag F) :=
+  InjectVariantFrom T F t (El F t)
 
 /-- Constructors may have overlapping images. -/
-class Union (T : Type w) (τ : Type u) [Family τ] where
-  inject : (t : τ) → El t → T
+class Union (T : Type w) (F : Type k) [Family F] where
+  inject : (t : Tag F) → El F t → T
 
-abbrev inject [Family τ] [Union T τ] (t : τ) (a : El t) : T := Union.inject t a
+abbrev inject (F : Type k) [Family F] [Union T F] (t : Tag F) (a : El F t) : T :=
+  Union.inject (F := F) t a
 
-instance (priority := low) [Family τ] [Union T τ] (t : τ) : InjectVariant T t :=
-  ⟨inject t⟩
+instance (priority := low) {F : Type k} [Family F] [Union T F] (t : Tag F) :
+    InjectVariant T F t := ⟨inject F t⟩
 
 /-- Recovery assumes the caller knows the arm. Other inputs are unconstrained. -/
-class KnownArm (T : Type w) (τ : Type u) [Family τ] [Union T τ] where
-  recover? : (t : τ) → T → Option (El t)
-  recover_inject : ∀ t a, recover? t (inject t a) = some a
+class KnownArm (T : Type w) (F : Type k) [Family F] [Union T F] where
+  recover? : (t : Tag F) → T → Option (El F t)
+  recover_inject : ∀ t a, recover? t (inject F t a) = some a
 
-class GetTag (T : Type w) (τ : Type u) where
-  getTag : T → τ
+class GetTag (T : Type w) (F : Type k) [Family F] where
+  getTag : T → Tag F
 
-abbrev getTag [GetTag T τ] (x : T) : τ := GetTag.getTag x
+abbrev getTag (F : Type k) [Family F] [GetTag T F] (x : T) : Tag F :=
+  GetTag.getTag (F := F) x
 
 /-- Discovery agrees with every constructor. This alone does not recover payloads. -/
-class LawfulTag (T : Type w) (τ : Type u) [Family τ] [Union T τ] [GetTag T τ] : Prop where
-  getTag_inject : ∀ (t : τ) (a : El t), getTag (inject t a : T) = t
+class LawfulTag (T : Type w) (F : Type k) [Family F] [Union T F] [GetTag T F] : Prop where
+  getTag_inject : ∀ t a, getTag F (inject F t a : T) = t
 
-class Variant (T : Type w) (τ : Type u) [Family τ] [GetTag T τ] where
-  payload : (x : T) → El (getTag x : τ)
+class Variant (T : Type w) (F : Type k) [Family F] [GetTag T F] where
+  payload : (x : T) → El F (getTag F x)
 
-abbrev unpack [Family τ] [GetTag T τ] [Variant T τ] (x : T) : Sum τ :=
-  ⟨getTag x, Variant.payload x⟩
+abbrev unpack (F : Type k) [Family F] [GetTag T F] [Variant T F] (x : T) : Payload F :=
+  ⟨getTag F x, Variant.payload (F := F) x⟩
 
-abbrev pack [Family τ] [Union T τ] (s : Sum τ) : T := inject s.1 s.2
+abbrev pack (F : Type k) [Family F] [Union T F] (s : Payload F) : T := inject F s.1 s.2
 
 /-- Two-sided inverse between values and the dependent sum of payloads. -/
-class Coproduct (T : Type w) (τ : Type u) [Family τ]
-    [Union T τ] [GetTag T τ] [Variant T τ] : Prop where
-  unpack_inject : ∀ (t : τ) (a : El t), unpack (inject t a : T) = ⟨t, a⟩
-  inject_unpack : ∀ (x : T), pack (unpack x : Sum τ) = x
+class Coproduct (T : Type w) (F : Type k) [Family F]
+    [Union T F] [GetTag T F] [Variant T F] : Prop where
+  unpack_inject : ∀ t a, unpack F (inject F t a : T) = ⟨t, a⟩
+  inject_unpack : ∀ (x : T), pack F (unpack F x) = x
 
 end Silmaril.ValueFamily
