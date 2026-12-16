@@ -30,29 +30,30 @@ def tagDecEq (index : τ → Fin n) (atIndex : Fin n → τ)
     ⟨fun h => (left a).symm.trans ((congrArg atIndex h).trans (left b)), congrArg index⟩
 
 /-- Expose the same map at the record's singleton arm for binding queries. -/
-instance (priority := low) (F T : Type) [Family.{0,0,0} F] [Labels F] [Ordered F] [CReflect.StructLike T]
+instance (priority := low) {K : Type _} (F : K) (T : Type) [Family.{_,0,0} F]
+    [Labels F] [Ordered F] [CReflect.StructLike T]
     [h : SlotMap F (CReflect.StructLike.fields T)] (v : (CReflect.shapeOf T).variants.Index) :
     SlotMap F ((CReflect.shapeOf T).fields v) := h
 
 variable (F : Type) (ms : Fin n → ReflectedField T) (index : τ → Fin n)
 
 abbrev family : Family F := ⟨τ, fun t => (ms (index t)).type⟩
-abbrev labels : @Labels F (family F ms index) :=
-  @Labels.mk _ (family F ms index) (fun t => some (ms (index t)).name)
-theorem named : @Named F (family F ms index) (labels F ms index) := fun _ => rfl
+abbrev labels : @Labels _ F (family F ms index) :=
+  @Labels.mk _ _ (family F ms index) (fun t => some (ms (index t)).name)
+theorem named : @Named _ F (family F ms index) (labels F ms index) := fun _ => rfl
 
-abbrev intersection : @Intersection T F (family F ms index) :=
-  @Intersection.mk _ _ (family F ms index) (fun t => (ms (index t)).get)
+abbrev intersection : @Intersection _ T F (family F ms index) :=
+  @Intersection.mk _ _ _ (family F ms index) (fun t => (ms (index t)).get)
 
 variable (atIndex : Fin n → τ)
   (left : ∀ t, atIndex (index t) = t) (right : ∀ i, index (atIndex i) = i)
 
-abbrev order : @Ordered F (family F ms index) :=
-  @Ordered.mk _ (family F ms index) n index atIndex left right
+abbrev order : @Ordered _ F (family F ms index) :=
+  @Ordered.mk _ _ (family F ms index) n index atIndex left right
 theorem slotMap :
-    @SlotMap F (family F ms index) (labels F ms index) (order F ms index atIndex left right)
+    @SlotMap _ F (family F ms index) (labels F ms index) (order F ms index atIndex left right)
       (structLike ms).fields :=
-  @SlotMap.mk F (family F ms index) (labels F ms index) (order F ms index atIndex left right)
+  @SlotMap.mk _ F (family F ms index) (labels F ms index) (order F ms index atIndex left right)
     _ rfl (fun _ => rfl) (fun _ _ h => (Option.some.inj h).symm)
 
 end Silmaril.ByteStruct.ReflectedField

@@ -274,7 +274,7 @@ private def fieldProduct (r : Record) (tag : Name) (tags : Array Expr)
   let ctor := getStructureCtor (← getEnv) r.name
   if isPrivateName ctor.name && !isPrivateName r.name then return
   let ctor := mkAppN (mkConst ctor.name r.type.getAppFn.constLevels!) r.params
-  let tuple ← mkAppOptM ``ValueFamily.Tuple #[some family, some inst]
+  let tuple ← mkAppOptM ``ValueFamily.Tuple #[none, some family, some inst]
   let some assemble ← withLocalDeclD `xs tuple fun xs => do
     let mut args := #[]
     let mut pos := 0
@@ -302,7 +302,7 @@ private def fieldProduct (r : Record) (tag : Name) (tags : Array Expr)
       mkLambdaFVars #[xs, t] (mkAppN (mkConst (mkCasesOnName tag) [0]) (#[motive, t] ++ cases))
   let eta ← withLocalDeclD `x r.type fun x => do mkLambdaFVars #[x] (← mkEqRefl x)
   let product ← mkAppOptM ``ValueFamily.Product.mk
-    #[some r.type, some family, some inst, some proj, some assemble, some inverse, some eta]
+    #[none, some r.type, some family, some inst, some proj, some assemble, some inverse, some eta]
   discard <| emit r `instFieldProduct product true
 
 /-- Field tags identify positions across specializations. The family key retains
@@ -362,7 +362,7 @@ private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := d
   -- declared codomain when a caller asks for a concrete ProjectFieldTo.
   for f in r.fields do
     let project ← mkAppOptM ``ValueFamily.ProjectFieldTo.mk
-      #[some r.type, some family, some inst, some (mkConst (tag ++ f.name)), some f.type, some f.get]
+      #[none, some r.type, some family, some inst, some (mkConst (tag ++ f.name)), some f.type, some f.get]
     discard <| emit r (`instProjectField ++ f.name) project true
   fieldProduct r tag tags.toArray family inst proj
 
