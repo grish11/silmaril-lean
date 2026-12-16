@@ -85,4 +85,13 @@ def reconstruct? (d : Dialect) (ctx : PtrContext Id) (spec : PtrSpec)
     some ⟨⟨p.bits, p.origin, p.metadata⟩, h⟩
   else none
 
+/-- A continuation using a void pointer receives evidence for the
+expected typed view. A rejected conversion has no returning behavior. -/
+def useVoid {W E R : Type} (d : Dialect) (ctx : PtrContext Id) (spec : PtrSpec)
+    (p : DataPtr Id "void")
+    (k : { q : DataPtr Id spec.tag // q.valid d ctx spec } → Rel W E R) : Rel W E R :=
+  match reconstruct? d ctx spec p with
+  | none => fun _ _ _ _ => False
+  | some q => k q
+
 end Silmaril.SSA.SQLite.CallsABI.Nominal
