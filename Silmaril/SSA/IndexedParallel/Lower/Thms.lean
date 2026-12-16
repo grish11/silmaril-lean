@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Lower.Profiles
+public import Silmaril.SSA.IndexedParallel.Lower.Coherence
 
 /-!
 # Indexed LetPar and LetParCase
