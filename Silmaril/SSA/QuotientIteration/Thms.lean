@@ -53,6 +53,19 @@ theorem equiv_at (hm : Safe M sem m) (hn : Safe M sem n) (he : toPool M sem m = 
   Proofs.equiv_at H hm hn he km kn p
 
 include H in
+theorem eq_of_equiv_emp {D : Finset 𝔸} (he : Pool.Equiv M sem D m.val n.val emp) :
+    toPool M sem m = toPool M sem n :=
+  Proofs.eq_of_equiv_emp H he
+
+include H in
+/-- For safe trees, testing the empty part at any common support
+already determines equality of all-parts pool classes. -/
+theorem eq_iff_equiv_emp (hm : Safe M sem m) (hn : Safe M sem n)
+    {D : Finset 𝔸} (km : Supports (↑D : Set 𝔸) m.val) (kn : Supports (↑D : Set 𝔸) n.val) :
+    toPool M sem m = toPool M sem n ↔ Pool.Equiv M sem D m.val n.val emp :=
+  ⟨fun he => equiv_at H hm hn he km kn emp, eq_of_equiv_emp H⟩
+
+include H in
 theorem eq_of_bisim (hm : Safe M sem m) (hn : Safe M sem n) (hb : M.Bisim m.val n.val) :
     toPool M sem m = toPool M sem n :=
   Proofs.eq_of_bisim H hm hn hb
