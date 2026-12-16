@@ -21,6 +21,6 @@ run_cmd do
     for ax in ← collectAxioms name do
       unless [`propext, `Classical.choice, `Quot.sound].contains ax do
         throwError "{name} transitively uses {ax}"
-  for part in [`Defs, `Maps, `Thms, `Equiv, `Category, `Examples] do
+  for part in [`Defs, `Maps, `Metadata, `Thms, `Equiv, `Category, `Examples] do
     unless seen.contains (root ++ part) do throwError "Missing module {root ++ part}"
   logInfo m!"Audited {count} family algebra declarations"

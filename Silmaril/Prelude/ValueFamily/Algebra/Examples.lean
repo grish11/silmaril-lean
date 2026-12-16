@@ -1,7 +1,7 @@
 module
 
 import Silmaril.Prelude.ValueFamily.Algebra.Category
-import Silmaril.Prelude.ValueFamily.Metadata
+import Silmaril.Prelude.ValueFamily.Algebra.Metadata
 
 /-! A column can change representation without changing its tags. -/
 
@@ -110,13 +110,46 @@ instance : Labels Keywords := ⟨some⟩
 local instance : Labels Word := Labels.absent Word
 
 abbrev Args := Pair Word Keywords
-local instance : Positions Args := ⟨Sum.elim (fun s => some (toFin Word s).val) (fun _ => none)⟩
+local instance : Positions Keywords := Positions.absent _
+local instance : Positional Keywords :=
+  ⟨0, fun _ => none, Fin.elim0, fun _ => rfl, fun i => Fin.elim0 i, fun _ i _ => Fin.elim0 i⟩
+local instance : Positions Args := Pair.positions _ _
+local instance : Positional Args := Pair.positional _ _
 
 example : ExactlyOne Args := by rintro (s | t) h <;> cases h
 example : position? Args (Sum.inl ()) = some 0 := rfl
 example : label? Args (Sum.inr "color") = some "color" := rfl
 example : True := by
   fail_if_success have : Ordered Args := inferInstance
+  trivial
+
+-- All three declarations remain ordered. Only two have positions.
+local instance : Positions Text := Positions.absent _
+local instance : Positional Text :=
+  ⟨0, fun _ => none, Fin.elim0, fun _ => rfl, fun i => Fin.elim0 i, fun _ i _ => Fin.elim0 i⟩
+
+-- The opt-in constructors leave the default ordered positions alone.
+example : position? Row (Sum.inr ()) = some 1 := rfl
+
+local instance : Positions Row := Pair.positions _ _
+local instance : Positional Row := Pair.positional _ _
+abbrev More := Pair Row Word
+local instance : Positions More := Pair.positions _ _
+local instance : Positional More := Pair.positional _ _
+
+example : Positional.count More = 2 := rfl
+example : position? More (Sum.inl (Sum.inr ())) = none := rfl
+example : position? More (Sum.inr ()) = some 1 := rfl
+example : toFin More (Sum.inr ()) = (2 : Fin 3) := rfl
+example : Positional.fromFin (F := More) (1 : Fin 2) = Sum.inr () := rfl
+
+variable {A B : Type _} (F : A) (G : B) [Family.{_,0,0} F] [Family.{_,0,0} G]
+
+example [FiniteTags F] [FiniteTags G] : FiniteTags (Pair F G) := inferInstance
+example [Cardinality F] [Cardinality G] :
+    Cardinality.count (Pair F G) = Cardinality.count F + Cardinality.count G := rfl
+example [Cardinality F] [Cardinality G] : True := by
+  fail_if_success have : Ordered (Pair F G) := inferInstance
   trivial
 
 end Silmaril.ValueFamily.Algebra.Examples

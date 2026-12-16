@@ -55,6 +55,21 @@ ordinals start at `Ordered.count F`. This orders all declarations. It makes
 no claim about external, possibly sparse indices. Concatenation of field
 values also makes no claim about physical packing or offsets.
 
+### Number only the positional subset
+
+[Algebra.Metadata](../../Silmaril/Prelude/ValueFamily/Algebra/Metadata.lean)
+lifts `Cardinality` and `FiniteTags` from the components without choosing a
+declaration order. If both families have dense positional subsets, opt in
+to their concatenation with `Pair.positions F G` and its inverse laws in
+`Pair.positional F G`. Neither is a global instance.
+
+`Pair.position_left` preserves each left index. `Pair.position_right` shifts
+each present right index by `Positional.count F`. Unnumbered tags stay
+unnumbered. For example, if the left side has two declarations and only
+one is positional, the first right field can have declaration ordinal 2
+and positional index 1. With canonical positions on both inputs,
+`Pair.positions_inOrder` proves agreement with the complete order.
+
 ## Choose the direction of the fibre functions
 
 For a tag map `r : Tag F → Tag G`, use `Map.of r convert` or provide
