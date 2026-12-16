@@ -4,8 +4,8 @@
 of *ssa-v2*, revision `80df7eaef18731316a51ccf036a32b6eb662b033`.
 The [port][port] preserves that development. This supplement compares
 mathematical claims in six files of `notes/` at that pin. The discard,
-fractional inhale, segment coverage, one-cell and integer-loop proofs below are new
-Silmaril work. See the [source credits][credits] for the background results.
+fractional inhale, segment coverage, single-cell, integer-loop and finite
+typing proofs below are new Silmaril work. See the [source credits][credits] for the background results.
 
 ## heap-monad
 
@@ -62,18 +62,30 @@ heaps in the precondition. **Powerset** compares all their extensions.
   subtyping reverses inclusion. The frame on an instruction can be
   consumed by its continuation. Contract ghosts
   precede the result. The semantic predicate oracle admits arbitrary covers.
-  `op_inversion` gives an existential witness and a frame. It does not
-  prove S6's finite rearrangement of derivations in a restricted logical
-  syntax. S8 lifts simple equations, while S9 reflection fails. M1–6
+  S8 lifts simple equations, while S9 reflection fails. M1–6
   give continuous bind, least iteration, composition and simulation.
   Bind preserves the empty right supremum only at safe inputs. This is
   why the simulation must be safe even at approximation depth zero.
   M7–8 use separate footprints and independence across regions.
   [Region exchange][exchange] derives the single-exit rule even through
-  loops, given the primitive exchange schemas and a common continuation. T1–3 use valid contracts and equations. In §5.3
+  loops, given the primitive exchange schemas and a common continuation.
+  T1–3 use valid contracts and equations. In §5.3
   [choice and assume][transform] realize a relation. Testing an extension
   cannot acquire the tested resource. Inhale instead adds a resource
   and can lose the identity of the original input.
+* **Powerset S6 (1341–1350).** [Finite normalization][normal] uses the
+  fixed ghost sort of §1.1 and the full predicate reading of §1.3.
+  `finite_iff_normal` rebuilds a single finite typing tree. Each
+  instruction is followed by one existential over its ghost sort,
+  then input consequence. For each ghost the frame can contain exactly
+  the heaps whose addition to **every** contract result meets the
+  continuation's calculated requirement. `op_inversion` and
+  `op_continuation` give both the input test and one proof of the
+  continuation. An empty ghost sort forces empty input. For loops
+  the oracle can name the greatest invariant. `heap_iff` proves
+  completeness of finite typing for the four heap contracts, even with
+  finite address spaces. Normalization with only the proposed entailment axioms
+  E1–5 in a restricted logical syntax remains outside this proof.
 * **Ideas §§6–7, powerset §7.4–8.** The [integer template][integer]
   proves the §6.3 Π⁰₂ lower bound for both judgements. Three fixed
   pure symbols suffice. The varying unary numeral codes a machine.
@@ -186,7 +198,7 @@ heaps in the precondition. **Powerset** compares all their extensions.
 Save the Lean block as `Models.lean`. From the repository root run
 
 ```sh
-for m in HeapDiscard FractionalInhale SegmentCoverage PowersetLaws; do
+for m in HeapDiscard FractionalInhale SegmentCoverage PowersetLaws PowersetNormal; do
   lake build --wfail +Silmaril.SSA.$m.Thms
   lake env leanchecker --fresh Silmaril.SSA.$m.Thms
 done
@@ -200,6 +212,7 @@ import Silmaril.SSA.FractionalInhale.Thms
 import Silmaril.SSA.RuleCorrespondence.Designs
 import Silmaril.SSA.SegmentCoverage.Thms
 import Silmaril.SSA.PowersetLaws.Thms
+import Silmaril.SSA.PowersetNormal.Thms
 
 open Silmaril.SSA
 
@@ -207,6 +220,14 @@ open Silmaril.SSA
 #check AssertionPowerset.Heap.alloc_read
 #check PowersetLaws.valid_iff_bare
 #print axioms PowersetLaws.bare_pi2_hard
+#check PowersetNormal.finite_iff_pointwise
+#check PowersetNormal.op_inversion
+
+open PowersetLaws in
+example (n : ℕ) (h : Valid n) :
+    PowersetC1.Finite.Typing integers.spec (I := Unit) (search n)
+      (fun _ _ _ => Set.univ) (fun _ _ _ => Set.univ) :=
+  (PowersetNormal.heap_iff integers _ _ _).mpr fun _ γ x => (h γ x).1
 
 open FractionalInhale in
 example : SSA.inhaleSet (request 2) (half 2 7) = ∅ :=
@@ -234,6 +255,7 @@ example : Conditions finiteOnly ∧ bind (ret ()) (fun _ => finiteOnly) ≠ fini
 [c1]: ../../ssa-powerset-c1.md
 [exchange]: ../../../../../Silmaril/SSA/RegionExchange.md
 [integer]: ../../../../../Silmaril/SSA/PowersetLaws/Thms.lean
+[normal]: ../../../../../Silmaril/SSA/PowersetNormal/Thms.lean
 [cell]: ../../../../../Silmaril/SSA/PowersetLaws/Heap.lean
 [sigma]: ../../../../../Silmaril/SSA/AssertionSigma/README.md
 [rules]: ../comparisons/rules.md
