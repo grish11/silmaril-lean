@@ -110,9 +110,10 @@ For [checked images](formats/sqlite-page-images.md),
 use the file readers. `WireBytes.decode? n reader bytes` checks the exact
 length before invoking the reader.
 
-The [overflow example](../../tests/formats/c-reflection/ReflectOverflow.lean)
+The [page suite](../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/RowChecks.lean)
 reads rowid 5 from the [stock database](../../Silmaril/Formats/Sqlite/Integrity/Overflow/data/README.md).
-Page 11 holds 39 payload bytes. Pages 9 and 10 supply the rest. Both snapshots
+`BTree.Wire.Local.payloadAt? image 11 0 986` reads cell 0 with a 986-byte
+budget. Page 11 holds 39 payload bytes. Pages 9 and 10 supply the rest. Both snapshots
 retain the entire 986-byte record. The stored row has NULL in the rowid alias
 column and 982 bytes of text.
 
@@ -145,8 +146,10 @@ or require `[PointerFree T]` and extract `PointerFree.free T`.
 
 Import `Prelude.PointerMeta.Full` for `PointerMeta.Full T ι` and
 `FullIn abi T ι`. These check storage policy and root and child classifications
-against the selected geometry. Lean can infer reducible checks automatically.
-A consistent classification can still be unknown. The
+against the selected geometry, including the declared types of stored tags
+and independently laid-out union arms. Agreement can include unknowns.
+Require both `Full` (or `FullIn`) and `PointerFree` to establish freedom
+for the selected storage. Lean can infer reducible checks automatically. The
 [format consumer](../../tests/formats/c-reflection/ReflectFormats.lean) contrasts
 the pointer-free 10-byte gzip prefix with native zlib's 80-byte `gz_header`,
 which stores pointers to optional data on Linux x86-64.
@@ -166,12 +169,15 @@ RUSTUP_TOOLCHAIN=1.100.1 tests/formats/c-reflection/check.sh --pinned
 ```
 
 The Lean check builds with warnings as errors, audits the fixture and consumers
-and replays them over their imports. The pinned check also replays the import
+and replays them over their imports. It also builds and audits the
+[page, overflow and WAL checks](../../Silmaril/Formats/Sqlite/File/Image/Blob/Axioms.lean).
+The pinned check replays the consumer import
 closure in a fresh kernel and runs the [compiler probes](object-layout.md)
 and the [Linux](formats/libc-reflection.md), [header](formats/header-reflection.md),
 [tar](formats/tar.md), [zlib](zlib-native.md), [ZIP and gzip](formats/archive-wire.md) and
 [SQLite row](../../tests/formats/sqlite-record-images/check.py) probes.
-It also builds and audits the [page and WAL checks](../../Silmaril/Formats/Sqlite/File/Image/Blob/Axioms.lean).
+The [archive runner](../../scripts/archive-wire/check.sh) checks reflection
+and the ZIP64 entry count boundary. Set `ARCHIVE_BSDTAR=1` to include libarchive.
 Native tests require Linux x86-64, GCC, Clang, GNU tar, Python with SQLite
 and libclang bindings, the SQLite development library, Docker and network
 access. Cross-target layout checks do not execute foreign binaries.
