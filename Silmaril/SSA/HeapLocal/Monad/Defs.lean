@@ -9,7 +9,8 @@ public import Silmaril.SSA.HeapLocal.Outcomes.Thms
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y : Obj A} {b : Bool}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y : Family A H} {b : Bool}
 
 instance : Nominal A (Local b X) where
   smul π a := ⟨π • a.heap, π • a.run, outcome_smul π a.valid⟩
@@ -20,14 +21,14 @@ instance : Nominal A (Local b X) where
     exact ⟨s, fun π h => Local.ext (congrArg Prod.fst (hs π h)) (congrArg Prod.snd (hs π h))⟩
 
 /-- `false` is the total monad of §4.1. `true` adds one bottom per heap (§4.5). -/
-@[implicit_reducible] def T (b : Bool) (X : Obj A) : Obj A where
+@[implicit_reducible] def T (b : Bool) (X : Family A H) : Family A H where
   carrier := Local b X
   fp := Local.heap
   fp_smul _ _ := rfl
 
-def bottom (X : Obj A) (h : Heap A) : T true X := ⟨h, Out.fail, .failure rfl⟩
+def bottom (X : Family A H) (h : H) : T true X := ⟨h, Out.fail, .failure rfl⟩
 
-def unit (b : Bool) (X : Obj A) : Hom X (T b X) where
+def unit (b : Bool) (X : Family A H) : Hom X (T b X) where
   toFun x := ⟨X.fp x, Out.ok ∅ x, .success ∅ x Finset.sdiff_subset⟩
   map_smul π x := Local.ext (X.fp_smul π x) (by change Out.ok ∅ (π • x) = π • Out.ok ∅ x; simp)
   map_fp _ := rfl

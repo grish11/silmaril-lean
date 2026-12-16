@@ -9,14 +9,15 @@ public section
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y : Obj A} {b : Bool}
-  {B D : Finset A} {x y : X} {h : Heap A} {o : Out A X}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y : Family A H} {b : Bool}
+  {B D : Finset A} {x y : X} {h : H} {o : Out A X}
 
 theorem domain_eq (e : Res.mk B x = Res.mk D y) :
-    (X.fp x).dom \ B = (X.fp y).dom \ D :=
+    domain A (X.fp x) \ B = domain A (X.fp y) \ D :=
   Proofs.domain_eq e
 
-theorem success_iff : Outcome b X h (Out.ok B x) ↔ (X.fp x).dom \ B ⊆ h.dom :=
+theorem success_iff : Outcome b X h (Out.ok B x) ↔ domain A (X.fp x) \ B ⊆ domain A h :=
   Proofs.success_iff
 
 theorem failure_iff : Outcome b X h Out.fail ↔ b = true :=

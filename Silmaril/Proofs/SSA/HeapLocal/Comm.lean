@@ -7,7 +7,8 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y : Obj A} {b : Bool}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y : Family A H} {b : Bool}
 
 theorem local_support (c : T b X) :
     supp (𝔸 := A) c = supp c.heap ∪ supp c.run := by
@@ -42,17 +43,17 @@ theorem parallel_ok (p : tensor (T b X) (T b Y)) {B D : Finset A} {x : X} {y : Y
     (ex : p.fst.run = Out.ok B x) (ey : p.snd.run = Out.ok D y)
     (hb : Disjoint B (supp y)) (hd : Disjoint D (supp x))
     (hB : Disjoint B (supp p.snd.heap)) (hD : Disjoint D (supp p.fst.heap)) :
-    ∃ h : Disjoint (X.fp x).dom (Y.fp y).dom,
-      (parallel b X Y p).run = Out.ok (B ∪ D) (pair x y h) ∧
-      (reverse b X Y p).run = Out.ok (B ∪ D) (pair x y h) := by
-  have h₁ := (fresh_sep p.join.1.symm ex (hB.mono_right (Heap.dom_subset_supp _))).symm
-  have h₂ := fresh_sep p.join.1 ey (hD.mono_right (Heap.dom_subset_supp _))
+    ∃ h : Disjoint (domain A (X.fp x)) (domain A (Y.fp y)),
+      (parallel b X Y p).run = Out.ok (B ∪ D) (joint x y h) ∧
+      (reverse b X Y p).run = Out.ok (B ∪ D) (joint x y h) := by
+  have h₁ := (fresh_sep (separate_inputs p).symm ex (hB.mono_right (Store.dom_subset_supp _))).symm
+  have h₂ := fresh_sep (separate_inputs p) ey (hD.mono_right (Store.dom_subset_supp _))
   refine ⟨fresh_sep h₁ ey (hd.mono_right (dom_support X x)), ?_, ?_⟩
   · have e := extend_ok (strength b X Y) (costrength_ok p ex (avoids ey hB hb))
-    exact e.trans (congrArg (Out.hide B) (strength_ok (pair x p.snd h₁) ey hd))
+    exact e.trans (congrArg (Out.hide B) (strength_ok (joint x p.snd h₁) ey hd))
   · rw [Finset.union_comm]
     have e := extend_ok (costrength b X Y) (strength_ok p ey (avoids ex hD hd))
-    exact e.trans (congrArg (Out.hide D) (costrength_ok (pair p.fst y h₂) ex hb))
+    exact e.trans (congrArg (Out.hide D) (costrength_ok (joint p.fst y h₂) ex hb))
 
 /-- Either undefined input makes both orders undefined. -/
 theorem parallel_fail (p : tensor (T b X) (T b Y)) (e : p.fst.run = Out.fail ∨ p.snd.run = Out.fail) :
@@ -62,14 +63,14 @@ theorem parallel_fail (p : tensor (T b X) (T b Y)) (e : p.fst.run = Out.fail ∨
     rcases Out.fresh p.snd.run (supp p.fst) with h | ⟨D, y, h, hd⟩
     · exact extend_fail _ (strength_fail p h)
     · refine (extend_ok (costrength b X Y) (strength_ok p h hd)).trans ?_
-      exact congrArg (Out.hide D) (costrength_fail (pair p.fst y _) e)
+      exact congrArg (Out.hide D) (costrength_fail (joint p.fst y _) e)
   · refine ⟨?_, extend_fail _ (strength_fail p e)⟩
     rcases Out.fresh p.fst.run (supp p.snd) with h | ⟨B, x, h, hb⟩
     · exact extend_fail _ (costrength_fail p h)
     · refine (extend_ok (strength b X Y) (costrength_ok p h hb)).trans ?_
-      exact congrArg (Out.hide B) (strength_fail (pair x p.snd _) e)
+      exact congrArg (Out.hide B) (strength_fail (joint x p.snd _) e)
 
-theorem commutative (b : Bool) (X Y : Obj A) : parallel b X Y = reverse b X Y := by
+theorem commutative (b : Bool) (X Y : Family A H) : parallel b X Y = reverse b X Y := by
   refine Hom.ext fun p => Local.ext rfl ?_
   rcases apart_runs p.fst p.snd ∅ with e | e | ⟨B, x, D, y, ex, ey, hb, hd, hB, hD, _⟩
   · obtain ⟨l, r⟩ := parallel_fail p (.inl e); exact l.trans r.symm
@@ -77,7 +78,7 @@ theorem commutative (b : Bool) (X Y : Obj A) : parallel b X Y = reverse b X Y :=
   · obtain ⟨_, l, r⟩ := parallel_ok p ex ey hb hd hB hD
     exact l.trans r.symm
 
-theorem symmetric (b : Bool) (X Y : Obj A) :
+theorem symmetric (b : Bool) (X Y : Family A H) :
     (parallel b X Y).comp (map b (swap X Y)) =
       (swap (T b X) (T b Y)).comp (parallel b Y X) := by
   refine Hom.ext fun p => Local.ext rfl ?_

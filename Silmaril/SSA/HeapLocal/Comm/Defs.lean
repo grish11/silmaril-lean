@@ -8,14 +8,14 @@ public import Silmaril.SSA.HeapLocal.Laws.Thms
 
 namespace Silmaril.SSA.HeapLocal
 
-open HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A]
+open _root_.SSA HeapSlice
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
 
-noncomputable def parallel (b : Bool) (X Y : Obj A) :
+noncomputable def parallel (b : Bool) (X Y : Family A H) :
     Hom (tensor (T b X) (T b Y)) (T b (tensor X Y)) :=
   (costrength b X (T b Y)).comp (extend (strength b X Y))
 
-noncomputable def reverse (b : Bool) (X Y : Obj A) :
+noncomputable def reverse (b : Bool) (X Y : Family A H) :
     Hom (tensor (T b X) (T b Y)) (T b (tensor X Y)) :=
   (strength b (T b X) Y).comp (extend (costrength b X Y))
 
