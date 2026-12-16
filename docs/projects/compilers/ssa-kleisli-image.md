@@ -75,6 +75,75 @@ of the value category. The background comparison allows a computation
 universe different from that of pure maps. The institution inclusion
 itself uses the same hom universe on both sides.
 
+## Reconstructing a whole model groupoid
+
+[KleisliImageEquivalence](../../../Silmaril/SSA/CalculusInstitution/KleisliImageEquivalence.lean)
+uses the subtype `Background V` of representable indexed Elgot Freyd
+backgrounds. A model in `Image V S` has a proof of membership and
+the same interpretation as its underlying categorical model.
+`ofEssImage` lifts a witness of membership from the original groupoid.
+
+```text
+Monadic V S   ──toImage──▶   Image V S   ──includeImage──▶   Categorical V S
+               ◀────────
+               reconstruct
+```
+
+Both forward functors are fully faithful. Their composite is exactly
+`embed V S` by `factor`. The left pair forms `equivalence V S`.
+Reconstruction chooses representatives once per background, independently
+of the vocabulary. On a computation, `reconstruct_map` first decodes,
+then applies the given isomorphism, then encodes in the target.
+
+`reconstruction` is natural in the signature. `reconstruct_reduct`
+is an equality of functors, including their maps on arrows.
+`unit_restrict` and `counit_restrict` identify the structural arrows of
+the equivalence across that equality. Reconstruction is noncomputable.
+The equivalence supplies natural isomorphisms for the two round trips.
+It does not assert literal equality between chosen monads.
+
+## Equations and mixed syntax
+
+[KleisliImageSatisfaction](../../../Silmaril/SSA/CalculusInstitution/KleisliImageSatisfaction.lean)
+builds institution comorphisms in both directions, `toMonadic` and
+`fromMonadic`. They keep every signature, local link and equation.
+The reverse direction needs isomorphism invariance of equality on native
+equations. This follows from Krishnaswami's `lean/SSA/Model/Transport.lean`
+for the following tests.
+
+| Equation test | Invariance proof |
+| --- | --- |
+| Pure value equality before the effect embedding | `pure_invariant` |
+| Computation equality, either grade, with feedback at impure grade | `iter_invariant` |
+| Label terms | `lab_invariant` |
+| Lexical, strict and A-normal regions | `lexical_invariant`, `strict_invariant`, `anf_invariant` |
+| Ordinary SSA programs with dominance evidence | `program_invariant` |
+
+`Invariant.inherited` extends the test to any typed lowering.
+`sat_realize` works with any supplied representation and linked
+sentence. `monadic_entails_iff` says that consequence from any set of
+premises in all strong Elgot monad models is exactly consequence in
+the representable categorical models.
+
+[KleisliImageIndexed](../../../Silmaril/SSA/CalculusInstitution/KleisliImageIndexed.lean)
+applies the same construction to the existing ordered profiles in
+`SSA.Indexed`. Supply a term presentation such as `expressions d ε`,
+`controls d`, `trees d` or `programs d` and the matching invariance
+proof. Classes identify terms with identical binary expansion.
+`Indexed.sat_map` compares reconstruction after equation translation
+with testing the original equation in the reduct. `Indexed.entails_iff`
+keeps arbitrary premises. These statements apply to each dialect.
+
+The [worked example](../../../Silmaril/SSA/CalculusInstitution/KleisliImageExamples.lean)
+combines a binary pure operation with a unary result and two nullary
+effects returning ordered triples. Their first and last bits differ.
+A unary wrapper disappears in expansion. The triple associates to the
+right without padding. Identifying the two effect names makes their
+equation true in every reconstructed model. `Examples.no_expansion`
+rules out obtaining the distinguishing model by this signature reduct
+even up to isomorphism. This obstruction is independent of the
+nonrepresentable backgrounds below.
+
 ## A counterexample over Set
 
 Import [KleisliImageLimit](../../../Silmaril/SSA/CalculusInstitution/KleisliImageLimit.lean).
@@ -103,6 +172,6 @@ backgrounds. It does not by itself separate the equational theories.
 ## Checks
 
 ```sh
-make check CHECK_TARGETS="+Silmaril.SSA.CalculusInstitution.KleisliImageLimit"
-lake env leanchecker --fresh Silmaril.SSA.CalculusInstitution.KleisliImageLimit
+make check CHECK_TARGETS="+Silmaril.SSA.CalculusInstitution.KleisliImageExamples"
+lake env leanchecker --fresh Silmaril.SSA.CalculusInstitution.KleisliImageExamples
 ```
