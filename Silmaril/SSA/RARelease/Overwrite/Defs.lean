@@ -38,4 +38,17 @@ noncomputable def twice (i : Fin n) (v w : V) : Traces.Beh n V Unit :=
 def localCount (t : Trace n V) : ℕ :=
   (t.steps.map fun u => u.2.card - u.1.card).sum
 
+/-- The source and target of the Absorb constructor of Table 1. -/
+def Absorption (s t : Trace n V) : Prop :=
+  ∃ (site : Site n V) (d e : Msg n V), site.fresh d ∧ site.fresh e ∧
+    site.fresh {e with start := d.start} ∧ d ∉ site.before ∧ e ∉ site.before ∧
+    Dovetail d e ∧ s = site.fill [d, e] ∧ t = site.fill [{e with start := d.start}]
+
+/-- Remove Absorb at every closure point. -/
+def Without (s t : Trace n V) : Prop := All s t ∧ ¬ Absorption s t
+
+noncomputable def twiceWithout (i : Fin n) (v w : V) : Traces.Beh n V Unit :=
+  Traces.Close Without (Traces.bind (Traces.Close Without (store i v))
+    fun _ => Traces.Close Without (store i w))
+
 end SSA.RARelease.Overwrite

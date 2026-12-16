@@ -14,14 +14,14 @@ open RADKL Traces
 variable {n : ℕ} {V : Type} {s t : Trace n V} {xs ys : List (Transition n V)}
   {ms ds : List (Msg n V)}
 
-private def count (xs : List (Transition n V)) : ℕ := (xs.map fun u => u.2.card - u.1.card).sum
+def count (xs : List (Transition n V)) : ℕ := (xs.map fun u => u.2.card - u.1.card).sum
 
-private theorem append : count (xs ++ ys) = count xs + count ys := by simp [count]
+theorem append : count (xs ++ ys) = count xs + count ys := by simp [count]
 
 private theorem subset_fresh (h : Fresh ms xs) (sub : ∀ m ∈ ds, m ∈ ms) : Fresh ds xs :=
   fun m hit => h m (sub m hit)
 
-private theorem add_count (h : Fresh ms xs) : count (adjoin ms xs) = count xs := by
+theorem add_count (h : Fresh ms xs) : count (adjoin ms xs) = count xs := by
   classical
   simp only [count, adjoin, List.map_map]
   congr 1
@@ -50,10 +50,10 @@ private theorem pull_card (e : Msg n V) {μ ρ : Mem n V} (sub : μ ⊆ ρ) (ok 
   exact unique_start ok (sub hd) (sub hm) (by simpa [pulled] using congrArg Msg.loc eq)
     (by simpa [pulled] using congrArg Msg.start eq)
 
-private def Safe (xs : List (Transition n V)) : Prop :=
+def Safe (xs : List (Transition n V)) : Prop :=
   ∀ u ∈ xs, ∃ ρ, u.1 ⊆ ρ ∧ u.2 ⊆ ρ ∧ ValidMem ρ
 
-private theorem pull_count (e : Msg n V) (h : Safe t.steps) : localCount (t.pulled e) = localCount t := by
+theorem pull_count (e : Msg n V) (h : Safe t.steps) : localCount (t.pulled e) = localCount t := by
   classical
   simp only [localCount, Trace.pulled, List.map_map]
   congr 1
