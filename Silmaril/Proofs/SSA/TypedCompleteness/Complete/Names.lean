@@ -15,7 +15,6 @@ open Silmaril.SSA.AssertionCompleteness (realize)
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
-
 variable {B C D : Finset N}
 
 -- Match the symmetric difference while leaving every other name

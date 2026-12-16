@@ -17,7 +17,6 @@ open Silmaril.SSA.AssertionCompleteness (realize)
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
-
 open Core.Proofs (R part)
 open Reserve (Prepared zero)
 open Reserve.Proofs (X Run alloc_ok step_run zero_exit)

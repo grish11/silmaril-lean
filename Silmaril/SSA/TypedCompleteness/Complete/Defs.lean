@@ -13,7 +13,6 @@ open Nom SepAlg Ref SSA.Std HeapTypicality
 
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
 
-
 /-- Concrete execution of a prepared program. Record all reserved
 names, even those that no longer occur in the payload or final heap.
 Each choice avoids the heap and all parameters, including earlier choices. -/
