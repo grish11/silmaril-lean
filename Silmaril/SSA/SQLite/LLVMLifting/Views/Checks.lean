@@ -1,6 +1,6 @@
 module
 
-import Silmaril.SSA.SQLite.LLVMLifting.Views.Thms
+import Silmaril.SSA.SQLite.LLVMLifting.Views.Translation
 
 /-! Check both views on pinned Clang definitions with synthetic snapshots. -/
 
@@ -113,5 +113,40 @@ example : mutexOK mutexPacket := by decide +kernel
 example : !mutexOK { mutexPacket with bits := 0, origin := none } := by decide +kernel
 example : !mutexOK mutexPacket { mutexCtx with objectAt := fun _ _ tag _ => tag == "sqlite3_mutex" } :=
   by decide +kernel
+
+
+-- Check that every dialect admits at least one invocation. Here a
+-- synthetic block permits all listed views. The preceding cases use
+-- restrictive snapshots and exercise the rejection conditions.
+private def sample (name : String) : (b : Body) → (Tagged.prototype name b).Args
+  | .constant .. => ()
+  | .roundup => (⟨17#32⟩, ())
+  | .read .. | .readOrZero _ | .discard _ => (⟨16#64⟩, ())
+  | .copySize | .clear .second => (⟨16#64⟩, ⟨40#64⟩, ())
+  | .clear .fourth => (⟨0#64⟩, ⟨0#64⟩, ⟨0#32⟩, ⟨40#64⟩, ())
+
+private def sampleCtx : PtrContext Nat := { ctx with
+  objectAt := fun _ _ _ _ => true, readable := fun _ _ _ => true, writable := fun _ _ _ => true }
+
+private def runs (f : Fixture) : Bool :=
+  match check? f f.emitted (required f) with
+  | none => false
+  | some r =>
+    let args := sample f.name f.body
+    let a := accesses f.name f.body (r.args .typed args)
+    let make := fun (req : Access) => packet req.spec (req.bits.toNat - 16)
+    let ps := ⟨a.1.map make, a.2.map make⟩
+    (r.validate? .typed args sampleCtx ps).isSome &&
+      (r.validate? .voidPtr (projectArgs _ args) sampleCtx ps).isSome
+
+example : Examples.catalog.all runs = true := by decide +kernel
+
+private def roundup := Examples.sqlite3MemRoundup
+private def mask : Binding roundup roundup.emitted (required roundup) :=
+  ⟨⟨rfl, by decide +kernel⟩, by decide +kernel⟩
+
+example : (mask.translate? .typed).isSome ∧
+    (mask.validate? .typed (⟨0x7ffffff8#32⟩, ()) dead {}).isSome ∧
+    (mask.validate? .voidPtr (⟨0x7ffffff9#32⟩, ()) dead {}).isNone := by decide +kernel
 
 end Silmaril.SSA.SQLite.LLVMLifting.Views
