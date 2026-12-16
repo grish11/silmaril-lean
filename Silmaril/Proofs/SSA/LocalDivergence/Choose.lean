@@ -25,7 +25,7 @@ variable {E : Env A W F X} [MulAction (FinPerm A) E.Q] {q q' : E.Q} {p : Part A 
 variable (H : UnifHyp M sem J J' sd c c' τ) {ρ : Cfg A S W F (X ⊕ Z)}
 
 omit [MulAction (FinPerm A) E.Q] in
-private theorem raw_next (h : Family M sem E J' c' t D ρ σ q) (hb : ¬ σ.AtBot)
+theorem raw_next (h : Family M sem E J' c' t D ρ σ q) (hb : ¬ σ.AtBot)
     (hn : ∀ s z p, ρ.pool.val s ≠ some (Tree.ret (Sum.inr z), p))
     (hg : supp (E.part q) ⊆ D) (n : ℕ) :
     ∃ s B N ρ' v, Step M sem ρ (E.part q) s B N ρ' ∧ Disjoint B D ∧
@@ -58,7 +58,7 @@ private theorem raw_next (h : Family M sem E J' c' t D ρ σ q) (hb : ¬ σ.AtBo
     rw [Finset.union_eq_left.mpr ((Finset.union_subset_iff.mp hh).1.trans Finset.subset_union_left)] at hv
     exact ⟨_, _, _, _, _, ht, Disjoint.mono_right Finset.subset_union_left hd, hr.flip, hv⟩
 
-private theorem all_at_one {U : Type u} {s : Finset U} {P : U → ℕ → Prop}
+theorem all_at_one {U : Type u} {s : Finset U} {P : U → ℕ → Prop}
     (hm : ∀ x m n, m ≤ n → P x n → P x m) (h : ∀ n, ∃ x ∈ s, P x n) :
     ∃ x ∈ s, ∀ n, P x n := by
   classical
