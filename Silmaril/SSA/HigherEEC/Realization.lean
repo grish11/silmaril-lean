@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.HigherEEC.Kleisli
+public import Silmaril.SSA.HigherEEC.ExpansionThms
 public import Silmaril.SSA.StrongIndexed.Closed.Thms
 public import Silmaril.SSA.StrongIndexed.Realization.Fragments
 
@@ -140,6 +141,24 @@ theorem region_iff {A : S.LTy} (t u : LTm S Γ A .reg) :
   (compute_iff I e _ _).trans (compare (fun _ _ h => Model.toK₀_injective
     (M := (elgotModel L).toModel.dual) (I.lab (ofLTy A)) ((label L).fwd_injective h))
     (StrongIndexed.interp_label_reg L _ _ I t) (StrongIndexed.interp_label_reg L _ _ I u))
+
+open Expansion
+
+/-- The same comparison after eliminating all native instruction forms. -/
+theorem expanded_direct_iff {ε ε' : Eff} {A : S.Ty} (a : Tm S ε Γ A) (b : Tm S ε' Γ A) :
+    run I (expandC a.E) = run I (expandC b.E) ↔
+      (directInterp L I).interp a = (directInterp L I).interp b := by
+  rw [expandC_eq I (emptyEnv I) a.E, expandC_eq I (emptyEnv I) b.E, direct_iff]
+
+theorem expanded_labels_iff {A B : S.LTy} (t u : LTm S Γ A (.lab B)) :
+    run I (expandC t.toCmp) = run I (expandC u.toCmp) ↔
+      (labelInterp L I).interpL t = (labelInterp L I).interpL u := by
+  rw [expandC_eq I (emptyEnv I) t.toCmp, expandC_eq I (emptyEnv I) u.toCmp, labels_iff]
+
+theorem expanded_region_iff {A : S.LTy} (t u : LTm S Γ A .reg) :
+    run I (expandC t.toCmp) = run I (expandC u.toCmp) ↔
+      (labelInterp L I).interpL t = (labelInterp L I).interpL u := by
+  rw [expandC_eq I (emptyEnv I) t.toCmp, expandC_eq I (emptyEnv I) u.toCmp, region_iff]
 
 end FirstOrder
 end

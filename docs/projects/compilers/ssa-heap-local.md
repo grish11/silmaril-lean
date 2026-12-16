@@ -24,6 +24,15 @@ a heap concerns its whole support, including names stored in cells.
 | §4.4 | `parallel_ok` gives both evaluation orders on mutually fresh representatives. `apart_runs` supplies such representatives outside any additional finite set. `commutative` and `symmetric` are equalities of morphisms. |
 | §4.5 | `T true X` admits one `bottom X h` in each fibre. All the preceding laws hold in this mode too. `parallel_fail` proves strictness of both orders in both inputs. This completes the partial case left open in the note. |
 
+[`KleisliTensor.monoidal` and `KleisliTensor.symmetric`](../../../Silmaril/SSA/HeapLocal/Kleisli/Thms.lean)
+equip the Mathlib Kleisli category of either local monad with the
+symmetric monoidal structure asserted in §4.4. Its tensor on arrows is
+`ktensor`, the slice tensor map followed by `parallel`.
+`ktensor_right_left` and `ktensor_left_right` identify both factorizations.
+`ktensor_comp` gives interchange and `ktensor_assoc` gives naturality
+of reassociation. Both proof-bearing structures can be installed locally
+with `letI`.
+
 The low-level `Out.bind` returns failure outside the finitely supported
 fragment. Its evaluation and associativity theorems require support.
 All local morphisms are equivariant, so their continuations meet this
@@ -38,6 +47,12 @@ pairs. A `StateK` continuation takes both a new heap and a returned value.
 Support is joint in those two arguments. `StateK.ret_comp`, `comp_ret`,
 `comp_assoc` and the corresponding `Global` laws prove substitution in
 state-passing form.
+[`globalMonad`](../../../Silmaril/SSA/HeapLocal/State/Thms.lean)
+packages the operations into a categorical monad on `HeapSlice.NomSet`.
+The action on global functions is conjugation. `StateK.curryEquiv`
+identifies joint support with finite support of the function from values
+to global computations. `realises_continuation` gives the substitution
+law in this curried form.
 
 * **§5.2.** [`frame_ok`](../../../Silmaril/SSA/HeapLocal/Frame/Defs.lean)
   evaluates using any binder fresh for the frame. `Realises` requires the
@@ -59,6 +74,16 @@ state-passing form.
   Global return accepts every heap. The unit claim therefore concerns
   realisation on the prescribed extensions.
 
+[`Realisation.functor`](../../../Silmaril/SSA/HeapLocal/Realisation/Thms.lean)
+gives a categorical formulation of §6. Its source is the Kleisli category
+of either local monad. Its target is the Karoubi envelope of the global
+Kleisli category. An object there is equipped with an idempotent arrow
+which serves as its identity. Here that arrow checks the footprint,
+as `checked_join` and `checked_outside` specify. `run_functor` identifies
+the underlying maps with canonical realisation. The functor is faithful.
+This construction makes composition and both identity laws exact. It
+does not assert a monad morphism on a common base category.
+
 ## One-cell programs and comparison with ordinary state
 
 * [`alloc`, `read`, `write`, `free`](../../../Silmaril/SSA/HeapLocal/Allocation/Thms.lean)
@@ -76,6 +101,13 @@ state-passing form.
   and `keep` give the predicate-preserving strong monad laws.
   `wp_frame`, `wp_forward` and `wp_backward` prove the frame rule and
   both inclusions over the original `SSA.SepAlg.star`.
+* [`Predicate.strongMonad`](../../../Silmaril/SSA/HeapLocal/Tracked/Thms.lean)
+  packages these laws on ordinary sets with state predicates and
+  predicate-preserving functions. Equality of arrows is equality on
+  the whole carrier. [`leftOrder_eq`, `rightOrder_eq` and
+  `noncommutative`](../../../Silmaril/SSA/HeapLocal/Comparison/Thms.lean)
+  identify the two strength composites and distinguish them even when
+  the tensor precondition holds.
 * [`Predicate.probe_order`, `reuse` and `overwrite`](../../../Silmaril/SSA/HeapLocal/Contrast/Thms.lean)
   distinguish the global orders on actual heaps. `probe_wp`,
   `allocate_wp` and `release_wp` check the footprints in the two
