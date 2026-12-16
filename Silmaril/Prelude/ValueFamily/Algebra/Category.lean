@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.ValueFamily.Algebra.Thms
+public import Silmaril.Prelude.ValueFamily.Algebra.Equiv
 public import Mathlib.CategoryTheory.Monoidal.Category
 public import Mathlib.CategoryTheory.Types.Basic
 
@@ -10,10 +10,6 @@ public import Mathlib.CategoryTheory.Types.Basic
 namespace Silmaril.ValueFamily
 
 open CategoryTheory
-
-def Pair.tupleEquiv (F G : Type) [Family.{0,0,0} F] [Family.{0,0,0} G] :
-    Tuple (Pair F G) ≃ Tuple F × Tuple G :=
-  ⟨Pair.split, Pair.join, Pair.join_split, Pair.split_join⟩
 
 /-- The two propositions select independent requirements on objects and arrows. -/
 structure Obj (d : Direction) (labels order : Prop) where
@@ -88,6 +84,11 @@ def forget (d : Direction) (l o : Prop) : Obj d l o ⥤ Obj d False False where
   map_id _ := rfl
   map_comp _ _ := rfl
 
+instance : (forget d l o).Faithful where
+  map_injective h := by
+    have e := congrArg Hom.map h
+    exact Hom.ext e
+
 def payloadFunctor (l o : Prop) : Obj .push l o ⥤ Type where
   obj X := Payload X.key
   map f := TypeCat.ofHom (push f.map)
@@ -99,7 +100,6 @@ def tupleFunctor (l o : Prop) : (Obj .pull l o)ᵒᵖ ⥤ Type where
   map f := TypeCat.ofHom (pull f.unop.map)
   map_id _ := rfl
   map_comp _ _ := rfl
-
 
 def associator (X Y Z : Obj d l o) : (X.pair Y).pair Z ≅ X.pair (Y.pair Z) where
   hom := {
@@ -178,4 +178,14 @@ instance : MonoidalCategory (Obj d l o) :=
       · cases d <;> rfl)
 
 end Obj
+
+variable {d : Direction} {F G : Type} [Family.{0,0,0} F] [Family.{0,0,0} G]
+
+def Map.asPlain (f : Map d F G) : Obj.plain d F ⟶ Obj.plain d G :=
+  ⟨f, fun h => h.elim, fun h => h.elim⟩
+
+def Map.asFields [Labels F] [Labels G] [Ordered F] [Ordered G]
+    (f : Map d F G) (names : f.KeepsLabels) (order : f.KeepsOrder) :
+    Obj.fields d F ⟶ Obj.fields d G := ⟨f, fun _ => names, fun _ => order⟩
+
 end Silmaril.ValueFamily

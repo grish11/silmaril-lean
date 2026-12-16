@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.ValueFamily.Algebra.Defs
+public import Silmaril.Prelude.ValueFamily.Thms
 
 /-! The tag always moves forward. The fibre arrow chooses the variance. -/
 
@@ -85,6 +86,23 @@ theorem pull_pair (f : Pull F G) (g : Pull H K) (x : Tuple (Pair G K)) :
 
 variable {T U V : Type}
 
+/-- Reinterpret weak projections without constructing a value. -/
+abbrev Pull.view [Intersection T G] (f : Pull F G) : Intersection T F :=
+  Intersection.reindex (F := G) F f.tag f.fiber
+
+/-- Reinterpret injections without any tag discovery. -/
+abbrev Push.view [Union T G] (f : Push F G) : Union T F :=
+  Union.reindex (F := G) F f.tag f.fiber
+
+theorem Pull.view_id [v : Intersection T F] : Pull.view (Map.id .pull F) = v := rfl
+theorem Push.view_id [v : Union T F] : Push.view (Map.id .push F) = v := rfl
+
+theorem Pull.view_comp [Intersection T H] (f : Pull F G) (g : Pull G H) :
+    Pull.view (T := T) (g.comp f) = (letI := g.view (T := T); f.view) := rfl
+
+theorem Push.view_comp [Union T H] (f : Push F G) (g : Push G H) :
+    Push.view (T := T) (g.comp f) = (letI := g.view (T := T); f.view) := rfl
+
 /-- Move the active payload forward. The destination injections may overlap. -/
 def Push.lift [GetTag T F] [Variant T F] [Union U G] (f : Push F G) (x : T) : U :=
   pack G (push f (unpack F x))
@@ -93,6 +111,14 @@ def Push.lift [GetTag T F] [Variant T F] [Union U G] (f : Push F G) (x : T) : U 
 def Pull.lift [Intersection U G] [Intersection T F] [Product T F] (f : Pull F G) (x : U) : T :=
   Product.assemble (F := F) (pull f (fields G x))
 
+theorem Push.unpack_lift [GetTag T F] [Variant T F]
+    [Union U G] [GetTag U G] [Variant U G] [LawfulVariant U G] (f : Push F G) (x : T) :
+    unpack G (f.lift x : U) = push f (unpack F x) := LawfulVariant.unpack_pack _
+
+theorem Pull.fields_lift [Intersection U G] [Intersection T F] [Product T F] (f : Pull F G) (x : U) :
+    fields F (f.lift x : T) = pull f (fields G x) :=
+  funext (Product.project_assemble (T := T) (F := F) _)
+
 theorem Push.lift_id [Union T F] [GetTag T F] [Variant T F] [Coproduct T F] (x : T) :
     Push.lift (Map.id .push F) x = x := Coproduct.inject_unpack (F := F) x
 
@@ -100,17 +126,14 @@ theorem Pull.lift_id [Intersection T F] [Product T F] (x : T) :
     Pull.lift (Map.id .pull F) x = x := Product.assemble_project (F := F) x
 
 theorem Push.lift_comp [GetTag T F] [Variant T F]
-    [Union U G] [GetTag U G] [Variant U G] [Coproduct U G] [Union V H]
+    [Union U G] [GetTag U G] [Variant U G] [LawfulVariant U G] [Union V H]
     (f : Push F G) (g : Push G H) (x : T) :
     (Push.lift (g.comp f) x : V) = g.lift (f.lift x : U) := by
-  unfold Push.lift pack
-  rw [Coproduct.unpack_inject]; rfl
+  rw [Push.lift, Push.lift, Push.unpack_lift]; rfl
 
 theorem Pull.lift_comp [Intersection V H] [Intersection U G] [Product U G]
     [Intersection T F] [Product T F] (f : Pull F G) (g : Pull G H) (x : V) :
     (Pull.lift (g.comp f) x : T) = f.lift (g.lift x : U) := by
-  have h (y : Tuple G) : fields G (Product.assemble (F := G) y : U) = y :=
-    funext (Product.project_assemble (T := U) (F := G) y)
-  unfold Pull.lift; rw [h]; rfl
+  rw [Pull.lift, Pull.lift, Pull.fields_lift]; rfl
 
 end Silmaril.ValueFamily
