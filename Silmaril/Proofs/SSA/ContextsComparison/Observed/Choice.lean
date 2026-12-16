@@ -90,6 +90,22 @@ theorem represents (hd : supp γ ⊆ D) :
   exact (Pool.Equiv.out_closed mt_equivariant mt_noInvent Heap.w1
     (representative_equiv hd r hr) he hg hj).1
 
+theorem representative_out (γ : (model ℤ).env Γ) (r : CTm T Δ (.arr .unit) .reg)
+    (hr : CValidReg (L Δ) r pre) (w : Heap ℤ) :
+    (model ℤ).Mt.withSched.out (run (St.init (Tree.forget (representative γ (regFill r))))) w =
+        (model ℤ).Mt.withSched.out (run (St.init (Tree.forget ((context.plug r).den γ)))) w ∧
+      ¬ (model ℤ).Mt.withSched.Faults (run (St.init (Tree.forget (representative γ (regFill r))))) w ∧
+      ¬ (model ℤ).Mt.withSched.Faults (run (St.init (Tree.forget ((context.plug r).den γ)))) w := by
+  let D := supp (𝔸 := ℤ) γ ∪ supp w
+  have he : supp (emp : Heap ℤ) ⊆ D := by rw [supp_emp]; exact Finset.empty_subset _
+  have hw : supp w ⊆ D := Finset.subset_union_right
+  have eq := representative_equiv (D := D) (γ := γ) Finset.subset_union_left (.ofTerm r) hr.has
+  erw [ContextHoles.eval_plug] at eq
+  have hj := join_comm (join_emp w)
+  have out := Pool.Equiv.out_closed mt_equivariant mt_noInvent Heap.w1 eq he hw hj
+  have rev := Pool.Equiv.out_closed mt_equivariant mt_noInvent Heap.w1 eq.symm he hw hj
+  exact ⟨out.1, out.2, rev.2⟩
+
 end
 
 end SSA.ContextsComparison.Observed.Proofs
