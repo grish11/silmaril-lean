@@ -26,6 +26,12 @@ variable {ι T : Type} {t : Tree ι} {s : Slots} {sh : Shape} {k : CLayout.Kind}
 @[simp] theorem unlabel_layout (t : Tree ι) : (unlabel t).layout = t.layout := by
   induction t <;> simp [unlabel, Tree.layout, *]
 
+@[simp] theorem unlabel_ty (t : Tree ι) : (unlabel t).ty = t.ty := by
+  induction t <;> simp [unlabel, Tree.ty, *]
+
+theorem Provider.matches.ty_eq {r : Provider T ι p} (h : r.matches t) : t.ty = r.tree.ty := by
+  simpa using congrArg Tree.ty h
+
 @[simp] theorem Provider.tree_layout (r : Provider T ι p) : r.tree.layout = r.layout := by
   cases r <;> simp [tree, layout]
 
@@ -77,6 +83,13 @@ theorem Product.fits (x : Product s t) (i : s.Index) : (x.project i).Fits t.layo
 theorem Alternatives.fits (a : Alternatives sh t) (v : sh.variants.Index) (i : (sh.fields v).Index) :
     (a.field v i).Fits t.layout :=
   Projection.Fits.inside ((a.products v).fits i) (a.group.fits v)
+
+theorem Alternatives.variant_layout (a : Alternatives sh t) {r : ArmProviders p ι sh}
+    (h : a.agrees r) (v : sh.variants.Index) {ref : Provider (sh.variants.type v) ι p}
+    (has : r.variant v = some ref) : (a.group.member v).layout = ref.layout := by
+  have hm := h.2 v
+  rw [has] at hm
+  exact Provider.matches.layout_eq hm
 
 theorem Binding.field_fits (b : Binding sh t) (v : sh.variants.Index) (i : (sh.fields v).Index) :
     (b.field v i).Fits t.layout := by

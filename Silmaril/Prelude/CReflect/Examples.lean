@@ -89,6 +89,19 @@ example : True := by
   fail_if_success have _ : HasBinding Header CScalar := inferInstance
   trivial
 
+-- Direct union members can be nominal types with their own storage.
+abbrev casesShape : Shape := .union columns fun v => .single (columns.name v) (columns.type v)
+abbrev casesTree : Tree CScalar := .record .union false 2 (headerNode sysv)
+abbrev casesArms : Alternatives casesShape casesTree :=
+  ⟨⟨false, headerNode sysv, rfl, fun _ => rfl⟩, fun _ => .direct rfl⟩
+abbrev casesRefs : ArmProviders (.explicit sysv) CScalar casesShape :=
+  ⟨fun v _ => columnProviders sysv v, fun v => some (columnProviders sysv v)⟩
+theorem casesAgree : casesArms.agrees casesRefs :=
+  ⟨fun v _ => by cases v <;> rfl, fun v => by cases v <;> rfl⟩
+example : (casesArms.group.member .sequence).layout = layoutIn sysv UInt64 :=
+  casesArms.variant_layout casesAgree .sequence rfl
+example : ((Binding.union casesArms).field .sequence 0).offset = 0 := by decide +kernel
+
 -- A packed tag and union. The inner record retains its own natural layout.
 abbrev arms : Shape := .union (.single "packet" (UInt8 × UInt64)) (fun _ => columns)
 abbrev payload : Tree CScalar :=
