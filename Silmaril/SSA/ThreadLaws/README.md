@@ -32,6 +32,10 @@ also use no invention of names and locality of machine actions, the model
 hypotheses I8 and I9. Locality of machine actions is distinct from
 `CTm.Local` on a region.
 
+The [commute-local derivation](Commute/README.md) constructs the intermediate
+typings and combines fork-first, fork-past and fork-join in the pinned
+calculus and at the pool model. Import its separate header.
+
 ## Why the raw fork-join field fails
 
 `Tree.bind` substitutes at every return, including returns inside a raw
