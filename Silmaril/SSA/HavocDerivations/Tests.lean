@@ -40,4 +40,37 @@ example (b : Bool) :
   · exact read_commute hd (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
   · exact read_past hd (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
 
+-- A write of the value already present on an independent cell.
+include hd in
+example (p : Placement) (b : Bool) :
+    let L : LTyR (thr ℕ).parts Γ (.arr .unit) := .arr .unit .top Fx.one
+    let r := response (𝔸 := ℕ) (Γ := Γ) .unit
+    D (.eqReg b L (p.region Q SEOp.write (.pair l w) r)
+      (.op SEOp.write (.pair l w) (CTm.havoc Q.wk r)) (input Q (pt l w) .top)) :=
+  write_same p hd (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+
+-- A precise refill available beside every heap has to be empty.
+-- In particular the scheduler's choice can cross it without discarding its result.
+include hd in
+example (av : (Q.wk (A := .unit)).Avail) (b : Bool) :
+    let r := response (𝔸 := ℕ) (Γ := Γ) (sig.etrg SEOp.ch)
+    let L : LTyR (thr ℕ).parts Γ (.arr (sig.etrg SEOp.ch)) := .arr _ .top Fx.one
+    D (.eqReg b L (CTm.havoc Q (.op SEOp.ch .unit r)) (.op SEOp.ch .unit (CTm.havoc Q.wk r))
+      (input Q (((specs ℕ).sp SEOp.ch).preAt .unit .unit) .top)) := by
+  have empty : Q.Entails .emp := (available_iff_emp hd).mp av ▸ entails_refl _
+  exact empty_placement (f := SEOp.ch) (v := .unit) (e := .unit) .before .after empty
+    (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+
+-- The unframed test follows from the general read derivation.
+include hd in
+example (b : Bool) :
+    let ret := response (𝔸 := ℕ) (Γ := Γ) (.base .val)
+    D (.eqReg b (resultType Q SEOp.read l w)
+      (CTm.havoc Q (.op SEOp.read l ret)) (.op SEOp.read l (CTm.havoc Q.wk ret))
+      (liftA T (Q.star (pt l w)))) := by
+  have pre : (pt (𝔸 := ℕ) l w).Entails (((specs ℕ).sp SEOp.read).preAt l w) := by
+    rw [read_preAt]
+    exact entails_refl _
+  exact (response_iff (p := .before) (t := .after) hd pre).mpr (fun _ _ _ _ _ h => read_commute hd h)
+
 end SSA.HavocDerivations.Client
