@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.ContextsComparison.Calculus.Defs
 public import Silmaril.SSA.ContextsComparison.UpTo.Thms
 import Silmaril.SSA.Krishnaswami.Conc.MetaLaw.Thms
+import Silmaril.SSA.Krishnaswami.Conc.LawAgree.Thms
 import Silmaril.Proofs.SSA.ContextsComparison.Calculus.Labels
 
 /-! # Idempotence and weakening for argument-dependent havoc -/
@@ -21,6 +22,20 @@ variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [
   {Q Q' : Assn I (A :: Γ)} {φ : Fx}
 
 local notation "D" => CDer Sg 𝓔 Ax
+
+/-- The label transformer also works as a stoup substitution. -/
+theorem hv_ssubst {k : S.LTy} (z : CTm T Γ k (.lab l)) :
+    (hv Q t).ssubst z = hv Q (t.ssubst z) := by
+  simp only [hv, CTm.havoc, CTm.ssubst, ← CTm.ssubst_wk]
+
+/-- Havoc distributes over a pure case split as an identity of trees.
+Both branches weaken the footprint. -/
+theorem havoc_case {B : S.Ty} (R : Assn I Γ) (v : Tm S .pure Γ (.sum A B))
+    (r : CTm T (A :: Γ) l .reg) (s : CTm T (B :: Γ) l .reg) (γ : I.env Γ) :
+    (CTm.havoc R (.case v r s)).den γ =
+      (CTm.case v (CTm.havoc R.wk r) (CTm.havoc R.wk s)).den γ := by
+  rw [den_havoc]
+  cases e : I.val v γ <;> simp only [CTm.den, e, den_havoc] <;> rfl
 
 private theorem eta_body (r : CTm T (A :: Γ) l .reg) :
     (r.ren (Ren.wk (A := A)).lift).subst₁ (.var .z) = r := by
