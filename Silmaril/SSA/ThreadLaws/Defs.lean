@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Krishnaswami.Conc.EqPoolGoals.Thms
 public import Silmaril.SSA.Krishnaswami.Std.Thr.Thms
+public import Silmaril.SSA.ThreadLaws.ChildStops.Defs
 
 /-!
 # The fork laws of Neel Krishnaswami's *SSA v2*
@@ -76,3 +77,19 @@ inductive Scoped : {Y : Type} → _root_.SSA.Tree (thrSigF 𝔸 Fml S).R Y → P
       (∀ y, Scoped (d y)) → ∀ y, Scoped (Tree.dagger d y)
 
 end Silmaril.SSA.ThreadLaws
+
+namespace SSA.Ref
+
+open Nom
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Model 𝔸 S W}
+
+/-- Neel Krishnaswami's typed predicate from `lean/SSA/Conc/ChildStops.lean` at
+`d313f96b7fd926454ca15d676f23000fc438d9ce`. For a label it checks every entry. -/
+@[reducible]
+def CSemStops (T : ThrModel I) (l : S.LTy) : (m : S.CTy) → CSem T l m → Prop
+  | .lab _, f => ∀ e, Tree.ChildStops (f e)
+  | .reg, c => Tree.ChildStops c
+
+end SSA.Ref
