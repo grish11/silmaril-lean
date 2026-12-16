@@ -16,6 +16,13 @@ def CEnum.ordinalEquiv (T : Type u) [CEnum T] [Ordinal T] : Tag T ≃ Fin (Ordin
   left_inv := Ordinal.tagAt_index
   right_inv := Ordinal.index_tagAt
 
+def CEnum.storedEquiv (T : Type) [CEnum T] [Ordinal T] [CLayout.HasType T]
+    [CLayout.HasType (Code T)] [Stored T] : T ≃ Fin (Ordinal.count T) where
+  toFun := variant
+  invFun := valueAt T
+  left_inv := valueAt_variant
+  right_inv := variant_valueAt
+
 def CEnum.armEquiv (T : Type u) [CEnum T] : T ≃ Σ t : Tag T, Arm T t where
   toFun := split
   invFun p := p.2.val

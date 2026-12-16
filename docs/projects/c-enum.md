@@ -67,6 +67,35 @@ through `ET_CORE`, including `ET_REL`. Every larger code, including both
 OS- and processor-specific ranges, yields `none` and remains available
 in `.raw`. See the [gABI file types](https://gabi.xinuos.com/elf/02-eheader.html).
 
+## Constructor order and typed indexing
+
+`@[c_enum]` derives `CEnum.Ordinal T` in constructor declaration order.
+Reordering the integer table leaves the ordinals unchanged. Ordinals start at
+zero and need not be valid codes. For the `Step` declaration above,
+
+```lean
+example : CEnum.variant (Step.row "abc") = (0 : Fin 2) := rfl
+example : CEnum.codeAt (Step String) (0 : Fin 2) = (100 : Int32) := rfl
+example : CEnum.index? (Step Empty) (101 : Int32) = some (1 : Fin 2) := rfl
+example : CEnum.index? (Step Empty) (0 : Int32) = none := rfl
+example : CEnum.nameAt (Step Empty) (0 : Fin 2) = "row" := rfl
+```
+
+`Ordinal.index` and `Ordinal.tagAt` are mutual inverses on the nominal
+tag and `Fin (Ordinal.count T)`. The [laws](../../Silmaril/Prelude/CEnum/Reflection/Thms.lean)
+identify `codeAt T (variant x)` with `flatten x`. Looking up an integer
+returns an index exactly when the code at that index equals the input.
+
+`CEnum.Arm T t` contains the source values projecting to tag `t`.
+`CEnum.split x` retains `x` in its arm. An arm can be empty, as with
+the row of `Step Empty`, or contain many values. Only a carrier with
+`CEnum.Stored` gets the inverse `valueAt` from indices to whole values.
+The attribute certifies the nullary tag. The valid subtype `Closed T`
+inherits the same enumeration and is stored when the code has a C type.
+The optional Mathlib module provides `ordinalEquiv`, `armEquiv` and
+`storedEquiv`. Neither `Open T` nor `CFlags.Set T` receives a closed
+enumeration.
+
 ## Subsets and geometry
 
 A `CEnum.Subset S T` proof identifies the two code types and shows that
@@ -184,8 +213,6 @@ From the project root with the pinned toolchain, run
 ```bash
 set -e
 lake build --wfail +Silmaril.Prelude.CEnum.Axioms +Silmaril.Elf.CAbi.Header.EnumTests
-for part in Silmaril.Prelude.CEnum.{Defs,Flags,Thms,Equiv,LayoutRep,LayoutRepTests,Derive,Examples,Diagnostics,Axioms} \
-    Silmaril.Proofs.Prelude.CEnum.Flags Silmaril.Elf.CAbi.Header.{Enum,EnumTests}; do
-  SILMARIL_REPLAY_MODULE=$part lake env lean tools/compiler-explorer/Replay.lean
-done
+lake env leanchecker --fresh Silmaril.Prelude.CEnum.Axioms
+lake env leanchecker --fresh Silmaril.Elf.CAbi.Header.EnumTests
 ```

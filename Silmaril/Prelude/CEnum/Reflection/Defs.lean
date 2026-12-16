@@ -31,4 +31,9 @@ def nameAt (T : Type u) [CEnum T] [Ordinal T] (i : Fin (Ordinal.count T)) : Stri
 def index? (T : Type u) [CEnum T] [Ordinal T] (c : Code T) : Option (Fin (Ordinal.count T)) :=
   (decode c).map Ordinal.index
 
+/-- Only a stored enumeration can reconstruct the entire value from its index. -/
+def valueAt (S : Type) [CEnum S] [Ordinal S] [CLayout.HasType S]
+    [CLayout.HasType (Code S)] [Stored S] (i : Fin (Ordinal.count S)) : S :=
+  Stored.restore (Ordinal.tagAt i)
+
 end Silmaril.CEnum

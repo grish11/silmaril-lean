@@ -34,4 +34,13 @@ theorem index?_eq_none_iff (c : Code T) : index? T c = none ↔ ¬Valid T c := b
   unfold index? Valid
   cases decode c <;> simp
 
+variable {S : Type} [CEnum S] [Ordinal S] [CLayout.HasType S]
+  [CLayout.HasType (Code S)] [Stored S]
+
+@[simp] theorem valueAt_variant (x : S) : valueAt S (variant x) = x := by
+  simp only [valueAt, variant, Ordinal.tagAt_index, Stored.restore_project]
+
+@[simp] theorem variant_valueAt (i : Fin (Ordinal.count S)) : variant (valueAt S i) = i := by
+  simp only [variant, valueAt, Stored.project_restore, Ordinal.index_tagAt]
+
 end Silmaril.CEnum

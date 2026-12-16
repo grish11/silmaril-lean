@@ -34,6 +34,7 @@ example : Ordinal.tagAt (T := Step Empty) (0 : Fin 2) = Step.Tag.row := rfl
 example : variant (Step.row "abc") = (0 : Fin 2) := rfl
 example : (split (Step.row "abc")).2.val = Step.row "abc" := rfl
 example : index? (Step Empty) (101 : Int32) = some (1 : Fin 2) := rfl
+example : (valueAt (Closed (Step Empty)) (0 : Fin 2)).val = (100 : Int32) := rfl
 example : nameAt (Step Empty) (0 : Fin 2) = "row" := rfl
 example (c : Closed (Step Empty)) : codeAt (Closed (Step Empty)) (variant c) = c.val :=
   (codeAt_variant c).trans (flatten_closed c)
