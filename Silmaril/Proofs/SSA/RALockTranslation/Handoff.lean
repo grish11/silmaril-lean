@@ -78,6 +78,20 @@ theorem handoff_visible (hv : Visible w (g.key i) x H v) (ht : w.val.val ρ = so
     rw [hp, Store.put_val_ne _ _ hn, h]
   exact join_visible ⟨U, M, keep hu, keep hh, hlast, hm⟩ (keep ht) hj
 
+/-- Exact set of next read replies in the global machine. -/
+theorem visible_read_iff (hv : Visible w ρ x H v) :
+    (∃ p, (lockMachine g.locks).Step (memOp El ⟨.read, (ρ, x)⟩)
+      (w, Free.some F) B (Tree.ret b) p) ↔ B = ∅ ∧ b = v := by
+  constructor
+  · rintro ⟨t, hs⟩
+    obtain ⟨he, hb, _⟩ := latest_read hv ((memory_step g _ _ _).mp hs).2
+    exact ⟨he, hb⟩
+  · rintro ⟨rfl, rfl⟩
+    obtain ⟨_, _, hu, hh, _⟩ := id hv
+    obtain ⟨C, r, u, hs⟩ := operation_exists _ (raW_read_ne_none hu hh)
+    obtain ⟨rfl, rfl, _⟩ := latest_read hv hs
+    exact ⟨(u, Free.some F), (memory_step g _ _ _).mpr ⟨rfl, hs⟩⟩
+
 /-- A read by the next owner is enabled and has precisely the released payload.
 The hypothesis on the old view follows from ownership via visible_in_frame. -/
 theorem handoff_read (hv : Visible w (g.key i) x H v) (ht : w.val.val ρ = some (.view T))
@@ -87,14 +101,6 @@ theorem handoff_read (hv : Visible w (g.key i) x H v) (ht : w.val.val ρ = some 
   have hv' := handoff_visible hv ht st
   obtain ⟨p, D⟩ := z
   obtain rfl := (handoff_iff.mp st).1
-  constructor
-  · rintro ⟨t, hs⟩
-    obtain ⟨he, hb, _⟩ := latest_read hv' ((memory_step g _ _ _).mp hs).2
-    exact ⟨he, hb⟩
-  · rintro ⟨rfl, rfl⟩
-    obtain ⟨_, _, hu, hh, _⟩ := hv'
-    obtain ⟨C, r, u, hs⟩ := operation_exists _ (raW_read_ne_none hu hh)
-    obtain ⟨rfl, rfl, _⟩ := latest_read (handoff_visible hv ht st) hs
-    exact ⟨(u, Free.some (F.erase i)), (memory_step g _ _ _).mpr ⟨rfl, hs⟩⟩
+  exact visible_read_iff hv'
 
 end SSA.RALockTranslation.Proofs
