@@ -92,4 +92,21 @@ theorem framed_exit (s : Site N) (h : Proven s.produce) (σ : Subst s.Γ Δ)
   exact (Finset.mem_union.mp (hs ho)).resolve_right (fun b => Finset.disjoint_left.mp hb b
     (Finset.mem_union_right _ hδ))
 
+theorem valid_target (s : Site N) (h : Proven s.produce) (σ : Subst s.Γ Δ) :
+    (s.target σ s.ε₀).Valid := by
+  have orig := Der.sound Std.equivariant Std.noInvent Heap.w1 Std.w2 Std.specs_valid
+    (fun _ _ _ _ e => e.elim) h
+  intro δ
+  have hv := (ValidReg.substS orig σ δ).holds
+  let L := LTyR.arr s.A (freshExit (s.Q.substS σ.lift.lift)) Fx.one
+  apply Machine.holdsL_one_iff.mpr
+  refine ⟨⟨?_, hv.1.2⟩, hv.2⟩
+  intro p hp f w hj
+  refine ⟨(hv.triple p hp f w hj).1, fun B x u hx => ?_⟩
+  obtain ⟨B', x', u', he, eq, hd⟩ := hx.exists_rep_disjoint (Machine.withGhost_equivariant Std.equivariant)
+    (supp f ∪ supp δ)
+  obtain ⟨q, hq, hpost⟩ := framed_exit s h σ δ hp hj he hd
+  exact ⟨B', x', q, u', eq, hd.mono_right Finset.subset_union_left,
+    ⟨supp δ, L.supports_post δ, hd.mono_right Finset.subset_union_right⟩, hq, hpost⟩
+
 end SSA.BasePreservation.Escape.Proofs
