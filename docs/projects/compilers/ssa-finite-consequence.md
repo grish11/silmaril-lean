@@ -112,9 +112,11 @@ Without the side condition, a relational step that exits only at
 state one refutes the rewrite. The original can return after one
 continuation. The rewritten program never sees the exit.
 `monadic_not_valid` transfers this countermodel via the powerset
-representation. **Agreement for premise-free validity in general
-remains open.** The earlier countable example still needs all its
-premises within that family. This proof uses a different equation.
+representation. The earlier countable example still needs all its
+premises within that family. The [principal ideal construction](ssa-principal-consequence.md)
+transports every unconditional failure in this ideal background to
+a monadic model. A [cost-sensitive loop equation](ssa-unconditional-consequence.md)
+separates premise-free validity in the original factorial signature.
 
 ```lean
 module
