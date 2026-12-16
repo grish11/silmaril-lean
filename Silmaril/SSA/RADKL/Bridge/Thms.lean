@@ -94,6 +94,13 @@ theorem along_included (ref : ∀ h ∈ compatible n V, (raW ℕ V).RefAlong (lo
   refine included_iff_log.mpr fun h ⟨c, μ, a, rep⟩ => ?_
   exact refAt_log false (Proofs.along_refAt rep (ref h ⟨c, μ, a, rep⟩))
 
+/-- Reusing the first of two consecutive loads at the same key is safe
+even for the exact order. Both replies may be used by the continuation. -/
+theorem reuse_read (i : Fin n) (f : V → V → Code n V X) :
+    (raW ℕ V).Refines (lower (.ask i fun v => f v v))
+      (lower (.ask i fun v => .ask i (f v))) (compatible n V) :=
+  Proofs.reuse_read i f
+
 /-- A common supported pinned continuation may use the full RA signature. -/
 theorem Included.ra_bind [Nominal ℕ Y] {f : X → Tree (raSig ℕ V).R Y} {s : Finset ℕ}
     (inc : Included p q) (hf : FunSupports (↑s : Set ℕ) f) (ok : h ∈ compatible n V) :

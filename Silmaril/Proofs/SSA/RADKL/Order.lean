@@ -95,6 +95,18 @@ theorem refines_iff [Finite V] :
   · rintro sim h ⟨_, μ, a, rep⟩ g w j
     exact (refAt_iff (frame rep j)).mpr fun b r => sim μ a b r rep.valid rep.down
 
+theorem reuse_read [Finite V] (i : Fin n) (f : V → V → Code n V X) :
+    (raW ℕ V).Refines (lower (.ask i fun v => f v v))
+      (lower (.ask i fun v => .ask i (f v))) (compatible n V) := by
+  apply refines_iff.mpr
+  intro μ a b r _ _ ev
+  cases ev with
+  | ask m hit key can next =>
+    refine .ask m hit key can (.ask m hit key ?_ ?_)
+    · subst i
+      exact max_le can le_rfl
+    · rwa [sup_assoc, sup_idem]
+
 theorem along_refAt [Finite V] (rep : Represents c μ a h)
     (ref : (raW ℕ V).RefAlong (lower p) (lower q) h) :
     (raW ℕ V).RefAt (lower p) (lower q) h := by

@@ -98,8 +98,8 @@ noncomputable def condense (e : Msg n V) (μ : Mem n V) : Mem n V :=
   letI := Classical.decEq (Msg n V)
   (μ.erase e).image (pulled e)
 
-/-- Table 1 on traces without local messages. The other three rules need
-local messages. Closure below tests validity after each rewrite. -/
+/-- Generating and concrete rules of Table 1, restricted to read-only
+transitions. The abstract layer in `Abstract.Defs` can add local messages. -/
 inductive Rewrite : View n → List (Mem n V) → View n →
     View n → List (Mem n V) → View n → Prop
   | stutter {a xs ys w μ} : Rewrite a (xs ++ ys) w a (xs ++ μ :: ys) w
@@ -138,7 +138,7 @@ def denote : Code n V X → Beh n V X
   | .ret x => Close fun a xs w r => ∃ μ, xs = [μ] ∧ a = w ∧ r = x
   | .ask i k => seq (read i) fun v => denote (k v)
 
-/-- Direction of the order in §9.5(a). The implementation comes first. -/
+/-- Concrete trace inclusion. The implementation comes first. -/
 def Included (p q : Code n V X) : Prop :=
   ∀ a xs w r, denote p a xs w r → denote q a xs w r
 
