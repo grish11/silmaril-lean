@@ -27,6 +27,13 @@ theorem cell_room : (ptAny (𝔸 := 𝔸) l).Room ((pt l v).wk (A := .unit)) :=
 theorem fresh_room : ((pt (𝔸 := 𝔸) (.var .z) v.wk).wk (A := .unit)).AvailNu :=
   Proofs.fresh_room v
 
+/-- The unconstrained cell family permits this heap as a predicate, but the
+step cannot produce the pointer as a free name if the family does not name it. -/
+theorem private_pointer (a b : 𝔸) (hne : a ≠ b) :
+    Heap.single a (.name b) ∈ (ptAnyF a).sat PUnit.unit ∧
+    Res.mk ∅ (PUnit.unit, Heap.single a (.name b)) ∉ inhaleSet (ptAnyF a) emp :=
+  Proofs.private_pointer a b hne
+
 variable (γ : (model 𝔸).env Γ) {X : Type} [Nominal 𝔸 X] {t : Finset 𝔸} {r : (model 𝔸).T X}
 
 /-- Fixed-frame write is exhale followed by exact refill before any supported tail. -/

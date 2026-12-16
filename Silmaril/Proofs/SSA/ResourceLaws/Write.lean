@@ -31,6 +31,17 @@ theorem fresh_room : ((pt (𝔸 := 𝔸) (.var .z) v.wk).wk (A := .unit)).AvailN
   change (model 𝔸).val (Γ := .base .loc :: Γ) (.var .z) (γ, a) ∉ w.dom
   simpa only [Model.val, Model.var] using h
 
+/-- The unconstrained cell family permits this heap as a predicate, but the
+step cannot produce the pointer as a free name if the family does not name it. -/
+theorem private_pointer (a b : 𝔸) (hne : a ≠ b) :
+    Heap.single a (.name b) ∈ (ptAnyF a).sat PUnit.unit ∧
+    Res.mk ∅ (PUnit.unit, Heap.single a (.name b)) ∉ inhaleSet (ptAnyF a) emp := by
+  refine ⟨⟨_, rfl⟩, fun h => ?_⟩
+  have sub := inhaleSet_supp h
+  rw [Res.supp_mk, supp_prod, Heap.supp_single, Val.supp_name, Finset.sdiff_empty,
+    (show supp (𝔸 := 𝔸) (emp : Heap 𝔸) = ∅ from NomSepAlg.supp_emp), Finset.union_empty] at sub
+  exact hne (Finset.mem_singleton.mp (supp_ptAnyF a (sub (by simp)))).symm
+
 private theorem restore (a : 𝔸) (b : Val 𝔸) {g : Heap 𝔸} (h : a ∉ g.dom) :
     inhaleSet (ptF a b) g = {Res.mk ∅ (PUnit.unit, g.set a b)} := by
   have priv : supp (𝔸 := 𝔸) (PUnit.unit, Heap.single a b) \ supp (ptF a b) = ∅ := by

@@ -37,6 +37,14 @@ theorem havoc_idem (g : EffectSubst 𝓔) {P Q : Assn I Γ} {r : RTm I Γ l .reg
     Der Sg 𝓔 (.eqReg L (RTm.havoc Q (RTm.havoc Q r)) (RTm.havoc Q r) (P.star Q)) :=
   Proofs.havoc_idem g hq d
 
+/-- A single continuation typing gives both endpoint typings of new-inhale.
+The continuation need not ignore the returned location. -/
+theorem derive_new_inhale (surj : Function.Surjective I.ofName)
+    {r : RTm I (.base I.loc :: Γ) l .reg} {P : Assn I Γ} {ε : 𝓔.E Γ}
+    (d : Der Sg 𝓔 (.reg .part L.wk r P.wk (𝓔.wk ε))) :
+    Der Sg 𝓔 (.eqReg L (.new r) (.inhale (.base I.loc) .emp r) P) :=
+  Proofs.derive_new_inhale surj d
+
 variable {P Q : Assn I (A :: Γ)} {t u : RTm I Γ l (.lab (.arr A))}
 
 /-- M9(a) with the argument-context typing explicit. Only effects are forgotten. -/
