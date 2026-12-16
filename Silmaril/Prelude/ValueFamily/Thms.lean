@@ -16,6 +16,16 @@ abbrev Intersection.ofFields (ops : ∀ t, ProjectField T F t) : Intersection T 
 abbrev Union.ofVariants (ops : ∀ t, InjectVariant T F t) : Union T F :=
   ⟨fun t => (ops t).inject⟩
 
+/-- A weak view can select, repeat or forget tags. Only one direction
+of the representation change is needed. -/
+abbrev Intersection.reindex [Intersection T F] (G : Type _) [Family G]
+    (pick : Tag G → Tag F) (convert : ∀ t, El F (pick t) → El G t) : Intersection T G :=
+  ⟨fun t x => convert t (ValueFamily.project F (pick t) x)⟩
+
+abbrev Union.reindex [Union T F] (G : Type _) [Family G]
+    (pick : Tag G → Tag F) (convert : ∀ t, El G t → El F (pick t)) : Union T G :=
+  ⟨fun t x => ValueFamily.inject F (pick t) (convert t x)⟩
+
 section
 variable [Intersection T F]
 

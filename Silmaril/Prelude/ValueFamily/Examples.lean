@@ -98,6 +98,10 @@ instance : Ordered Alias where
   to_from i := by revert i; decide
 instance : Intersection (Nat × Nat) Alias := ⟨fun t x => cond t x.2 x.1⟩
 example : Struct (Nat × Nat) Alias := inferInstance
+-- Repeat one finite field over an unbounded vocabulary.
+abbrev repeated : Intersection (Nat × Nat) Counters :=
+  Intersection.reindex (F := Alias) Counters (fun _ => true) (fun _ => id)
+example : repeated.project (19 : Nat) (3, 5) = (5 : Nat) := rfl
 example (r : NameRef Alias "same") : False :=
   Bool.noConfusion ((r.unique true rfl).trans (r.unique false rfl).symm)
 
