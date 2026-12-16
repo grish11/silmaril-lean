@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.NativeEquations.Words.Defs
+public import Silmaril.SSA.LexEquations.Expression.Thms
 import Silmaril.Proofs.SSA.NativeEquations.Trace
 
 /-! # Normalization and separation in Neel Krishnaswami's intrinsic calculus -/
@@ -16,16 +17,23 @@ theorem calls_subst (fs : List (P ⊕ E)) (σ : Subst Γ Δ) : (calls fs).subst 
   | nil => rfl
   | cons f fs ih => cases f <;> simp only [calls, call, Tm.subst, ih]
 
-theorem calls_visible (fs : List (P ⊕ E)) : Eqv (calls (Γ := Γ) fs) (calls (visible fs)) := by
+open LexEquations
+
+theorem paper_visible (fs : List (P ⊕ E)) :
+    ExprEq .paper (calls (Γ := Γ) fs) (calls (visible fs)) := by
   induction fs generalizing Γ with
-  | nil => exact .refl _
+  | nil => exact .refl _ trivial
   | cons f fs ih =>
     cases f with
     | inl p =>
-      have h := Eqv.let_beta (Tm.pop (S := sig P E) (Γ := Γ) p .unit) (calls fs)
+      have h := ExprEq.beta (Tm.pop (S := sig P E) (Γ := Γ) p .unit)
+        (ih (Γ := .unit :: Γ)).endpoints.1
       rw [Tm.subst₁, calls_subst] at h
       simpa only [calls, call, Tm.up, visible_left] using h.trans ih
-    | inr e => exact .let_congr (.refl _) ih
+    | inr e => exact .let_congr (.refl _ ⟨(by intro h; cases h), trivial⟩) ih
+
+theorem calls_visible (fs : List (P ⊕ E)) : Eqv (calls (Γ := Γ) fs) (calls (visible fs)) :=
+  (paper_visible fs).sound
 
 private theorem normalize (fs : List (P ⊕ E)) (s : Bool) :
     Eqv (source (Γ := Γ) fs s) (source (visible fs) s) := by

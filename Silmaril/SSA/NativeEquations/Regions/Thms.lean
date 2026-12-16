@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.SSA.NativeEquations.Regions.Defs
+public import Silmaril.SSA.LexEquations.Region.Thms
+import Silmaril.Proofs.SSA.NativeEquations.Lexical
 import Silmaril.Proofs.SSA.NativeEquations.SelfLoop
 import Silmaril.Proofs.SSA.NativeEquations.RegionWords
 
@@ -35,6 +37,13 @@ theorem lexical_iff :
     Rgn.Eqv (lexical fs s) (lexical gs t) ↔ visible fs = visible gs ∧ s = t :=
   ⟨fun h => (inherited_iff .z).mp ((lexical_send fs s).symm.trans (h.trans (lexical_send gs t))),
    fun h => (lexical_send fs s).trans (((inherited_iff .z).mpr h).trans (lexical_send gs t).symm)⟩
+
+/-- The converse of (E3) for these iteration-free expressions and possibly
+cyclic regions. The independent derivation uses only the paper rules. -/
+theorem lexical_reflection :
+    Rgn.Eqv (lexical fs s) (lexical gs t) ↔
+      LexEquations.RegionEq (lexical fs s) (lexical gs t) :=
+  ⟨fun h => Proofs.lexical_sufficient (lexical_iff.mp h), LexEquations.RegionEq.sound⟩
 
 theorem region_typed (fs : List (P ⊕ E)) (s : Bool) : Region.HasType [] (region fs s) [U] :=
   Proofs.region_typed fs s
@@ -84,6 +93,16 @@ theorem pure_separation (p : P) (s : Bool) :
     Rgn.Eqv (lexical [(Sum.inl p : P ⊕ E)] s) (lexical [] s) ∧
     ¬ Complete.Eqv [] (region [(Sum.inl p : P ⊕ E)] s) (region [] s) [U] :=
   ⟨lexical_iff.mpr ⟨rfl, rfl⟩, fun h => List.cons_ne_nil _ _ (complete_iff.mp h).1⟩
+
+/-- The all-effectful restriction on unprocessed emission is necessary and
+sufficient for agreement on every word of the given signature. -/
+theorem raw_agreement_iff :
+    (∀ (fs gs : List (P ⊕ E)) (s t : Bool),
+      Rgn.Eqv (lexical fs s) (lexical gs t) ↔ Complete.Eqv [] (region fs s) (region gs t) [U]) ↔
+    IsEmpty P :=
+  ⟨fun h => ⟨fun p => (pure_separation (E := E) p false).2
+    ((h _ _ _ _).mp (pure_separation p false).1)⟩,
+   fun h _ _ _ _ => @lexical_iff_complete P E _ _ _ _ h⟩
 
 end Words
 end SSA.NativeEquations

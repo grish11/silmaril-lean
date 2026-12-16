@@ -61,18 +61,100 @@ is substituted. The original map is sequenced in the conclusion.
   before applying the exact rule. The native results allow arbitrary
   type formers, free and bound contexts, and primitive purity tests.
 
+## A converse for effectful and cyclic regions
+
+Write `P` for any set of pure names and `E` for any set of effectful
+names, both in Lean’s `Type`. Every instruction has type 1 → 1.
+[Words.sig][words] uses these two sets directly. Native opcodes are
+`P ⊕ E`. Local instances `Words.types` and `Words.effects` supply the
+same endpoints and Boolean purity flags. The tag disambiguates names
+even when the sets coincide.
+
+Start with no input, evaluate a finite list of calls in order and
+discard their unit results. Either return unit or pass it forever
+around a silent self-loop. For example, insert a pure call between
+requests A and B before looping. The inherited and LetIter theories
+allow that insertion, but they cannot reverse A and B or drop A.
+Even though the loop never returns, its preceding requests are visible.
+
+Use the following criteria for **arbitrary derivations between these
+endpoints**. All rows require the same return or divergence bit.
+
+| Relation | What must match | Theorem in `Words` |
+| --- | --- | --- |
+| Inherited, computation at any fixed unit exit | Ordered effectful subsequence | [`inherited_iff`][word-laws] |
+| Exact and abort-extended LetIter, purity test `false` | Ordered effectful subsequence | [`inherited_iff_exact`, `inherited_iff_repaired`][word-laws] |
+| Inherited, directly on the one-exit lexical CFG | Ordered effectful subsequence | [`lexical_iff`][regions] |
+| Independent `SSA.LexEquations.RegionEq` on that CFG | Ordered effectful subsequence | [`lexical_reflection`][regions] |
+| Native LambdaSSA `Paper.Eqv` and `Complete.Eqv` | Entire opcode list | [`paper_iff`, `complete_iff`][regions] |
+
+The lexical CFG has no expression iteration. [`selfLoop_eqv`][regions]
+uses Krishnaswami’s `SSA.Ord.wh_loop` in `lean/SSA/Ord/Strict.lean`
+to justify the replacement of the iterator by a local label. It works
+for arbitrary state and result types and effectful initializers.
+`lexical_reflection` reconstructs the equation in the paper fragment
+by pure let-β and congruence, without an inherited premise in the rules.
+
+LambdaSSA’s `Complete.Valid` permits every opcode to denote an effect.
+Its legacy subrelation also preserves validity. Thus even one declared
+pure call separates the two spellings in the last row.
+`Words.pure_separation` works with either tail.
+`Words.raw_agreement_iff` characterizes agreement for all such inputs
+by emptiness of `P`. With mixed effects, first erase the pure calls using
+`visible`. Then `lexical_iff_complete_visible` and
+`lexical_iff_paper_visible` compare in both directions on the original
+opcode carrier. Erasure here uses the unit endpoints and unused results.
+
+## A countermodel to unrestricted uniformity
+
+In [`Words.square` and `Words.native_square`][feedback] both steps repeat
+their unit input. Any word can serve as the state change in the strict
+square. Either path executes the word once and repeats. The proposed loop
+equation would equate a silent self-loop with one that executes the word
+before looping.
+
+* `conclusion_iff`, `exact_conclusion_iff` and `repaired_conclusion_iff`
+  prove that conclusion **exactly when the effectful subsequence is empty**.
+* `purity_agrees` and `repaired_pure_iff` identify this condition with
+  native syntactic purity and the existence of pure representatives in
+  the two equational theories on these state changes.
+* `request_counterexample` specializes to one effectful request.
+  Its tree has a node above bottom. The silent loop denotes bottom.
+
+## Reusing the models
+
+[`Continuous.Run`][continuous] gives a lawful native Elgot monad for
+every Krishnaswami `SSA.ContMonad` in `lean/SSA/Dom/ContMonad.lean`.
+`iter_at` identifies native iteration with indexed iteration at each
+parameter. `repeat_bot` handles arbitrary pure transitions that always
+repeat. [`Words.same_tree`][word-laws] compares the interpreters at
+arbitrary environments using `lean/SSA/Tree/Basic.lean`. The necessity
+proof reads back each action and the final return or bottom. Finite
+successful returns alone would lose the entire prefix before divergence.
+
+[`complete_erasure`][erasure] is a general invariant of
+LambdaSSA `Complete.Eqv` over small free type codes. Supply a lawful
+set-valued Elgot monad, compatible typed and erased instruction
+interpretations, and an encoding of the input environment. The theorem
+derives equality of the erased executions, including recursive CFGs.
+In the separating LambdaSSA interpretation even a left opcode emits a
+node. This interpretation is admissible for LambdaSSA validity. It
+would violate the matched LetIter purity requirement.
+
 ## Scope and checks
 
-The two separations refute unqualified identifications with the named
+The abort and table separations refute unqualified identifications with the named
 legacy relations. They do not decide the converse for the paper’s rules
-or identify the two extended theories on all graphs. See also the
+on arbitrary graphs. The word criterion covers unit calls and one
+silent back edge. Data-dependent control and recursive requests fall
+outside this criterion. See also the
 [lexical presentation][lex], the [syntax and semantics bridge][bridge]
 and [purity in EEC†][purity]. Equational purity here does not characterize
 all semantically pure maps or graded uniformity.
 
 ```sh
-lake build --wfail +Silmaril.SSA.NativeEquations.Thms
-make check CHECK_TARGETS=+Silmaril.SSA.NativeEquations.Thms
+lake build --wfail +Silmaril.SSA.NativeEquations.Checks
+make check CHECK_TARGETS=+Silmaril.SSA.NativeEquations.Checks
 ```
 
 [notice]: ../../../NOTICES/KrishnaswamiSSA/README.md
@@ -86,3 +168,9 @@ make check CHECK_TARGETS=+Silmaril.SSA.NativeEquations.Thms
 [lex]: ssa-lex-equations.md
 [bridge]: ../ssa-krishnaswami-bridge.md
 [purity]: ../../../Silmaril/SSA/ModelPurity/README.md
+[words]: ../../../Silmaril/SSA/NativeEquations/Words/Defs.lean
+[word-laws]: ../../../Silmaril/SSA/NativeEquations/Words/Thms.lean
+[regions]: ../../../Silmaril/SSA/NativeEquations/Regions/Thms.lean
+[continuous]: ../../../Silmaril/SSA/NativeEquations/Continuous/Thms.lean
+[feedback]: ../../../Silmaril/SSA/NativeEquations/Feedback/Thms.lean
+[erasure]: ../../../Silmaril/SSA/NativeEquations/Regions/Model.lean

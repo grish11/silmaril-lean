@@ -93,11 +93,7 @@ noncomputable def trace {F X : Type} (x : X) (spin : Bool) : List F → Tree (Re
   | [] => if spin then ⊥ else Tree.ret x
   | f :: fs => Tree.node f fun _ => trace x spin fs
 
-end SSA.NativeEquations.Words
-
-namespace SSA.NativeEquations.Words
-
-variable (P E : Type)
+variable (P E)
 
 /-- Interpret pure calls by the unique function and effectful calls by
 the corresponding node. Even a node with a divergent child is visible. -/
@@ -105,8 +101,6 @@ noncomputable def model : Interp (sig P E) (Tree.indexedElgotFreyd (Reply (P ⊕
   base := Empty.elim
   pop _ := CategoryTheory.CategoryStruct.id _
   eop f := fun _ => Tree.node (.inr f) Tree.ret
-
-attribute [local instance] types effects
 
 abbrev D := Silmaril.Ty.denote (Empty.elim : Empty → Type)
 
