@@ -28,16 +28,23 @@ example (x : FutexWaitv) :
 example (x : FutexWaitv) :
     x[fieldKey F FutexWaitv.FieldTag.uaddr] = x.uaddr := rfl
 
-example (x : FutexWaitv) :
+example (x : FutexWaitv) (s : CStruct ScalarABI.Target.i386SysV F) :
     let e := CStruct.iso ScalarABI.Target.i386SysV F FutexWaitv
     (e.toFun x).get FutexWaitv.FieldTag.uaddr = x.uaddr ∧
-    e.invFun (e.toFun x) = x :=
-  ⟨rfl, Product.assemble_project x⟩
+    e.invFun (e.toFun x) = x ∧ e.toFun (e.invFun s) = s :=
+  ⟨rfl, LayoutIso.left_inv x, LayoutIso.right_inv s⟩
 
-local instance : Uniform KernelTimespec.FieldFamily Int64 := ⟨KernelTimespec.fieldTypes_eq⟩
+abbrev Time := KernelTimespec.FieldFamily
+local instance : Uniform Time Int64 := ⟨KernelTimespec.fieldTypes_eq⟩
 
 example (x : KernelTimespec) :
-    (CStruct.of ScalarABI.Target.x86_64SysV KernelTimespec.FieldFamily x)[1] = x.tv_nsec := rfl
+    let s := CStruct.of ScalarABI.Target.x86_64SysV Time x
+    s[1] = x.tv_nsec ∧ s[fieldAt Time 2] = x.tv_sec ∧ s[2]? = none :=
+  ⟨rfl, rfl, rfl⟩
+
+example (s : CStruct ScalarABI.Target.x86_64SysV Time) (n : Nat) (h : n < Ordered.count Time) :
+    HEq (s[n]'h) (s[fieldAt Time ⟨n, h⟩]) :=
+  CStruct.getElem_eq_get s n h
 ```
 
 `Intersection` gives every projection. The `fieldKey` expression needs
@@ -50,9 +57,15 @@ when a checked constructor rejects inadmissible tuples.
 
 `KernelTimespec` has two fields of type `Int64`. The
 [generated proof](byte-struct-derive.md) supplies `Uniform` locally.
-With `CStruct.Index` imported, `[1]` selects the second field in
-declaration order. Use `(fieldView F x)[i]` for a uniform family on a
-carrier that does not select the family itself.
+**A numeral passed to `fieldAt` can wrap.** The argument has type
+`Fin (Ordered.count F)`. Lean reduces a `Fin` literal modulo the
+positive count, so `fieldAt Time 2` selects slot 0. For an ordinal
+`n : Nat`, use `s[fieldAt F ⟨n, h⟩]` with `h : n < Ordered.count F`.
+
+For uniform fields, `CStruct.Index` also accepts `s[n]'h` with that proof
+or `s[n]?` for a runtime bounds check. The last example uses `HEq`
+because the tag determines the type on the right. Use `fieldView F x`
+to choose a family for numeric indexing on other carriers.
 
 ## Choose an interpretation
 
@@ -104,6 +117,46 @@ Both [maps](value-family-algebra.md) send a tag of F to a tag of G. Their fibre 
 directions. Use `Reindex` with equivalences of tags and payloads for
 reversible changes. Check order, names and layout separately.
 
+### Pair with an empty family
+
+`Nil` contributes no fields. On either side it preserves the other
+family's leaf IDs, even when they are custom. Here the IDs distinguish
+seconds from nanoseconds while both fields keep the System V `Int64`
+layout. The last example checks size and alignment in bytes for the
+Linux record and both pairings.
+
+```lean
+module
+import Silmaril.Prelude.LibC.Linux.Defs
+import Silmaril.Prelude.ValueFamily.CStruct.Pair
+import Silmaril.Prelude.ValueFamily.CStruct.Reflect
+
+open Silmaril ValueFamily LibC.Linux
+abbrev F := KernelTimespec.FieldFamily
+abbrev sysv := ScalarABI.Target.x86_64SysV
+
+local instance layouts : FieldLayouts sysv F :=
+  ⟨fun t => by cases t <;> exact (inferInstance : HasLayoutIn sysv Int64)⟩
+
+local instance : FieldTrees sysv F KernelTimespec.FieldTag where
+  atTag t :=
+    letI := layouts.atTag t
+    ⟨.leaf t (layoutIn sysv Int64), by cases t <;> rfl⟩
+
+example (t : KernelTimespec.FieldTag) :
+    (fieldProvider sysv (Pair Nil F) (Sum.inr t)).tree = .leaf t (layoutIn sysv Int64) ∧
+    (fieldProvider sysv (Pair F Nil) (Sum.inl t)).tree = .leaf t (layoutIn sysv Int64) :=
+  ⟨rfl, rfl⟩
+
+example : (layoutIn sysv KernelTimespec).toPair = (16, 8) ∧
+    (layoutOf (CStruct sysv (Pair Nil F))).toPair = (16, 8) ∧
+    (layoutOf (CStruct sysv (Pair F Nil))).toPair = (16, 8) := by decide +kernel
+```
+
+Two nonempty sides need a common leaf type. A pair of `Nil` units
+defaults to `ScalarABI.CScalar`. To select another type `ι` locally, use
+`letI := FieldTrees.empty abi (Pair Nil Nil) ι`.
+
 ## Distinguish alternatives
 
 A [generated union](formats/c-union.md) can retain the constructor of a
@@ -120,8 +173,10 @@ codes and natural alignment occupies eight bytes. Both retain the logical
 choice. The consumer proves that no function of the payload bytes alone
 can always tell `begin` from `finish`.
 
-The fixture's [C declaration](c-names.md) `c_anonymous c_typedef = "mark_t"` refers to the outer
-C struct. `cNameOf Mark.VariantFamily` agrees with `cNameOf Mark`.
+The fixture gives the Lean record `Positive` the [C tag](c-names.md)
+`positive_count`. Both `Positive` and `Positive.FieldFamily` report
+that spelling. On `Mark`, `c_anonymous c_typedef = "mark_t"` refers to
+the outer C struct. `cNameOf Mark.VariantFamily` agrees with `cNameOf Mark`.
 The inner union gets no name. A C aggregate tag, a typedef, a logical
 arm and a stored code are separate pieces of information.
 
@@ -137,6 +192,7 @@ tests/formats/value-family/check.sh --lean
 RUSTUP_TOOLCHAIN=1.100.1 tests/formats/value-family/check.sh --pinned
 ```
 
-The Lean check compiles with warnings as errors, audits transitive axioms
-and replays the importing tests. The pinned check also replays the import
-closure in a fresh kernel, checks the topic audits and runs the [C reflection suite](c-reflection-guide.md#run-the-checks).
+The Lean check compiles the guide examples and importing tests with warnings
+as errors, then audits and replays the importing tests. The pinned check
+also replays their import closure in a fresh kernel, checks the topic audits
+and runs the [C reflection suite](c-reflection-guide.md#run-the-checks).

@@ -14,7 +14,7 @@ namespace ValueFixture
 structure Reading (α : Type) where
   value : α
 
-@[c_struct tags = Key]
+@[c_struct tags = Key c_tag = "positive_count"]
 structure Positive where
   value : UInt32
   nonzero : value ≠ 0

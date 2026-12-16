@@ -39,6 +39,11 @@ theorem checked (x : Positive) :
   fail_if_success have := (inferInstance : Product Positive Positive.FieldFamily)
   exact ⟨rfl, rfl⟩
 
+theorem renamed :
+    CName.Agrees Positive Positive.FieldFamily ∧
+    cNameOf Positive.FieldFamily = .struct (.named "positive_count") none :=
+  ⟨inferInstance, rfl⟩
+
 theorem toSecondABI (x : Reading UInt64) :
     let iso := (inferInstance : LayoutIso (Reading UInt64) (CStruct Target.i386SysV wide))
     iso.invFun (iso.toFun x) = x ∧ (iso.toFun x).get Reading.FieldTag.value = x.value :=
