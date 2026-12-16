@@ -249,3 +249,28 @@ It does not erase live children from open exits or identify schedules.
 `Machine.out` records possible divergence, faults and nominal exits.
 It has no separate flag for blocking. The proof does not use fairness,
 assume that the child terminates, or cover lock interference.
+
+## Lock interference
+
+Import [LockOrder.Thms](LockOrder/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.LockOrder.Thms`.
+The namespace `LockOrder` instantiates Krishnaswami’s
+`Machine.lockMachine` and `Sched.lock` from `lean/SSA/Par/Lock.lean`
+with two locks guarding the empty resource. The local machine leaves
+the heap unchanged. The global state records availability.
+
+* **The note’s example (§10.12).** Each thread takes both initially
+  free locks and releases them in reverse order. Their first locks
+  differ. `reach_deadlock` reaches the state with both locks held.
+  `both_wait` shows that neither next acquisition has any outcome.
+  `parallel_blocked` and `serial_success` separate reachable
+  blocking from both serial orders.
+* **Additional example.** Blocking has no flag in `Machine.out`.
+  For an actual inequality of outcomes take two initially held locks.
+  Each thread releases its lock and takes the other one. In
+  `exchange_exits` both releases precede the acquisitions. Each
+  serial order stops at its first acquisition. `exchange_out_ne`
+  distinguishes the interleaving from either image without relying
+  on a blocking flag or a fault. This machine tracks availability
+  alone. In the exhibited schedules every release is by the thread
+  assumed to hold that lock.
