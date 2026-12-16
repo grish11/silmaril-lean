@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.CEnum.Thms
+public import Silmaril.Prelude.CEnum.Defs
 import Silmaril.Prelude.CEnum.Derive
 
 /-! Check private consumers, table validation and rollback on conflicts. -/
@@ -142,6 +142,10 @@ end
 #check_failure Legacy.instCEnum
 
 namespace Silmaril.CEnum.Diagnostics
+
+-- Only Defs is public. Importers can use the new instances without Derive.
+@[c_enum UInt16 (item = 71, empty = 3)]
+public inductive Exported where | item (x : UInt8) | empty
 
 -- Keep this declaration public and never retry it with a valid table.
 -- The importing audit checks that no fallback axiom or instance escaped.
