@@ -40,6 +40,13 @@ theorem allocation (a : Nat) (ne : a ≠ 0) :
       SchedulerRA.agrees (SchedulerRA.single a 0) (allocated a).mem.heap :=
   Proofs.allocation a ne
 
+/-- The first creation fixes one annotation for the entire infinite control path. -/
+theorem prog2_path {a : Nat} {q : Nat → RawState (Val Nat)} {k : Nat → Tick}
+    (init : (q 0).1 = site (allocated a))
+    (path : ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (k n) (q (n+1))) :
+    ∃ l, ControlPath 0 (fun n => annotate l (q n)) k :=
+  Proofs.prog2_path init path
+
 /-- Source totality excludes a coherent infinite SC execution of this raw graph. -/
 theorem prog2_finite {a : Nat} (ne : a ≠ 0) {q : Nat → RawState (Val Nat)}
     {k : Nat → Tick} {m : Nat → Silmaril.X86.MemoryModel.Tso.Mem}

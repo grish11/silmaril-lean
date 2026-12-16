@@ -120,12 +120,10 @@ theorem allocation (a : Nat) (ne : a ≠ 0) :
     change ((SSA.Heap.empty : SSA.Heap Nat).set a (.num 0)).val x = _
     by_cases hit : x = a <;> simp [SSA.Heap.set_val, SSA.Heap.empty, SchedulerRA.single, SchedulerRA.value, hit]
 
-theorem prog2_finite {a : Nat} (ne : a ≠ 0) {q : Nat → RawState (Val Nat)}
-    {k : Nat → Tick} {m : Nat → Silmaril.X86.MemoryModel.Tso.Mem}
-    (init : (q 0).1 = site (allocated a)) (heap : m 0 = SchedulerRA.single a 0)
+theorem prog2_path {a : Nat} {q : Nat → RawState (Val Nat)} {k : Nat → Tick}
+    (init : (q 0).1 = site (allocated a))
     (path : ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (k n) (q (n+1))) :
-    ¬ Follows Protocol.step k m := by
-  intro sc
+    ∃ l, ControlPath 0 (fun n => annotate l (q n)) k := by
   have eq : q 0 = (site (allocated a), (q 0).2) := Prod.ext init rfl
   have first := path 0
   rw [eq] at first
@@ -138,6 +136,15 @@ theorem prog2_finite {a : Nat} (ne : a ≠ 0) {q : Nat → RawState (Val Nat)}
     rintro (_|n)
     · rw [← eq] at step; exact step
     · exact (annotate_step (inv n) (path (n+1))).2
+  exact ⟨l, ctl⟩
+
+theorem prog2_finite {a : Nat} (ne : a ≠ 0) {q : Nat → RawState (Val Nat)}
+    {k : Nat → Tick} {m : Nat → Silmaril.X86.MemoryModel.Tso.Mem}
+    (init : (q 0).1 = site (allocated a)) (heap : m 0 = SchedulerRA.single a 0)
+    (path : ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (k n) (q (n+1))) :
+    ¬ Follows Protocol.step k m := by
+  intro sc
+  obtain ⟨l, ctl⟩ := prog2_path init path
   obtain ⟨alloc, bytes⟩ := allocation a ne
   have total := RAModelBridge.lock_total 0 (SSA.Heap.empty : SSA.Heap Nat)
   have cert := RAModelBridge.run_certified total.certified (.step alloc (.refl _))
