@@ -38,6 +38,13 @@ def Mode.fair (mode : Mode) (E : ℕ → ι → Prop) (pick : ℕ → ι) : Prop
   | .weak => Weak E pick
   | .strong => Strong E pick
 
+/-- While an obligation remains pending its rank cannot increase.
+Changing the responsible thread or scheduling it consumes rank.
+Discharging the obligation imposes no constraint on later obligations. -/
+def Obligation (pending : ℕ → Prop) (owner pick : ℕ → ι) (rank : ℕ → ℕ) : Prop :=
+  ∀ n, pending n → pending (n+1) → rank (n+1) ≤ rank n ∧
+    (owner (n+1) ≠ owner n ∨ pick n = owner n → rank (n+1) < rank n)
+
 variable [DecidableEq ι]
 
 /-- In strong mode, keep an id even across gaps in eligibility.

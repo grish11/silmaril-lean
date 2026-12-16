@@ -7,6 +7,7 @@ import Silmaril.Proofs.SSA.FairPools.Growth
 import Silmaril.Proofs.SSA.FairPools.Finite
 import Silmaril.Proofs.SSA.FairPools.Infinite
 import Silmaril.Proofs.SSA.FairPools.Extend
+import Silmaril.Proofs.SSA.FairPools.Waiting
 
 /-!
 # Fair growing pools in Neel Krishnaswami's concurrent SSA
@@ -23,6 +24,20 @@ variable {ι : Type*} {E : ℕ → ι → Prop} {a : ℕ → ι}
 
 theorem Strong.weak (h : Strong E a) : Weak E a :=
   fun i n he => h i (fun k => ⟨max k n, le_max_left _ _, he _ (le_max_right _ _)⟩) n
+
+/-- A continuously eligible owner, possibly transferring an obligation
+at decreasing rank, must eventually discharge it. -/
+theorem Weak.discharge {pending : ℕ → Prop} {owner : ℕ → ι} {rank : ℕ → ℕ}
+    (hf : Weak E a) (h : Obligation pending owner a rank)
+    (he : ∀ k, pending k → E k (owner k)) (t : ℕ) : ∃ k, t ≤ k ∧ ¬ pending k :=
+  Proofs.weak_discharge hf h he t
+
+/-- With strong fairness it suffices for the owner of a persistent
+obligation to be eligible infinitely often. -/
+theorem Strong.discharge {pending : ℕ → Prop} {owner : ℕ → ι} {rank : ℕ → ℕ}
+    (hf : Strong E a) (h : Obligation pending owner a rank)
+    (he : Often fun k => pending k → E k (owner k)) (t : ℕ) : ∃ k, t ≤ k ∧ ¬ pending k :=
+  Proofs.strong_discharge hf h he t
 
 variable [DecidableEq ι] {P F : ℕ → Finset ι} {m : Mode}
 
