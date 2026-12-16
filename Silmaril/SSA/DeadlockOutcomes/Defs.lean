@@ -67,4 +67,21 @@ def framed (Q : Set (X × W)) (g : W) : Set (Outcome (Res 𝔸 (X × W))) :=
   {a | ∃ B x h w, a = .exit (Res.mk B (x, w)) ∧
     Disjoint B (supp g) ∧ Avoids B Q ∧ Join h g w ∧ (x, h) ∈ Q}
 
+/-- Prepending a step binds its private names in an exit. -/
+noncomputable def restrict (B : Finset 𝔸) :
+    Outcome (Res 𝔸 (X × W)) → Outcome (Res 𝔸 (X × W))
+  | .exit r => .exit (Res.nu B r)
+  | .diverge => .diverge
+  | .deadlock => .deadlock
+  | .fault => .fault
+
+/-- Immediate observations before any pool step. An infinite path need never
+have an immediate observation. -/
+def here (M : Machine 𝔸 S W) (σ : St 𝔸 S X) (w : W) :
+    Set (Outcome (Res 𝔸 (X × W))) := {a | match a with
+  | .exit r => ∃ x, σ.Done x ∧ r = Res.mk ∅ (x, w)
+  | .diverge => ∃ i, σ.tree i = some ⊥
+  | .deadlock => M.PoolStuck σ w
+  | .fault => M.PoolFault σ w}
+
 end SSA.DeadlockOutcomes

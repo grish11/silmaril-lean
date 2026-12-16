@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.DeadlockOutcomes.Defs
 public import Silmaril.SSA.ClosedPoolSafety.Thms
 import Silmaril.Proofs.SSA.DeadlockOutcomes.Closed
+import Silmaril.Proofs.SSA.DeadlockOutcomes.Steps
 
 /-!
 # Deadlock-sensitive observations of Neel Krishnaswami’s SSA scheduler
@@ -118,5 +119,29 @@ theorem typed_total (he : I.mach.Equivariant) (hi : I.mach.NoInvent)
     (pool I.M (closedPool r) w).Nonempty ∧
       pool I.M (closedPool r) w ⊆ framed (Machine.plus (exitPostT Q)) g :=
   Proofs.typed_total he hi h1 h2 hl hsg hr hlab hd hp hj
+
+end SSA.DeadlockOutcomes
+
+namespace SSA.DeadlockOutcomes
+
+open Nom
+
+variable {𝔸 : Type u} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig.{u}} {W X : Type u}
+  [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W] [Nominal 𝔸 X]
+  {M : Machine 𝔸 S W} {σ σ' : St 𝔸 S X} {w w' : W} {B : Finset 𝔸} {a : Outcome (Res 𝔸 (X × W))}
+
+theorem restrict_empty : restrict ∅ a = a :=
+  Proofs.restrict_empty
+
+/-- A step prefixes any run, including an infinite one. -/
+theorem prepend (hs : M.PoolStep σ w B σ' w') (ha : a ∈ pool M σ' w') :
+    restrict B a ∈ pool M σ w :=
+  Proofs.prepend hs ha
+
+/-- Expansion is valid without equivariance. Divergence uses a greatest fixed point. -/
+theorem pool_unfold :
+    a ∈ pool M σ w ↔ a ∈ here M σ w ∨
+      ∃ B σ' w' b, M.PoolStep σ w B σ' w' ∧ b ∈ pool M σ' w' ∧ a = restrict B b :=
+  Proofs.pool_unfold
 
 end SSA.DeadlockOutcomes
