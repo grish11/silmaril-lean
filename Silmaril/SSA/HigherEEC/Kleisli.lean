@@ -28,6 +28,12 @@ def indexedProcedure {K : _root_.SSA.IndexedFreyd V} (d : M.Kd.Equiv K)
   left_inv t := (congrArg (Model.ofK p q) (d.inv_fwd _)).trans (Model.ofK_toK p q t)
   right_inv f := (congrArg d.fwd (Model.toK_ofK p q _)).trans (d.fwd_inv f)
 
+theorem indexedProcedure_reidx {K : _root_.SSA.IndexedFreyd V} (d : M.Kd.Equiv K)
+    (p : Model.Copow M M.I A P) (q : Model.Copow M M.I B Q)
+    {Δ Γ : V} (s : Δ ⟶ Γ) (t : Γ ⟶ M.hom P Q) :
+    indexedProcedure d p q Δ (s ≫ t) = K.reidx (s ▷ A) (indexedProcedure d p q Γ t) :=
+  (congrArg d.fwd (Model.toK_reidx p q s t)).trans (d.fwd_reidx _ _)
+
 theorem indexedProcedure_seq {K : _root_.SSA.IndexedFreyd V} (d : M.Kd.Equiv K)
     (p : Model.Copow M M.I A P) (q : Model.Copow M M.I B Q) (r : Model.Copow M M.I C R)
     {Γ : V} (f : Γ ⟶ M.hom P Q) (g : Γ ⟶ M.hom Q R) :
@@ -45,7 +51,7 @@ variable {Δ Γ : V}
 
 theorem procedure_reidx (s : Δ ⟶ Γ) (t : Γ ⟶ M.hom P Q) :
     procedure d p q Δ (s ≫ t) = s ▷ A ≫ procedure d p q Γ t :=
-  (congrArg d.fwd (Model.toK_reidx p q s t)).trans (d.fwd_reidx _ _)
+  indexedProcedure_reidx d p q s t
 
 theorem procedure_pure (w : Γ ⊗ A ⟶ B) :
     procedure d p q Γ (Model.ofK p q (M.Kd.pure w)) = w ≫ T.unit B :=
