@@ -142,6 +142,13 @@ and rejects the framed cell, its local prefix and a one-byte truncation.
 An interior index cell instead stores rowid 9 inside its 488-byte
 record. The reader skips the child pointer and follows one overflow link.
 
+Both cases compare the complete payload before decoding and the retained
+row bytes against independent expectations. These use the fixture SQL
+and literal [record headers](https://sqlite.org/fileformat.html#record_format).
+The table record is `04 00 8f 39` followed by 982 UTF-8 bytes. The index
+record is `04 87 53 01` followed by 483 UTF-8 bytes and the integer byte
+`09`. No SQLite reader or encoder builds the expected records.
+
 On Linux x86-64, regenerate the stock overflow fixtures in an empty
 temporary directory, compare them with the checked-in bytes, then run
 the integration test from the repository root.
