@@ -4,6 +4,7 @@ public import Silmaril.SSA.InstitutionAtlas.Contracts
 public import Silmaril.SSA.InstitutionAtlas.Dispatch
 public import Silmaril.SSA.InstitutionAtlas.Effects
 public import Silmaril.SSA.InstitutionAtlas.Layout
+public import Silmaril.SSA.InstitutionAtlas.Models
 public import Silmaril.SSA.InstitutionAtlas.Nesting
 public import Silmaril.SSA.InstitutionAtlas.SCF
 
