@@ -1,7 +1,8 @@
 module
 
-public import Silmaril.SSA.Krishnaswami.Model.RAModel.Thms
+public import Silmaril.SSA.SeparationComparison.RA.Defs
 import Silmaril.Proofs.SSA.SeparationComparison.Effects
+import Silmaril.Proofs.SSA.SeparationComparison.Stores
 
 /-! Silmaril companion results for Neel Krishnaswami's *ssa-v2*,
 `notes/lab-assertions-par.md` §9. See `NOTICES/KrishnaswamiSSA`. -/
@@ -31,5 +32,23 @@ theorem join_det {τ τ' : 𝔸} (hn : τ ≠ τ') :
     let a : (raSig 𝔸 𝕍).Act := ⟨RKind.join, (τ, τ')⟩
     (raMachine 𝔸 𝕍).Det (Tree.op a) {h | ∃ V U, h.val τ = some (.view V) ∧ h.val τ' = some (.view U)} :=
   Proofs.join_det hn
+
+/-- Freshening part of a raw RA store preserves disjointness. -/
+theorem raw_w2 : NomSepAlg.W2 𝔸 (Store 𝔸 𝕍) :=
+  Proofs.raw_w2
+
+omit [Infinite 𝔸] in
+/-- A raw union is well formed precisely when both halves and all cross references fit. -/
+theorem wf_join_iff {p w v : Store 𝔸 𝕍} (j : Join p w v) :
+    WF v ↔ WF p ∧ WF w ∧ Cross p w ∧ Cross w p :=
+  Proofs.wf_join_iff j
+
+/-- Freshening preserves compatibility of well-formed stores initialized at timestamp zero. -/
+theorem initialized_w2 (p w : WStore 𝔸 𝕍) (π : FinPerm 𝔸) (C C' : Finset 𝔸)
+    (zp : HasZero p.1) (zw : HasZero w.1) (fit : ∃ v, Join w p v)
+    (hd : Disjoint C' (supp p ∪ supp w)) (hc : ∀ a ∈ C, π a ∈ C')
+    (hc' : ∀ a ∈ C', π a ∈ C) (fix : ∀ a, a ∉ C → a ∉ C' → π a = a) :
+    ∃ v, Join w (π • p) v :=
+  Proofs.initialized_w2 p w π C C' zp zw fit hd hc hc' fix
 
 end SSA.SeparationComparison
