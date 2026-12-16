@@ -81,6 +81,12 @@ theorem sat_coherent (M : ((coherent J p).obj P).Mod) (a b : Side p P i) :
       ((Institution.regionInst J p).obj P).Sat M (a.term.equate b.term) :=
   iff_of_eq (congrArg ((Native.regionInst J).obj P |>.Sat M) (forget_equate a b))
 
+theorem sat_coherent_of_code (M : ((coherent J p).obj P).Mod) (a b : Side p P i)
+    (h : a.native.1 = b.native.1) : ((coherent J p).obj P).Sat M (equate a b) := by
+  change ((Native.regionInst J).obj P).Sat M ⟨i, forget a.native, forget b.native⟩
+  rw [show forget a.native = forget b.native from Subtype.ext h]
+  rfl
+
 end Equality
 
 def eraseLe : sentences (τ := τ) (ε := ε) ⟶ sentenceFunctor (Native.Ordered.orderedRegionInst J) where

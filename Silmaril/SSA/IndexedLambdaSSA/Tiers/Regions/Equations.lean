@@ -37,6 +37,12 @@ def Sentence.map (g : P ⟶ Q) (e : Sentence P) : Sentence Q :=
 def Sentence.forget (e : Sentence P) : Native.RegionEquation P :=
   ⟨e.1, Regions.forget e.2.1, Regions.forget e.2.2⟩
 
+theorem Sentence.forget_surjective : Function.Surjective (Sentence.forget (P := P)) := by
+  rintro ⟨i, a, b⟩
+  obtain ⟨x, rfl⟩ := Regions.forget_surjective a
+  obtain ⟨y, rfl⟩ := Regions.forget_surjective b
+  exact ⟨⟨i, x, y⟩, rfl⟩
+
 theorem Sentence.forget_map (g : P ⟶ Q) (e : Sentence P) :
     (e.map g).forget = Native.mapRegionEquation g e.forget := by
   simp only [map, forget, Native.mapRegionEquation, Regions.forget_map]
@@ -69,6 +75,11 @@ variable {p P i}
 def select (r : Institution.RegionSide p P i) (d : LambdaSSA.Region.Derivation P.Instr i.exits i.ctx r.val.expand) :
     Side p P i :=
   ⟨r, ⟨r.val.expand, d⟩, rfl⟩
+
+/-- Every independently typed spelling admits a selected derivation. -/
+theorem exists_selection (r : Institution.RegionSide p P i) : ∃ a : Side p P i, a.term = r := by
+  obtain ⟨d⟩ := LambdaSSA.Region.Derivation.ofHasType r.property.expand
+  exact ⟨select r d, rfl⟩
 
 def map (g : P ⟶ Q) (a : Side p P i) : Side p Q i where
   term := Institution.RegionSide.map g a.term
