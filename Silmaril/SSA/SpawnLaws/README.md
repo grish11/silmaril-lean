@@ -297,3 +297,30 @@ and validity of the weakened term under the explicit witness.
 `derived_exS` starts from the original `DerS` premise and also gives
 the sequential image under locality and progress. The original
 inductive syntax of derivations is unchanged.
+
+## Heap tests in changing frames
+
+Import [Inhale.Thms](Inhale/Thms.lean) and build with
+`lake build --wfail +Silmaril.SSA.SpawnLaws.Inhale.Thms`.
+This completes §§2.1 and 6.3 on the original trees of
+`lean/SSA/Model/InhalePar.lean`. Neel Krishnaswami's
+`InhalePar.c1_out` proves equality on **every fixed heap**.
+His `par_not_congr` separates the pools by an exit.
+His `seq_no_exit_first` and `seq_no_exit_second` exclude that exit
+in either serial order. The new proofs use his
+`Par/{Agree,Ghost,Interleave}.lean` and the fault correspondence above.
+
+* `Inhale.no_fault_joint` assigns the empty part to the tester and
+  the cell at `l` to the transfer. `Inhale.no_div_joint` rules out
+  divergence. `Inhale.joint_out` proves the full result `some ∅`.
+  The joint test never finds both cells free.
+* `Inhale.separate_out` puts a successful transfer in the actual
+  interleaving's outcome set and excludes divergence.
+  `Inhale.inter_out_ne` refutes congruence of fixed-frame agreement
+  for two inhaling threads. This is a different failure from §6.2,
+  where the hazard is continuing with a child's resource.
+* For reuse, `Returning` permits a return or an action with
+  well-founded continuations. `returning_pool` excludes divergence
+  by nested induction. `returning_inter` transfers this fact to
+  the scheduler. No bound on branching or fairness is needed.
+  Blocking and faults require separate checks.
