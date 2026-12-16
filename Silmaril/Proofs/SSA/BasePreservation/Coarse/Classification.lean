@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Proofs.SSA.BasePreservation.Coarse.Outcomes
-import Silmaril.Proofs.SSA.BasePreservation.Coarse.Contract
 
 /-! Sharp exits for the observed cell and the escaping pointer. -/
 
@@ -18,14 +17,13 @@ open Weakening (ptr load)
 variable {X : Assn (model N) (Data :: Γ)} {P : Assn (model N) Γ}
   {H : EffAlg (model N)} {μ : Mode} {ε : H.E Γ}
 
-theorem inspect_iff (x : Var Γ Addr) (hp : P.Entails (points N x)) (inh : ∀ γ, (P.sat γ).Nonempty) :
+theorem inspect_iff (x : Var Γ Addr) (hp : P.Entails (points N x)) :
     Proven (.reg .tot (.arr Data X .one) (inspect N x) P Fx.detNb) ↔
-      ∀ γ y, emp ∈ X.sat (γ, Val.name y) := by
+      ∀ γ, (P.sat γ).Nonempty → ∀ y, emp ∈ X.sat (γ, Val.name y) := by
   constructor
-  · intro h γ y
-    obtain ⟨w, hw⟩ := inh γ
+  · rintro h γ ⟨w, hw⟩ y
     exact inspect_exit h hw (hp γ hw) y
-  · exact fun h => .conseq (toDer (inspection x h)) hp
+  · exact fun h => toDer (inspection_on x hp h)
 
 theorem reverse (N : Type) [DecidableEq N] [Infinite N] :
     let P := pt (.var (.z : Var [Addr] Addr)) (ptr .z)
@@ -66,7 +64,8 @@ private theorem original (σ : Subst [] Γ) :
 theorem issue_iff (σ : Subst [] Γ) :
     Proven (.reg .tot (.arr Data X .one) ((issue N []).subst σ) .emp Fx.detNb) ↔
       ∀ γ y, emp ∈ X.sat (γ, Val.name y) := by
-  refine ⟨fun h γ y => issue_exit σ h (γ := γ) rfl y, fun h => .narrowReg (original σ) (.arr ?_ (Fx.le_refl _))⟩
+  refine ⟨fun h γ y => issue_exit σ h (γ := γ) rfl y,
+    fun h => .narrowReg (original σ) (.arr ?_ (Fx.le_refl _))⟩
   rintro ⟨γ, x⟩ w hw
   change w ∈ (freshExit (Weakening.result N)).sat ((model N).substEnv σ.lift (γ, x)) at hw
   rw [Model.substEnv_lift] at hw
@@ -104,5 +103,69 @@ theorem last_iff (a : Parameters.Call (code N) Γ) {d e : Fx}
       ∀ γ : (model N).env Γ, supp (𝔸 := N) γ = ∅ := by
   rw [Generation.last_iff _ hl hr]
   exact ⟨fun ⟨_, _, h⟩ => visible a.args h, fun h => ⟨.detNb, trivial, (target_iff a.args).mpr h⟩⟩
+
+private theorem relay (Γ : Ctx sig) :
+    let s := (forward N Γ).site .detNb .none
+    Proven s.left ∧ Proven s.right := by
+  intro s
+  let h := original (N := N) (forward N Γ).args
+  constructor
+  · refine .sletReg (M := .arr Data .top .one)
+      (.lam (𝓔 := HeapTypicality.effects N) (ε := Fx.one) (.app .stoup (.var .z) (Fx.le_refl _)))
+      (.conseq (.narrowReg (.forgetReg h) (.arr (fun _ _ _ => trivial) (Fx.le_refl _))) ?_)
+    rintro _ w ⟨_, _, rfl, rfl, hj⟩
+    exact join_func hj (join_emp emp)
+  · refine .subEffectReg (𝓔 := HeapTypicality.effects N)
+      (ε := Fx.detNb.both (Fx.detNb.both (Fx.none.both Fx.one))) ?_ (Fx.le_none _)
+    refine .exhale (𝓔 := HeapTypicality.effects N) (ε := Fx.detNb.both (Fx.none.both Fx.one)) .unit ?_ ?_
+    · rintro _ _ _ _ _ _ _ _ h j rfl rfl
+      exact ⟨rfl, join_cancel h j⟩
+    · refine .new (𝓔 := HeapTypicality.effects N) (ε := Fx.none.both Fx.one)
+        (.inhale (𝓔 := HeapTypicality.effects N) (ε := Fx.one) ?_)
+      exact .conseq (.app .stoup (.var .z) (Fx.le_refl _)) (fun _ _ _ => trivial)
+
+theorem forward_last (Γ : Ctx sig) :
+    Step (specs N) (HeapTypicality.effects N) Proven .replace ((forward N Γ).site .detNb .none).equation ↔
+      ∀ γ : (model N).env Γ, supp (𝔸 := N) γ = ∅ :=
+  last_iff _ (relay Γ).1 (relay Γ).2
+
+private theorem fw_subst (σ : Subst Γ Δ) : (forward N Γ).subst σ = forward N Δ := by
+  unfold Parameters.Call.subst forward
+  congr 1
+  · funext A x; cases x
+  · simp only [RTm.subst, Tm.subst, Tm.up_pure, Subst.lift, code]
+
+theorem weaken (A : sig.Ty) :
+    let j := ((forward N []).site .detNb .none).equation
+    Step (specs N) (HeapTypicality.effects N) Proven .replace j ∧ Proven (wk A j) ∧
+      (Step (specs N) (HeapTypicality.effects N) Proven .replace (wk A j) ↔
+        ∀ γ : (model N).env [A], supp (𝔸 := N) γ = ∅) := by
+  intro j
+  refine ⟨(forward_last []).mpr Weakening.empty_support, ?_⟩
+  unfold j
+  have e := (forward N []).equation_subst (Subst.ofRen (Ren.wk (A := A))) Fx.detNb Fx.none
+  rw [fw_subst] at e
+  have eq := (wk_subst ((forward N []).site .detNb .none).equation A).symm.trans e
+  rw [eq]
+  exact ⟨forward_eq _, forward_last _⟩
+
+private theorem address : ¬ ∀ γ : (model N).env [Addr], supp (𝔸 := N) γ = ∅ := by
+  intro h
+  obtain ⟨x⟩ := Infinite.nonempty N
+  have he := h ((), x)
+  rw [supp_cons (I := model N) (Γ := []) (A := Addr) () x, supp_name] at he
+  exact Finset.notMem_empty x (he ▸ Finset.mem_union_right _ (Finset.mem_singleton_self x))
+
+theorem no_last (a : Parameters.Call (code N) [Addr]) {d e : Fx} :
+    ¬ Step (specs N) (HeapTypicality.effects N) Proven .replace (a.site d e).equation := by
+  intro he
+  obtain ⟨_, _, h⟩ := Generation.necessary _ he
+  exact address (visible a.args h)
+
+theorem no_certificate : ¬ Producer (Weakening.result N) (issue N []) .emp := by
+  intro h
+  let σ := Subst.ofRen (Ren.wk (Γ := []) (A := Addr))
+  obtain ⟨_, _, he⟩ := producer_exit σ (code N).exactPre h
+  exact address (visible σ he)
 
 end SSA.BasePreservation.Coarse.Proofs

@@ -60,20 +60,33 @@ theorem read_cell (x : Var Γ Addr)
   · intro γ w hw
     obtain ⟨a, ha, hq⟩ := h γ w hw
     refine ⟨a, w, emp, ?_, hq, join_emp w⟩
-    change w = Heap.single ((model N).val (Γ := Data :: Γ) (.var (.s x)) (γ, a)) ((model N).val (Γ := Data :: Γ) (.var .z) (γ, a))
+    change w = Heap.single ((model N).val (Γ := Data :: Γ) (.var (.s x)) (γ, a))
+      ((model N).val (Γ := Data :: Γ) (.var .z) (γ, a))
     simpa only [Model.val, Model.var] using ha
 
-theorem inspection (x : Var Γ Addr) (h : ∀ γ y, emp ∈ X.sat (γ, Val.name y)) :
-    D (.reg .tot (.arr Data X .one) (inspect N x) (points N x) Fx.detNb) := by
+/-- Carry the restriction on environments in the observation's empty frame. -/
+private noncomputable def inhabited (P : Assn (model N) Γ) : Assn (model N) Γ where
+  sat γ := {w | w = emp ∧ (P.sat γ).Nonempty}
+  smul_mem π γ _ h := by
+    obtain ⟨rfl, p, hp⟩ := h
+    exact ⟨NomSepAlg.smul_emp π, _, P.smul_mem π γ p hp⟩
+
+theorem inspection_on (x : Var Γ Addr) (hx : P.Entails (points N x))
+    (h : ∀ γ, (P.sat γ).Nonempty → ∀ y, emp ∈ X.sat (γ, Val.name y)) :
+    D (.reg .tot (.arr Data X .one) (inspect N x) P Fx.detNb) := by
   refine .subEffectReg (𝓔 := HeapTypicality.effects N) (ε := Fx.one.both Fx.detNb) ok ?_
     ⟨False.elim, fun _ => ⟨trivial, trivial⟩, fun _ => ⟨trivial, trivial⟩⟩
-  refine .conseq ok (.observe (𝓔 := HeapTypicality.effects N) (ε := Fx.detNb) (F := .emp) ok .unit
+  refine .conseq ok (.observe (𝓔 := HeapTypicality.effects N) (ε := Fx.detNb) (F := inhabited P) ok .unit
     (fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl) (read_cell (.s x) (X := extend X) ?_)) ?_
-  · rintro ⟨γ, i⟩ w ⟨⟨p, _, hp, rfl, hj⟩, _⟩
+  · rintro ⟨γ, i⟩ w ⟨⟨p, _, hp, ⟨rfl, hi⟩, hj⟩, _⟩
     rw [join_func hj (join_emp p)]
     obtain ⟨y, hy⟩ := (points_at x γ p).mp hp
-    exact ⟨_, by simpa only [Model.var] using hy, h γ y⟩
-  · exact fun _ w hw => ⟨w, emp, hw, rfl, join_emp w⟩
+    exact ⟨_, by simpa only [Model.var] using hy, h γ hi y⟩
+  · exact fun γ w hw => ⟨w, emp, hx γ hw, ⟨rfl, w, hw⟩, join_emp w⟩
+
+theorem inspection (x : Var Γ Addr) (h : ∀ γ y, emp ∈ X.sat (γ, Val.name y)) :
+    D (.reg .tot (.arr Data X .one) (inspect N x) (points N x) Fx.detNb) :=
+  inspection_on x (fun _ _ a => a) (fun γ _ => h γ)
 
 private noncomputable abbrev X₀ (N : Type) [DecidableEq N] [Infinite N] := freshExit (Weakening.result N)
 
@@ -125,7 +138,8 @@ theorem load_unit (x : Var Γ Addr) : (load (𝔸 := N) (Γ := .unit :: Γ) (.s 
   simp only [load, RTm.subst₁, RTm.subst, Tm.subst, Subst.cons, Subst.id, Subst.lift, Tm.up_pure, Tm.wk, Tm.ren]
   rfl
 
-theorem compare : E (.eqReg (.arr Data (freshExit (Weakening.result N)) .one) (issue N []) (Weakening.code N) .emp) := by
+theorem compare :
+    E (.eqReg (.arr Data (freshExit (Weakening.result N)) .one) (issue N []) (Weakening.code N) .emp) := by
   have hd : E (.eqReg (L₀ N).wk.wk (inspect N .z) (load .z) (Z N)) := by
     rw [← load_unit (N := N) (.z : Var [Addr, Addr] Addr)]
     refine .observeLaw (P := (points N .z).wk) ok .unit (load (.s .z))
