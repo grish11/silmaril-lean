@@ -27,11 +27,20 @@ def Policy.summary (policy : Policy) (alternatives : Info) : Info :=
 
 variable (T : Type) [HasShape T]
 
-/-- A heterogeneous provider can tabulate evidence at the variant's declared type. -/
+/-- A nominal alternative carries its own typed evidence. Only a declared
+field group has no independent classification. -/
 class ArmInfo where
-  child : (v : (shapeOf T).variants.Index) → HasPointerInfo ((shapeOf T).variants.type v)
+  evidence? : (v : (shapeOf T).variants.Index) → Option (HasPointerInfo ((shapeOf T).variants.type v))
 
-instance (priority := low) : ArmInfo T := ⟨fun _ => ⟨.unknown⟩⟩
+abbrev ArmInfo.grouped : ArmInfo T := ⟨fun _ => none⟩
+
+instance (priority := low) : ArmInfo T := ⟨fun _ => some ⟨.unknown⟩⟩
+
+instance (priority := low + 1) (R : Type) [StructLike R] : ArmInfo R := ArmInfo.grouped R
+
+abbrev ArmInfo.child {T : Type} [HasShape T] [arms : ArmInfo T] (v : (shapeOf T).variants.Index) :
+    HasPointerInfo ((shapeOf T).variants.type v) :=
+  (arms.evidence? v).getD ⟨.unknown⟩
 
 /-- Each entry is indexed by the actual declared field type. -/
 class Children where
@@ -102,7 +111,29 @@ def indirectPaths := paths T (· == .indirect)
 def eitherPaths := paths T Info.hasPointer
 def unknownPaths := paths T (· == .unknown)
 
-def stored : Info := c.policy.summary (variants T).summary
+/-- Ordered pointer-bearing payload fields with their effective classifications. -/
+def classifiedPaths : List (Path T × Info) :=
+  (eitherPaths T).map fun x => (x, o.info x.1 x.2)
+
+variable [arms : ArmInfo T]
+
+/-- Erased alternatives and grouped fields have no separate nominal slot. -/
+def nominal? (v : (shapeOf T).variants.Index) : Option Info :=
+  if c.policy.storesPayload then (arms.evidence? v).map (·.info) else none
+
+def NominalFree : Prop := ∀ v, (nominal? T v).getD .free = .free
+def NominalPointer : Prop := ∃ v, ((nominal? T v).getD .free).hasPointer
+
+def Info.withArm (fields : Info) : Option Info → Info
+  | none => fields
+  | some arm => (Fields.mk [arm, fields].get).summary
+
+/-- Count both descriptions of an independent arm, even on disagreement.
+A pointer in either one survives. Freedom requires both to be free. -/
+def alternatives : Fields (shapeOf T).variants.count :=
+  ⟨fun j => (variants T).info j |>.withArm (nominal? T ((shapeOf T).variants.fromFin j))⟩
+
+def stored : Info := c.policy.summary (alternatives T).summary
 
 instance (priority := low) : HasPointerInfo T := ⟨stored T⟩
 

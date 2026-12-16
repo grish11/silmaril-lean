@@ -61,14 +61,6 @@ theorem variants_indirect_iff :
   simp only [Fields.mem_either, variants, Fields.summary_ne_direct, false_or, fields_indirect_iff]
   exact ⟨fun ⟨j, h⟩ => ⟨_, h⟩, fun ⟨w, h⟩ => ⟨(shapeOf T).variants.toFin w, by rw [Slots.from_to]; exact h⟩⟩
 
-theorem stored_payloads_free (h : c.policy = .payloads) :
-    stored T = .free ↔ ∀ w j, o.info w j = .free := by
-  simpa [stored, h, Policy.summary] using variants_free_iff T
-
-theorem stored_payloads_indirect (h : c.policy = .payloads) :
-    stored T = .indirect ↔ ∃ w j, j ∈ either T w := by
-  simpa [stored, h, Policy.summary] using variants_indirect_iff T
-
 theorem Policy.tagged_free (tag x : Info) :
     (Policy.tagged tag).summary x = .free ↔ tag = .free ∧ x = .free := by
   cases tag <;> cases x <;> decide
@@ -77,16 +69,85 @@ theorem Policy.tagged_indirect (tag x : Info) :
     (Policy.tagged tag).summary x = .indirect ↔ tag.hasPointer ∨ x.hasPointer := by
   cases tag <;> cases x <;> decide
 
+theorem Info.withArm_free (x : Info) (a : Option Info) :
+    x.withArm a = .free ↔ x = .free ∧ a.getD .free = .free := by
+  cases a with
+  | none => simp [Info.withArm]
+  | some y => exact (Policy.tagged_free y x).trans and_comm
+
+theorem Info.withArm_hasPointer (x : Info) (a : Option Info) :
+    (x.withArm a).hasPointer ↔ x.hasPointer ∨ (a.getD .free).hasPointer := by
+  cases a with
+  | none => simp [Info.withArm]
+  | some y => cases x <;> cases y <;> decide
+
+theorem Info.withArm_singleton (x : Info) :
+    (Fields.mk (fun _ : Fin 1 => x)).summary.withArm (some x) = x.nested := by
+  cases x <;> rfl
+
+theorem grouped_payloads_free (h : c.policy = .payloads) :
+    @stored T _ c o (ArmInfo.grouped T) = .free ↔ ∀ w j, o.info w j = .free := by
+  unfold stored alternatives nominal?
+  rw [h]
+  exact variants_free_iff T
+
+variable [arms : ArmInfo T]
+
+omit o in
+theorem nominal_child {kind : Info} (h : nominal? T v = some kind) :
+    kind = (arms.child v).info := by
+  unfold nominal? at h
+  unfold ArmInfo.child
+  split at h <;> cases he : arms.evidence? v <;> simp_all
+
+theorem alternatives_free_iff : (alternatives T).summary = .free ↔
+    (∀ w j, o.info w j = .free) ∧ NominalFree T := by
+  simp only [← variants_free_iff, Fields.summary_free_iff, alternatives, Info.withArm_free, forall_and]
+  exact and_congr_right fun _ => ⟨fun h v => by rw [← (shapeOf T).variants.from_to v]; exact h _,
+    fun h _ => h _⟩
+
+theorem alternatives_indirect_iff : (alternatives T).summary = .indirect ↔
+    (∃ w j, j ∈ either T w) ∨ NominalPointer T := by
+  simp only [← variants_indirect_iff, Fields.summary_indirect_iff, Fields.mem_either,
+    ← Info.hasPointer_iff, alternatives, Info.withArm_hasPointer, exists_or]
+  exact or_congr_right ⟨fun ⟨_, h⟩ => ⟨_, h⟩, fun ⟨v, h⟩ => ⟨(shapeOf T).variants.toFin v, by rw [Slots.from_to]; exact h⟩⟩
+
+theorem stored_payloads_free (h : c.policy = .payloads) :
+    stored T = .free ↔ (∀ w j, o.info w j = .free) ∧ NominalFree T := by
+  simpa [stored, h, Policy.summary] using alternatives_free_iff T
+
+theorem stored_payloads_indirect (h : c.policy = .payloads) :
+    stored T = .indirect ↔ (∃ w j, j ∈ either T w) ∨ NominalPointer T := by
+  simpa [stored, h, Policy.summary] using alternatives_indirect_iff T
+
 theorem stored_tagged_free (tag : Info) (h : c.policy = .tagged tag) :
-    stored T = .free ↔ tag = .free ∧ ∀ w j, o.info w j = .free := by
-  rw [stored, h, Policy.tagged_free, variants_free_iff]
+    stored T = .free ↔ tag = .free ∧ (∀ w j, o.info w j = .free) ∧ NominalFree T := by
+  rw [stored, h, Policy.tagged_free, alternatives_free_iff]
 
 theorem stored_tagged_indirect (tag : Info) (h : c.policy = .tagged tag) :
-    stored T = .indirect ↔ tag.hasPointer ∨ ∃ w j, j ∈ either T w := by
+    stored T = .indirect ↔ tag.hasPointer ∨ (∃ w j, j ∈ either T w) ∨ NominalPointer T := by
   rw [stored, h, Policy.tagged_indirect]
-  simp only [Info.hasPointer_iff, Fields.summary_ne_direct, false_or, variants_indirect_iff]
+  simp only [Info.hasPointer_iff, Fields.summary_ne_direct, false_or, alternatives_indirect_iff]
 
 theorem stored_tagOnly (tag : Info) (h : c.policy = .tagOnly tag) : stored T = tag := by
   simp [stored, h, Policy.summary]
+
+theorem stored_free_slots (stores : c.policy.storesPayload) (h : stored T = .free) :
+    (∀ w j, o.info w j = .free) ∧ NominalFree T := by
+  cases hp : c.policy <;> first
+    | exact (stored_payloads_free T hp).mp h
+    | exact ((stored_tagged_free T _ hp).mp h).2 | simp [hp, Policy.storesPayload] at stores
+
+theorem stored_nonfree_of_nominal {kind : Info} (slot : nominal? T v = some kind)
+    (nonfree : kind ≠ .free) : stored T ≠ .free := by
+  have stores : c.policy.storesPayload := by unfold nominal? at slot; split at slot <;> simp_all
+  intro h
+  exact nonfree (by simpa [slot] using (stored_free_slots T stores h).2 v)
+
+/-- A nonfree child survives any number of ordinary by-value storage layers.
+Use the effective slot when a field override has been selected. -/
+theorem stored_nonfree_of_field (stores : c.policy.storesPayload) (nonfree : o.info v i ≠ .free) :
+    stored T ≠ .free :=
+  fun h => nonfree ((stored_free_slots T stores h).1 v i)
 
 end Silmaril.PointerMeta

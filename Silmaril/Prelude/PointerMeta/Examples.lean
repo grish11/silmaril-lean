@@ -94,6 +94,8 @@ instance : ArmInfo Choice := ⟨fun v => Children.child (T := Choice) v (0 : Fin
 example : (directPaths Choice).map (Path.ordinal Choice) = [(0, 0)] := by decide +kernel
 example : (indirectPaths Choice).map (Path.ordinal Choice) = [(1, 0)] := by decide +kernel
 example : (eitherPaths Choice).map (Path.ordinal Choice) = [(0, 0), (1, 0)] := by decide +kernel
+example : (classifiedPaths Choice).map (fun (x, kind) => (x.ordinal Choice, kind)) =
+    [((0, 0), .direct), ((1, 0), .indirect)] := by decide +kernel
 example : (eitherPaths Choice).Nodup := paths_nodup Choice _
 example : pointerInfo Choice = .indirect := by decide +kernel
 

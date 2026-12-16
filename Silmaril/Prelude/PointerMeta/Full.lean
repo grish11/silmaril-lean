@@ -67,8 +67,8 @@ abbrev Agrees (b : Binding (shapeOf T) t) (r : b.Providers p) [TagInfo (tagType?
   c.policy = policyOf b r ∧ ∀ j : Fin (shapeOf T).variants.count,
     let v := (shapeOf T).variants.fromFin j
     let arm := (armProvider b r v).map fun ref => ofTree Leaves.info ref.tree
-    (arm = none ∨ arm = some (arms.child v).info ∧
-      (arms.child v).info.nested = (fields T v).summary) ∧
+    arm = nominal? T v ∧
+    (arm = none ∨ (arms.child v).info.nested = (fields T v).summary) ∧
     ∀ k : Fin ((shapeOf T).fields v).count,
       let i := ((shapeOf T).fields v).fromFin k
       o.info v i = providerInfo b r v i
@@ -79,7 +79,7 @@ theorem Agrees.field {b : Binding (shapeOf T) t} {r : b.Providers p} [TagInfo (t
     o.info v i = providerInfo b r v i := by
   have hv := h.2.2.2.2 ((shapeOf T).variants.toFin v)
   dsimp only at hv; rw [Slots.from_to] at hv
-  simpa only [Slots.from_to] using hv.2 (((shapeOf T).fields v).toFin i)
+  simpa only [Slots.from_to] using hv.2.2 (((shapeOf T).fields v).toFin i)
 
 section Default
 

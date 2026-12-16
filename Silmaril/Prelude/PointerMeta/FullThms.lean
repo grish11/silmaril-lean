@@ -36,13 +36,18 @@ variable [Leaves ι] (T : Type) [HasShape T] [arms : ArmInfo T]
   [c : Children T] [Overrides T] [HasPointerInfo T]
   {b : Binding (shapeOf T) t} {r : b.Providers p} [e : TagInfo (tagType? b)]
 
+theorem Agrees.nominal (h : Agrees T b r) (v : (shapeOf T).variants.Index) :
+    (armProvider b r v).map (fun ref => ofTree Leaves.info ref.tree) = nominal? T v := by
+  have hv := (h.2.2.2.2 ((shapeOf T).variants.toFin v)).1
+  rwa [Slots.from_to] at hv
+
 theorem Agrees.arm (h : Agrees T b r) (v : (shapeOf T).variants.Index)
     {ref : Provider ((shapeOf T).variants.type v) ι p} (selected : armProvider b r v = some ref) :
     ofTree Leaves.info ref.tree = (arms.child v).info ∧
       (arms.child v).info.nested = (fields T v).summary := by
-  have hv := (h.2.2.2.2 ((shapeOf T).variants.toFin v)).1
+  have hv := (h.2.2.2.2 ((shapeOf T).variants.toFin v)).2.1
   rw [Slots.from_to, selected] at hv
-  simpa using hv
+  exact ⟨nominal_child T v (by rw [← h.nominal T v, selected]; rfl), by simpa using hv⟩
 
 variable [PointerFree T]
 
@@ -55,7 +60,7 @@ theorem Agrees.payload_free (h : Agrees T b r) (stores : (policyOf b r).storesPa
     (v : (shapeOf T).variants.Index) : (fields T v).summary = .free := by
   rw [← h.2.2.2.1] at stores
   have hv := Policy.free_payload (h.2.1.symm.trans (PointerFree.free T)) stores
-  exact (fields_free_iff T v).mpr ((variants_free_iff T).mp hv v)
+  exact (fields_free_iff T v).mpr (((alternatives_free_iff T).mp hv).1 v)
 
 theorem Agrees.arm_free (h : Agrees T b r) (v : (shapeOf T).variants.Index)
     {ref : Provider ((shapeOf T).variants.type v) ι p} (selected : armProvider b r v = some ref) :

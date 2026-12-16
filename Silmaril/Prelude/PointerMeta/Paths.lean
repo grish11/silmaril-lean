@@ -44,11 +44,19 @@ theorem paths_empty_iff :
   simp only [List.eq_nil_iff_forall_not_mem, mem_paths]
   exact ⟨fun h hp v i hi => h ⟨v, i⟩ ⟨hp, hi⟩, fun h x hx => h hx.1 x.1 x.2 hx.2⟩
 
-theorem stored_free_iff_paths :
-    stored T = .free ↔ c.policy.tagInfo = .free ∧ eitherPaths T = [] ∧ unknownPaths T = [] := by
+@[simp] theorem mem_classifiedPaths (kind : Info) :
+    (x, kind) ∈ classifiedPaths T ↔ c.policy.storesPayload ∧
+      kind.hasPointer ∧ o.info x.1 x.2 = kind := by
+  simp [classifiedPaths, eitherPaths, List.mem_map, and_assoc]; grind
+
+theorem classifiedPaths_positions : (classifiedPaths T).map Prod.fst = eitherPaths T := by
+  simp [classifiedPaths, List.map_map, Function.comp_def]
+
+theorem stored_free_iff_paths [ArmInfo T] :
+    stored T = .free ↔ c.policy.tagInfo = .free ∧ eitherPaths T = [] ∧ unknownPaths T = [] ∧ NominalFree T := by
   cases h : c.policy <;>
     first | rw [stored_payloads_free T h] | rw [stored_tagged_free T _ h] | rw [stored_tagOnly T _ h]
   all_goals simp [h, Policy.tagInfo, Policy.storesPayload, eitherPaths, unknownPaths,
-    paths_empty_iff, Info.free_iff, forall_and]
+    paths_empty_iff, Info.free_iff, forall_and, and_assoc, NominalFree, nominal?]
 
 end Silmaril.PointerMeta

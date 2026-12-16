@@ -79,6 +79,7 @@ instance [Child Tag] : Children (Packet Tag Arm) :=
     policyOf (bindingOf (Packet Tag Arm)) CTypeLike.providers⟩
 
 -- Missing independent metadata cannot be reconstructed from the payload field.
+example : pointerInfo (Cell (Packet UInt32 UInt64)) = .unknown := rfl
 example : ¬Full (Packet UInt32 UInt64) CScalar := by decide +kernel
 example : ¬FullIn abi (Packet UInt32 UInt64) CScalar := of_decide_eq_false rfl
 
@@ -99,6 +100,30 @@ example : ¬PointerFree (Status Word) := by decide +kernel
 example : ¬PointerFree (Packet Handle UInt64) := by decide +kernel
 example : ¬PointerFree (Packet Word UInt64) := by decide +kernel
 
+-- The nominal arm contributes even if its independent tree looks like a free field.
+example : pointerInfo (Packet UInt32 Handle) = .indirect := rfl
+example : pointerInfo (Packet UInt32 Word) = .unknown := rfl
+example : pointerInfo (Packet Word Handle) = .indirect := rfl
+example : pointerInfo (Packet Handle Word) = .indirect := rfl
+example : pointerInfo (Cell (Status Handle)) = .indirect := rfl
+example : pointerInfo (Cell (Status Word)) = .unknown := rfl
+example : (indirectPaths (Cell (Packet UInt32 Handle))).length = 1 := by decide +kernel
+example : (unknownPaths (Cell (Packet UInt32 Word))).length = 1 := by decide +kernel
+example : ¬Full (Cell (Packet UInt32 Handle)) CScalar := by decide +kernel
+example : ¬FullIn abi (Cell (Packet UInt32 Word)) CScalar := of_decide_eq_false rfl
+example : ¬PointerFree (Cell (Vector (Packet UInt32 Handle) 2)) := by decide +kernel
+example : ¬PointerFree (Cell (Vector (Packet UInt32 Word) 2)) := by decide +kernel
+example : PointerFree (Cell (Vector (Packet UInt32 Word) 0)) := inferInstance
+
+section WrongGrouping
+
+local instance : ArmInfo (Packet UInt32 UInt64) := ArmInfo.grouped _
+
+example : ¬Full (Packet UInt32 UInt64) CScalar := by decide +kernel
+example : ¬FullIn abi (Packet UInt32 UInt64) CScalar := of_decide_eq_false rfl
+
+end WrongGrouping
+
 -- Even a policy chosen entirely from the integer tree has to pass the typed checks.
 section TreeOnly
 
@@ -111,7 +136,7 @@ local instance : Children (Packet Tag Arm) :=
 
 example : PointerFree (Status Handle) := inferInstance
 example : PointerFree (Packet Handle UInt64) := inferInstance
-example : PointerFree (Packet UInt32 Handle) := inferInstance
+example : ¬PointerFree (Packet UInt32 Handle) := by decide +kernel
 example : ¬Full (Status Handle) CScalar := by decide +kernel
 example : ¬FullIn abi (Status Handle) CScalar := of_decide_eq_false rfl
 example : ¬Full (Status Word) CScalar := by decide +kernel
