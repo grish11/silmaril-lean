@@ -43,7 +43,7 @@ structure Effect (D : Dialect.{0,0} V PUnit) where
   output : Row V
   op : D input output
 
-abbrev sig (D : Dialect.{0,0} V PUnit) : SSA.Sig :=
+def sig (D : Dialect.{0,0} V PUnit) : SSA.Sig :=
   ⟨AtomSort V, Wiring V, Effect D, Wiring.src, Wiring.trg, fun f => packet f.input, fun f => outcome f.output⟩
 
 def action (M : Model D) :
