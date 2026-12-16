@@ -135,6 +135,55 @@ theorem admits_iff (hs : Interface mi n base bodies reg s) (q : Request) :
       cases enabled rfl
       exact ⟨_, hs.init.1, _, _, _, hs.init.2, Module.Export.reset.expand, .nil⟩
 
+theorem repeated_init_iff (bind : Initializer mi n base true s) {ready : Bool}
+    (table : Register.Rep s mi n ready) (k : Nat) {rs : List Reply} :
+    Session.Run (Call P host mi) s (List.replicate (k + 1) Cmd.initialize.encode) t rs ↔
+      t = Register.installed s mi n ∧ rs = List.replicate (k + 1) (.done (ForthEngine.Run.status 0)) := by
+  have one := fun {s t : Store H} {r : Reply} {b : Bool} (h : Initializer mi n base true s)
+      (ht : Register.Rep s mi n b) =>
+    show Call P host mi s Cmd.initialize.encode t r ↔
+      t = Register.installed s mi n ∧ r = .done (ForthEngine.Run.status 0) from
+      init_iff h (fun _ => ⟨_, ht⟩)
+  induction k generalizing s ready rs with
+  | zero =>
+    constructor
+    · intro h
+      cases h with
+      | cons first tail =>
+        cases tail
+        obtain ⟨rfl, rfl⟩ := (one bind table).mp first
+        exact ⟨rfl, rfl⟩
+    · rintro ⟨rfl, rfl⟩
+      exact .cons ((one bind table).mpr ⟨rfl, rfl⟩) (.nil _)
+  | succ k ih =>
+    have rest := fun {rs : List Reply} => ih
+      (show Initializer mi n base true (Register.installed s mi n) from bind) table.install (rs := rs)
+    constructor
+    · intro h
+      rw [List.replicate_succ] at h
+      cases h with
+      | cons first tail =>
+        obtain ⟨rfl, rfl⟩ := (one bind table).mp first
+        obtain ⟨eq, rfl⟩ := rest.mp tail
+        exact ⟨eq.trans table.idempotent, List.replicate_succ.symm⟩
+    · rintro ⟨eq, rfl⟩
+      rw [List.replicate_succ (n := k + 1), List.replicate_succ (n := k + 1)]
+      exact .cons ((one bind table).mpr ⟨rfl, rfl⟩)
+        (rest.mpr ⟨eq.trans table.idempotent.symm, rfl⟩)
+
+theorem malformed_iff (hs : Interface mi n base bodies reg s) {q : Request}
+    (bad : ¬ ∃ c : Cmd, q = c.encode) :
+    Call P host mi s q t r ↔ t = s ∧ r = .rejected := by
+  have no : ¬ ∃ a, Admitted mi s q a := fun ⟨_, h⟩ =>
+    bad (covered hs.resident.installed hs.names hs.init h)
+  constructor
+  · intro h
+    cases h with
+    | reject _ => exact ⟨rfl, rfl⟩
+    | invoke ok _ => exact (no ⟨_, ok⟩).elim
+  · rintro ⟨rfl, rfl⟩
+    exact .reject no
+
 theorem engine_exact {basic : Transition S Step.Basic Result} {enable : S → S}
     (hh : host = noHost ∨ HostOk host) (code : Loops n bodies)
     (abi : ∀ {x s}, repr x s → Interface mi n base bodies reg s)

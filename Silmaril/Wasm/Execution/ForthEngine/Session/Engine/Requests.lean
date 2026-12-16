@@ -31,6 +31,18 @@ theorem Interface.admits_iff (hs : Interface mi n base bodies reg s) (q : Reques
     (∃ a, Admitted mi s q a) ↔ ∃ c : Cmd, q = c.encode ∧ (c = .initialize → reg = true) :=
   Proofs.admits_iff hs q
 
+/-- Positive repetitions all return zero, changing the private table only once. -/
+theorem repeated_init_iff (bind : Initializer mi n base true s) {ready : Bool}
+    (table : Register.Rep s mi n ready) (k : Nat) {rs : List Reply} :
+    Session.Run (Call P host mi) s (List.replicate (k + 1) Cmd.initialize.encode) t rs ↔
+      t = Register.installed s mi n ∧ rs = List.replicate (k + 1) (.done (ForthEngine.Run.status 0)) :=
+  Proofs.repeated_init_iff bind table k
+
+theorem Interface.malformed_iff (hs : Interface mi n base bodies reg s) {q : Request}
+    (bad : ¬ ∃ c : Cmd, q = c.encode) :
+    Call P host mi s q t r ↔ t = s ∧ r = .rejected :=
+  Proofs.malformed_iff hs bad
+
 /-- Arbitrary client requests, including wrong names, arities and types. -/
 theorem client_exact (names : Names mi)
     (bind : ∀ {x s}, repr x s → Module.Installed s mi n base bodies ∧ Initializer mi n base reg s)

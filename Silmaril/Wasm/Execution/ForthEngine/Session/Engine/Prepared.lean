@@ -16,6 +16,9 @@ open Core
 functions and memory. Registered slots start null. -/
 structure Prepared {H : Type} (b : Bounds) (ws : Words.Table) (reg : Bool) (pages : Option Nat)
     (s : Store H) (as : List Nat) (ready : Entry.Ready H) : Prop where
+  bounds : b.valid
+  width : ws.length + 10 ≤ 2 ^ 32
+  limit : pages.getD 65536 ≤ 65536
   allocated : Module.Allocated s ready.store ready.instance_ as ws (Module.bodies b ws reg)
     (Module.extra ws.length reg pages)
   abi : Interface ready.instance_ ws.length s.funcs.length (Module.bodies b ws reg) reg ready.store

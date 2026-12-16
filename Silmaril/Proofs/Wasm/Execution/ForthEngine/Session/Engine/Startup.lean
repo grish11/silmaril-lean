@@ -52,7 +52,9 @@ theorem prepared (hb : Module.build b ws reg pages = .ok m)
     | true =>
       exact Register.initializer_bound al (Words.resolveAll?_iff.mp words).length_eq.symm
         ((Module.build_width hb).2 rfl) rfl rfl
-  refine ⟨al, ⟨⟨al.installed, h.after⟩, names al.exports, bind⟩, al.words words, ?_, ?_,
+  have cfg := Module.checkConfig_iff.mp (Module.build_iff.mp hb).1
+  refine ⟨cfg.1, (Module.build_width hb).1, cfg.2.1.2, al,
+    ⟨⟨al.installed, h.after⟩, names al.exports, bind⟩, al.words words, ?_, ?_,
     Module.initial_rep pages⟩
   · rintro rfl
     exact Module.ready_registered hb h.initialized
