@@ -3,6 +3,9 @@ module
 public import Silmaril.Prelude.ByteStruct.Thms
 public meta import Lean.Elab.SyntheticMVars
 public meta import Lean.Meta.Instances
+public meta import Lean.Meta.Constructions
+public meta import Lean.Meta.Constructions.CtorIdx
+public meta import Lean.Meta.Constructions.CtorElim
 
 /-! Derive executable, certified layouts from the direct fields of a Lean structure.
 Import this module where the attributes are used. Runtime clients can use
@@ -14,7 +17,8 @@ open Lean Meta Elab
 
 namespace Silmaril.ByteStruct.Derive
 
-syntax byteStructOption := &"packed" <|> &"dynamic" <|> (&"layout" "=" term:max)
+syntax fieldTagName := &"tags" "=" ident
+syntax byteStructOption := &"packed" <|> &"dynamic" <|> (&"layout" "=" term:max) <|> fieldTagName
 syntax (name := bytestruct) "bytestruct" (ppSpace byteStructOption)* : attr
 syntax (name := c_struct) "c_struct" (ppSpace byteStructOption)* : attr
 
@@ -22,6 +26,7 @@ private structure Options where
   dynamic : Bool := false
   packed : Bool := false
   layout? : Option Term := none
+  tags? : Option Name := none
 
 private def options (stx : Syntax) : CoreM Options := do
   let mut opts : Options := {}
@@ -33,6 +38,9 @@ private def options (stx : Syntax) : CoreM Options := do
     | `(byteStructOption| packed) =>
       if opts.packed then throwErrorAt arg "duplicate packed option"
       opts := { opts with packed := true }
+    | `(byteStructOption| tags = $suffix:ident) =>
+      if opts.tags?.isSome then throwErrorAt arg "duplicate tags option"
+      opts := { opts with tags? := some suffix.getId }
     | `(byteStructOption| layout = $layout:term) =>
       if opts.layout?.isSome then throwErrorAt arg "duplicate layout option"
       opts := { opts with layout? := some layout }
@@ -258,6 +266,38 @@ private def reflectFields (r : Record) : MetaM Expr := do
   discard <| emit r `instStructLike (← mkAppM ``ReflectedField.structLike #[ms]) true
   pointerChildren r ms fields
   return ms
+
+/-- Field tags identify positions across specializations. The family key retains
+the original parameters, including those on which the field types depend. -/
+private def fieldTags (r : Record) (suffix : Name) : MetaM Unit := do
+  let tag := r.name ++ suffix
+  let key := r.name ++ `FieldFamily
+  for name in [tag, key] do
+    if (← getEnv).contains name then
+      throwError "byte structure name '{privateToUserName name}' already exists"
+  if tag == key then throwError "tag type name must differ from FieldFamily"
+  let ind ← getConstInfoInduct r.name
+  let keyType := ind.type.instantiateLevelParams ind.levelParams (ind.levelParams.map fun _ => .zero)
+  let ty := mkConst tag
+  let ctors := r.fields.toList.map fun f => { name := tag ++ f.name, type := ty : Constructor }
+  addDecl (.inductDecl [] ind.numParams [{ name := key, type := keyType, ctors := [] }] false)
+  addDecl (.inductDecl [] 0 [{ name := tag, type := mkSort 1, ctors }] false)
+  mkCasesOn tag
+  compileDecls #[tag]
+  mkRecOn tag
+  mkCtorIdx tag
+  mkCtorElim tag
+  Lean.mkNoConfusion tag
+  let base := { r with params := #[] }
+  let tags := ctors.map fun ctor => mkConst ctor.name
+  let fin := mkApp (mkConst ``Fin) (mkNatLit tags.length)
+  let toFin ← withLocalDeclD `t ty fun t => do
+    let indices := r.fields.map fun f => mkConst (r.name ++ `field ++ f.name)
+    let motive := mkLambda `t .default ty fin
+    mkLambdaFVars #[t] (mkAppN (mkConst (mkCasesOnName tag) [1]) (#[motive, t] ++ indices))
+  discard <| emit base `fieldIndex toFin
+  let fromFin ← mkAppM ``List.get #[← mkListLit ty tags]
+  discard <| emit base `fieldAt fromFin (bodyType? := some (← mkArrow fin ty))
 
 private def withMatches (r : Record) (abi : Expr) (types : List Expr)
     (k : Record → MetaM Unit) : MetaM Unit := do
@@ -508,6 +548,7 @@ private def hasCCodecs (r : Record) : MetaM Bool := do
 private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKind) : CoreM Unit := do
   unless kind == .global do throwError "byte structure attributes must be global"
   let opts ← options stx
+  if !c && opts.tags?.isSome then throwError "tags requires c_struct"
   if c && opts.dynamic then throwError "C records require fixed-width fields"
   MetaM.run' <| Term.TermElabM.run' <| withRecord name c fun r => do
     let profile ← match opts.layout? with
@@ -522,6 +563,7 @@ private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKi
       discard <| emit { r with params := #[] } (`field ++ r.fields[i].name) (toExpr i)
     if c then
       let ms ← reflectFields r
+      fieldTags r (opts.tags?.getD `FieldTag)
       require r (r.fields.toList.map fun f => (f, mkAppM ``CLayout.HasType #[f.type])) fun r => do
         let layouts ← cRecord r opts.packed profile ms
         if ← hasCCodecs r then deriveBytes r (some layouts) opts profile
