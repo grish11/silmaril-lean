@@ -106,4 +106,22 @@ example (i n : ℕ) : (countdown.iterate.val i n).Nonempty ↔ i = 0 := by
 example : IsEmpty (∀ X Y, (X ⟶ (total ℕ).lifting.obj (Y ⊕ₒ X)) → (X ⟶ (total ℕ).lifting.obj Y)) :=
   total_no_dagger (0 : ℕ)
 
+open scoped TwoCells
+
+/-- The same finite heap that admits separating conjunction need not
+admit separating implication. -/
+example (P Q : Set (AssertionPowerset.Heap Bool Nat.Partrec.Code))
+    (h : P ∈ enumerable _) (k : Q ∈ enumerable _) :
+    SSA.SepAlg.star P Q ∈ enumerable _ ∧
+      AssertionPowerset.wand Set.univ TwoCells.bounded ∉ enumerable _ :=
+  ⟨enumerable_star TwoCells.join_primrec.computablePred.to_re h k, TwoCells.wand_not_enumerable⟩
+
+/-- A semidecidable transition suffices for a closed loop invariant
+even though the family of semidecidable tests lacks countable closure. -/
+example {X Y : Type} [Primcodable X] [Primcodable Y] (f : X → Set (Y ⊕ X))
+    (hf : REPred (fun p : X × (Y ⊕ X) => p.2 ∈ f p.1))
+    {P : Set X} {Q : Set Y} (hq : Qᶜ ∈ enumerable Y) (h : P ⊆ liberal (runs f) Q) :
+    ∃ I : Set X, Iᶜ ∈ enumerable X ∧ P ⊆ I ∧ I ⊆ liberal f (exits Q I) :=
+  (liberal_iff_invariant (observable_effective_loop f hf) hq).mp h
+
 end Silmaril.SSA.AssertionSigma
