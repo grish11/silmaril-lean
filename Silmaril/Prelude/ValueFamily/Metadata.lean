@@ -63,4 +63,16 @@ theorem UniqueAt.same {α β : Type _} {key : α → Option β} {s t : α}
   obtain ⟨_, ht, uniq⟩ := h
   exact uniq s (eq.trans ht)
 
+/-- A name can address one tag even in an infinite family with duplicates elsewhere. -/
+structure NameRef [Labels F] (name : String) where
+  tag : Tag F
+  named : label? F tag = some name
+  unique : ∀ s, label? F s = some name → s = tag
+
+theorem NameRef.ordinal_iff [Labels F] [Ordered F] {n : String} (r : NameRef F n)
+    (i : Fin (Ordered.count F)) : label? F (fromFin F i) = some n ↔ i = toFin F r.tag := by
+  constructor
+  · exact fun h => (Ordered.to_from i).symm.trans (congrArg (toFin F) (r.unique _ h))
+  · intro h; subst i; simpa only [fromFin, toFin, Ordered.from_to] using r.named
+
 end Silmaril.ValueFamily

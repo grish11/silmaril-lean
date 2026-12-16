@@ -38,8 +38,14 @@ end
 class CheckTag (T F : Type _) [Family F] (t : Tag F) where
   check : T → Bool
 
-instance (priority := low) [GetTag T F] [DecidableEq (Tag F)] (t : Tag F) : CheckTag T F t :=
+instance (priority := low) CheckTag.ofGetTag [GetTag T F] [DecidableEq (Tag F)] (t : Tag F) : CheckTag T F t :=
   ⟨fun x => decide (getTag F x = t)⟩
+
+/-- The canonical test compares with the reported tag. Constructor agreement
+additionally requires LawfulTag. Custom per-tag tests need their own evidence. -/
+theorem CheckTag.ofGetTag_iff [GetTag T F] [DecidableEq (Tag F)] (t : Tag F) (x : T) :
+    (ofGetTag (T := T) (F := F) t).check x = true ↔ getTag F x = t := by
+  exact decide_eq_true_iff
 
 theorem KnownArm.injective [Union T F] [k : KnownArm T F] (t : Tag F) {a b : El F t}
     (h : (inject F t a : T) = inject F t b) : a = b :=

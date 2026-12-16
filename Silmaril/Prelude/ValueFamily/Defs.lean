@@ -50,6 +50,9 @@ class ProjectFieldTo (T : Type w) (F : Type k) [Family F] (t : Tag F) (U : Type 
 abbrev ProjectField (T : Type w) (F : Type k) [Family F] (t : Tag F) :=
   ProjectFieldTo T F t (El F t)
 
+abbrev projectField (F : Type k) [Family F] (t : Tag F) [ProjectField T F t] (x : T) : El F t :=
+  ProjectFieldTo.project (F := F) t x
+
 class Intersection (T : Type w) (F : Type k) [Family F] where
   project : (t : Tag F) → T → El F t
 
@@ -78,6 +81,9 @@ class InjectVariantFrom (T : Type w) (F : Type k) [Family F] (t : Tag F) (U : Ty
 
 abbrev InjectVariant (T : Type w) (F : Type k) [Family F] (t : Tag F) :=
   InjectVariantFrom T F t (El F t)
+
+abbrev injectVariant (F : Type k) [Family F] (t : Tag F) [InjectVariant T F t] (a : El F t) : T :=
+  InjectVariantFrom.inject (F := F) t a
 
 /-- Constructors may have overlapping images. -/
 class Union (T : Type w) (F : Type k) [Family F] where
