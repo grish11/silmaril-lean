@@ -2,6 +2,8 @@ module
 
 public import Silmaril.SSA.PoolBisim.Defs
 public import Silmaril.SSA.Krishnaswami.Conc.EqPoolBridgeFin.Thms
+public import Silmaril.SSA.Krishnaswami.Thread.TEqRefl.Thms
+import Silmaril.Proofs.SSA.PoolBisim.Refine
 import Silmaril.Proofs.SSA.PoolBisim.All
 
 /-!
@@ -40,6 +42,81 @@ omit [MulAction (FinPerm 𝔸) E.Q] [∀ k, Nominal 𝔸 (S.Arg k)] [Nominal �
 theorem PoolBisim.observations_subset_iff : observations M sem E D σ q ⊆ observations M sem E D τ q ↔
     PoolLe M sem E D σ τ q :=
   PoolBisim.Proofs.observations_subset
+
+/-! ## Typed refinement (P8) -/
+
+namespace Machine
+
+variable {Q' : Finset 𝔸 → Set (X × Part 𝔸 W Fml)} {Sp' : Finset 𝔸 → Set (Part 𝔸 W Fml)}
+  {c' : Tree (thrSigF 𝔸 Fml S).R X}
+
+/-- Reflexivity on safe trees with precise locks and monotone postconditions. -/
+theorem TRef.refl (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (hsemL : ∀ φ p, p ∈ sem φ → LocksPrecise sem p) (hQ : Monotone Q) (hSp : Monotone Sp)
+    (hp : supp p ⊆ D) (hL : LocksPrecise sem p) (hs : M.SafeD sem Q Sp D c p) :
+    M.TRef sem Q Sp D c c p :=
+  (TEq.refl hI hW hsemL hQ hSp hp hL hs).tRef
+
+/-- Preserve refinement when more names are known and the postconditions are weakened. -/
+theorem TRef.weaken {Q' : Finset 𝔸 → Set (X × Part 𝔸 W Fml)}
+    {Sp' : Finset 𝔸 → Set (Part 𝔸 W Fml)} {D' : Finset 𝔸} (h : M.TRef sem Q Sp D c c' p)
+    (hD : D ⊆ D') (hQ : ∀ D₁ D₂, D₁ ⊆ D₂ → Q D₁ ⊆ Q' D₂)
+    (hSp : ∀ D₁ D₂, D₁ ⊆ D₂ → Sp D₁ ⊆ Sp' D₂) : M.TRef sem Q' Sp' D' c c' p :=
+  PoolBisim.Proofs.ref_weaken h hD hQ hSp
+
+/-- Transport a refinement along a finite permutation, including its postconditions. -/
+theorem TRef.smul (hE : M.Equivariant)
+    (hsem : ∀ (π : FinPerm 𝔸) (φ : Fml) (p : Part 𝔸 W Fml), p ∈ sem φ → π • p ∈ sem (π • φ))
+    (π : FinPerm 𝔸)
+    (hQ : ∀ D₁ y, y ∈ Q D₁ → π • y ∈ Q' (D₁.map π.toEmbedding))
+    (hSp : ∀ D₁ y, y ∈ Sp D₁ → π • y ∈ Sp' (D₁.map π.toEmbedding))
+    (h : M.TRef sem Q Sp D c c' p) :
+    M.TRef sem Q' Sp' (D.map π.toEmbedding) (π • c) (π • c') (π • p) :=
+  PoolBisim.Proofs.ref_smul hE hsem π hQ hSp h
+
+/-- A common thread action preserves refinement at every result and split,
+including fresh names and both continuations of a fork. -/
+theorem TRef.thr {k : ThrKind.{u}} {v : ThrKind.ArgF 𝔸 Fml k}
+    {κ κ' : ThrKind.Ret 𝔸 k → Tree (thrSigF 𝔸 Fml S).R X} (hp : supp p ⊆ D)
+    (hs : M.SafeD sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ) p)
+    (hs' : M.SafeD sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ') p)
+    (hκ : ∀ G, D ⊆ G → NodeRel sem (M.TRef sem) Q Sp G k v κ κ' p) :
+    M.TRef sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ)
+      (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ') p :=
+  PoolBisim.Proofs.ref_thr hp hs hs' hκ
+
+/-- Related continuations remain related with more names known. -/
+theorem TRef.nodeRel_weaken (hQ : Monotone Q) (hSp : Monotone Sp) {G G₂ : Finset 𝔸}
+    {k : ThrKind.{u}} {v : ThrKind.ArgF 𝔸 Fml k}
+    {κ κ' : ThrKind.Ret 𝔸 k → Tree (thrSigF 𝔸 Fml S).R X} (hG : G ⊆ G₂)
+    (h : NodeRel sem (M.TRef sem) Q Sp G k v κ κ' p) :
+    NodeRel sem (M.TRef sem) Q Sp G₂ k v κ κ' p := fun r m G₂' p' hg => by
+  obtain ⟨G', hG', hg'⟩ := hg.anti hG
+  exact (h r m G' p' hg').weaken hG' (m.post_sub fun _ _ h => hQ h)
+    (m.stop_sub sem fun _ _ h => hSp h)
+
+/-- For monotone postconditions it suffices to check continuations at the initial names. -/
+theorem TRef.thr' (hQ : Monotone Q) (hSp : Monotone Sp) {k : ThrKind.{u}}
+    {v : ThrKind.ArgF 𝔸 Fml k} {κ κ' : ThrKind.Ret 𝔸 k → Tree (thrSigF 𝔸 Fml S).R X}
+    (hp : supp p ⊆ D)
+    (hs : M.SafeD sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ) p)
+    (hs' : M.SafeD sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ') p)
+    (hκ : NodeRel sem (M.TRef sem) Q Sp D k v κ κ' p) :
+    M.TRef sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ)
+      (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ') p :=
+  TRef.thr hp hs hs' fun _ hG => TRef.nodeRel_weaken hQ hSp hG hκ
+
+/-- On safe machine trees, nominal first-segment refinement gives typed refinement. -/
+theorem TRef.thrF (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    {c c' : Tree S.R X} (hp : supp p ⊆ D) (hc : Supports (↑D : Set 𝔸) c)
+    (hc' : Supports (↑D : Set 𝔸) c')
+    (hs : M.SafeD sem Q Sp D (Tree.thrF c) p) (hs' : M.SafeD sem Q Sp D (Tree.thrF c') p)
+    (href : M.RefNom D c c' p.1) : M.TRef sem Q Sp D (Tree.thrF c) (Tree.thrF c') p :=
+  PoolBisim.Proofs.ref_thrF hE hI hW hp hc hc' hs hs' href
+
+end Machine
+
+/-! ## Open pools -/
 
 include hW hM hE hI hsem
 
