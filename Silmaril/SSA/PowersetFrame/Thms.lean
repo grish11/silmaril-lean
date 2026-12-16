@@ -2,14 +2,16 @@ module
 
 public import Silmaril.SSA.PowersetFrame.Defs
 public import Silmaril.SSA.PowersetNormal.Lift
+public import Silmaril.SSA.AssertionPowerset.Limits.Thms
 import Silmaril.Proofs.SSA.PowersetFrame.Elimination
+import Silmaril.Proofs.SSA.PowersetFrame.Limits
 import Silmaril.Proofs.SSA.PowersetFrame.Soundness
 
 /-!
 # Admissibility of framing in finite powerset derivations
 
 New proofs of Neel Krishnaswami's `notes/lab-assertions-powerset.md`
-§7.1 (S5). See NOTICES/KrishnaswamiSSA. The logic uses all predicates
+§7.1 (S5, S8–9). See NOTICES/KrishnaswamiSSA. The logic uses all predicates
 and valid entailments. The signature equations must permit framing.
 -/
 
@@ -53,6 +55,8 @@ theorem lift_lab (G : Ghosts C) (e : LEqv t s) (d : Typing C t U Q) :
     Free C (fun _ _ _ _ => False) false t s U Q :=
   remove G (fun _ _ _ _ _ a => a) (PowersetNormal.lift_lab G e d)
 
+section Soundness
+
 variable (ok : ∀ {I Γ L} (a b : Reg S Γ L) (W : Pred C I Γ .reg) R,
   Ax a b W R → fromSchemas C A a b W R)
 
@@ -68,5 +72,23 @@ theorem Free.specialize (e : Free C Ax effects t s U Q) (i : I) (γ : C.Env Γ) 
 theorem Free.sound (cv : C.Valid) (av : C.Models A) (e : Free C Ax effects t s U Q) :
     ∀ i, C.Equivalent t s (U i) (Q i) :=
   fun i γ x => Spec.eqder_sound cv av (e.specialize ok i γ x)
+
+end Soundness
+
+open AssertionPowerset.Limits
+
+/-- S9 with one finite effectful simulation, trivial contracts and no
+additional signature equations. The body goes straight to the back edge. -/
+theorem simulation_not_conservative :
+    Free (spec Set.univ) (fun _ _ _ _ => False) true (I := Unit)
+      spin (perform.ssubst spin) ⊤ ⊤ ∧ ¬ LEqv spin (perform.ssubst spin) :=
+  ⟨Proofs.simulation, Limits.sim_not_conservative.2⟩
+
+/-- Even the pure fragment can rewrite two syntactically different
+constants when the oracle knows their values coincide. -/
+theorem rewrite_not_conservative :
+    Free (spec Set.univ) (fun _ _ _ _ => False) false (I := Unit)
+      (jump false) (jump true) ⊤ ⊤ ∧ ¬ LEqv (jump false) (jump true) :=
+  ⟨Proofs.rewriting, Limits.rewrite_not_conservative.2⟩
 
 end Silmaril.SSA.PowersetFrame
