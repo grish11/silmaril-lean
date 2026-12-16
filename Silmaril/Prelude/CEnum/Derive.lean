@@ -147,6 +147,11 @@ private def tableInstance (name kind : Name) (tags : List Expr) (values : Array 
   install (name ++ `instCoeCode) (← mkAppM ``Coe.mk #[encode])
   let rank ← mkAppOptM ``CLayout.HasType.ty #[some (mkConst kind), none]
   install (name ++ `instHasType) (mkApp2 (mkConst ``CLayout.HasType.mk) ty rank)
+  let identity := mkApp (mkConst ``id [1]) ty
+  let inv ← reflexive ty
+  let stored ← mkAppOptM ``Stored.mk
+    #[some ty, none, none, none, some identity, some inv, some inv, some (← mkEqRefl rank)]
+  install (name ++ `instStored) stored
   if flags then flagsInstance name kind width tags encode table proof
 
 /-- Ignore constructor fields, including dependent and implicit fields. -/

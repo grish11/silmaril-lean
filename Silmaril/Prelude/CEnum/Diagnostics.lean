@@ -82,6 +82,10 @@ private inductive Hidden where | a (x : Nat) | b
 inductive Implicit where | a (x : Nat) | b
 
 def sameHidden (x y : Hidden.Tag) : Bool := decide (x = y)
+def hiddenIndex (x : Hidden) : Fin 2 := CEnum.variant x
+def implicitName (i : Fin 2) : String := CEnum.nameAt Implicit i
+example : hiddenIndex (.a 17) = 0 := rfl
+example : implicitName 1 = "b" := rfl
 def sameImplicit (x y : Implicit.Tag) : Bool := decide (x = y)
 
 example : sameHidden Hidden.Tag.a Hidden.Tag.a = true := by decide
@@ -178,6 +182,18 @@ attribute [c_enum UInt8 (a = 1, b = 2)] Late
 #check_failure Late.instCEnum
 end
 
+-- The final source ordinal collides after its tag and all other instances exist.
+public inductive Conflict where | a (x : Nat) | b
+public def Conflict.instOrdinal := 17
+
+#guard_msgs (drop error) in
+attribute [c_enum UInt8 (a = 1, b = 2)] Conflict
+#check_failure Conflict.Tag
+#check_failure Conflict.Tag.instStored
+#check_failure Conflict.instCEnum
+#check_failure Conflict.instCoeTag
+example : Conflict.instOrdinal = 17 := rfl
+
 end Silmaril.CEnum.Diagnostics
 
 namespace NestedNames
@@ -198,6 +214,9 @@ attribute [c_enum UInt8 (b = 31, «a.b» = 2)] Payload
 attribute [c_enum UInt8 («a.b» = 2, c.b = 7, a.b = 31)] Payload
 example (x : Nat) : (Payload.a.b x : Payload.Tag) = Payload.Tag.a.b := rfl
 example : CEnum.decode (T := Payload) (7 : UInt8) = some Payload.Tag.c.b := by decide
+example : CEnum.nameAt Payload (0 : Fin 3) = "a.b" := rfl
+example : CEnum.nameAt Payload (1 : Fin 3) = "c.b" := rfl
+example : CEnum.nameAt Payload (2 : Fin 3) = "«a.b»" := rfl
 example : (Payload.Tag.«a.b» : UInt8) = 2 := rfl
 
 inductive Solo where | a.b

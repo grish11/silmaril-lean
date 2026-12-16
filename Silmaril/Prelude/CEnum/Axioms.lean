@@ -22,6 +22,11 @@ example : Late := Late.b
 #check_failure Late.Tag
 #check_failure Late.Tag.instCEnum
 #check_failure Late.instCEnum
+#check_failure Conflict.Tag
+#check_failure Conflict.Tag.instOrdinal
+#check_failure Conflict.instCEnum
+#check_failure Conflict.instCoeTag
+example : Nat := Conflict.instOrdinal
 
 example : True := by
   fail_if_success have _ : CEnum T := inferInstance
@@ -36,6 +41,7 @@ run_cmd do
   let owners := [`Silmaril.Prelude.CEnum.Defs, `Silmaril.Prelude.CEnum.Flags,
     `Silmaril.Prelude.CEnum.Thms, `Silmaril.Prelude.CEnum.Equiv, `Silmaril.Prelude.CEnum.Examples,
     `Silmaril.Prelude.CEnum.LayoutRep, `Silmaril.Prelude.CEnum.LayoutRepTests,
+    `Silmaril.Prelude.CEnum.Reflection.Defs, `Silmaril.Prelude.CEnum.Reflection.Thms,
     `Silmaril.Prelude.CEnum.Diagnostics]
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut checked : Nat := 0

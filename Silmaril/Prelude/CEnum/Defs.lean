@@ -92,6 +92,14 @@ class Ordinal (T : Type u) [CEnum T] where
   tagAt_index (t : Tag T) : tagAt (index t) = t
   index_tagAt (i : Fin count) : index (tagAt i) = i
 
+/-- A stored closed enumeration has exactly the values of its tags and
+the C type of its codes. A payload projection alone supplies neither law. -/
+class Stored (T : Type) [CEnum T] [CLayout.HasType T] [CLayout.HasType (Code T)] where
+  restore : Tag T → T
+  restore_project (x : T) : restore (project x) = x
+  project_restore (t : Tag T) : project (restore t) = t
+  type_eq : CLayout.HasType.ty T = CLayout.HasType.ty (Code T)
+
 /-- The projected source and its stored tag share one enumeration. -/
 abbrev Ordinal.pullback {U : Type v} [o : Ordinal T] (f : U → T) :
     @Ordinal U (CEnum.pullback (inferInstanceAs (CEnum T)) f) :=
