@@ -66,4 +66,21 @@ theorem component_strength (Γ A : V) :
   erw [target_act, fwd_eq] at h
   exact h
 
+open scoped _root_.SSA
+
+theorem component_dagger {L : _root_.SSA.StrongElgotMonad V}
+    (e : M.Kd.Equiv L.toStrongMonad.toIndexedFreyd) (it : _root_.SSA.IterOn M.Kd)
+    (pres : ∀ {Γ X Y : V} (g : M.Kd.Hom (Γ ⊗ X) (Y ⊕ₒ X)),
+      e.fwd (it.iter g) = L.toIndexedElgotFreyd.iter (e.fwd g))
+    (f : M.Kd.Hom A (B ⊕ₒ A)) :
+    (withIteration M it).dagger f ≫ component e B =
+      L.dagger (f ≫ component e (B ⊕ₒ A)) := by
+  erw [← fwd_eq, ← fwd_eq]
+  change e.fwd (M.Kd.reidx (lift (toUnit A) (𝟙 A)) (it.iter (M.Kd.reidx (snd (𝟙_ V) A) f))) = _
+  rw [e.fwd_reidx, pres, e.fwd_reidx]
+  have h := L.toElgotFreyd.toIndexed_toElgotFreyd_dagger (e.fwd f)
+  erw [L.toElgotFreyd.toIndexed.toElgotFreyd_dagger, L.toStrongMonad.toFreyd_toIndexed_reidx,
+    L.toElgotFreyd_toIndexed_iter, L.toStrongMonad.toFreyd_toIndexed_reidx] at h
+  exact h
+
 end Silmaril.SSA.StrongIndexed.Proofs
