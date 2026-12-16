@@ -129,4 +129,15 @@ structure AlongReplay [Nominal A X] (E : Env A (WStore A V)) (c : Tree (raSig A 
   divAt : ∀ {D q q'}, (raW A V).ADivAt E D c h q q' → (raW A V).ADivAt E D d k q q'
   infs : ∀ {D q}, (raW A V).AInfs E D c h q → (raW A V).AInfs E D d k q
 
+/-- One round of a guarded loop. The payload and the next control
+state may depend on the input. An inl result leaves the loop. -/
+noncomputable def writeRound {Y : Type} (τ x : A) (v : X → V) (next : X → Y ⊕ X) (z : X) :
+    Tree (raSig A V).R (Y ⊕ X) :=
+  storeThen τ x (v z) (Tree.ret (next z))
+
+/-- The unoptimized round issues another write at the same location first. -/
+noncomputable def overwriteRound {Y : Type} (τ x : A) (b v : X → V) (next : X → Y ⊕ X) (z : X) :
+    Tree (raSig A V).R (Y ⊕ X) :=
+  storeThen τ x (b z) (writeRound τ x v next z)
+
 end Silmaril.SSA.RAMovingFrame

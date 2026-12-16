@@ -79,4 +79,29 @@ theorem expand_related {C : Clock A} (e : Tracks C h.val k.val) (hd : Tree.FinSu
   exact ⟨compose (gap x n) C, _, _, s', t', tracks_trans f f'',
     fun g old vg => visible_comp (vis g old) vg⟩
 
+/-- Arbitrary supported code can follow a finite or infinite rewrite. -/
+theorem overwrites_bind {Y : Type} [Nominal A Y] {f : X → Tree (raSig A V).R Y}
+    {s : Finset A} (hf : FunSupports (↑s : Set A) f) (p : Overwrites τ x c d) :
+    Overwrites τ x (Tree.bind c f) (Tree.bind d f) := by
+  let L := fun a b => ∃ c d, Overwrites τ x c d ∧ a = Tree.bind c f ∧ b = Tree.bind d f
+  refine ⟨L, ⟨c, d, p, rfl, rfl⟩, ?_⟩
+  rintro _ _ ⟨c, d, p, rfl, rfl⟩
+  rcases unfoldOverwrite p with rfl | ⟨v, b, c', d', sub, ⟨t, ht⟩, rfl, rfl, tail⟩
+  · exact .inl rfl
+  refine .inr ⟨v, b, Tree.bind c' f, Tree.bind d' f, sub, ⟨t ∪ s, ?_⟩,
+    ?_, ?_, c', d', tail, rfl, rfl⟩
+  · rw [Finset.coe_union]; exact Tree.supports_bind ht hf
+  · simp only [storeThen, Tree.bind_node]
+  · simp only [storeThen, Tree.bind_node]
+
+/-- Per-run clocks compose in the very same changing environment. -/
+theorem along_trans {E : Env A (WStore A V)} {f : Tree (raSig A V).R X}
+    (r : AlongReplay E c h d k) (t : AlongReplay E d k f l) : AlongReplay E c h f l := by
+  refine ⟨?_, fun u => t.covers (r.covers u), fun u => t.divAt (r.divAt u),
+    fun u => t.infs (r.infs u)⟩
+  intro D q B N z m q' run
+  obtain ⟨C, _, r', p, v⟩ := r.exits run
+  obtain ⟨F, _, t', p', v'⟩ := t.exits r'
+  exact ⟨compose C F, _, t', tracks_trans p p', fun q => visible_comp (v q) (v' q)⟩
+
 end Silmaril.Proofs.SSA.RAMovingFrame
