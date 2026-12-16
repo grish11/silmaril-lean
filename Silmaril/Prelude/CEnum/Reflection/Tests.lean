@@ -44,10 +44,13 @@ abbrev Row := Step (TypedPtr UInt8)
 example : pointerInfo (TypedPtr UInt8) = .direct := rfl
 example (p : TypedPtr UInt8) : Arm Row Step.Tag.row := ⟨.row p, rfl⟩
 example (p : TypedPtr UInt8) : (split (Step.row p)).2.val = Step.row p := rfl
-example : PointerMeta.Full Step.Tag CScalar := inferInstance
+example : PointerMeta.Full Step.Tag CScalar :=
+  PointerMeta.Full.ofAgrees _ _ (PointerMeta.Full.agrees Step.Tag CScalar)
 example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
-    PointerMeta.FullIn abi (Closed Row) CScalar := inferInstance
-example : PointerFree Step.Tag := inferInstance
+    PointerMeta.FullIn abi (Closed Row) CScalar :=
+  PointerMeta.FullIn.ofAgrees abi _ _ (PointerMeta.FullIn.agrees abi (Closed Row) CScalar)
+example : PointerFree Step.Tag := PointerFree.ofFree _ (PointerFree.free Step.Tag)
+example : (pointerFree? Step.Tag).isSome = true := rfl
 example : PointerFree (Closed Row) := inferInstance
 example : PointerMeta.eitherPaths (Closed Row) = [] := stored_paths _ _
 example : PointerMeta.either (Closed Row) Step.Tag.row = [] := rfl
@@ -58,7 +61,9 @@ section
 -- A conflicting code classification cannot use the integer's certificate.
 local instance : HasPointerInfo Int32 := ⟨.unknown⟩
 example : pointerInfo Step.Tag = .unknown := rfl
+example : (pointerFree? Step.Tag).isNone = true := rfl
 #check_failure (inferInstance : PointerMeta.Full Step.Tag CScalar)
+#check_failure (inferInstance : PointerMeta.FullIn Target.i386SysV (Closed Row) CScalar)
 end
 
 -- An open word or a combination of flags need not name any constructor.
@@ -87,7 +92,7 @@ example : pointerInfo (Open CodeWord) = .unknown := rfl
 -- variant function belong to c_union. c_enum supplies the projection.
 @[c_enum UInt16 (buffer = 31, count = 7), c_union tagged UInt16 [31, 7]]
 inductive Cell where
-  | buffer (ptr : CLayout.Ranked .pointer UInt64)
+  | buffer (ptr : TypedPtr (TypedPtr UInt8))
   | count (n : UInt32)
 
 example (x : Cell) : variant x = Cell.variant x := by cases x <;> rfl
@@ -95,6 +100,9 @@ example (x : Cell) : flatten x = Cell.tagValue (Cell.variant x) := by cases x <;
 example : (layoutOf Cell).size = 16 := rfl
 example : (layoutOf Cell.Tag).size = 2 := rfl
 example : PointerFree Cell.Tag := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
+    PointerMeta.FullIn abi Cell.Tag CScalar := inferInstance
+#check_failure (inferInstance : PointerFree Cell)
 #check_failure (inferInstance : Stored Cell)
 
 end Silmaril.CEnum.Tests
