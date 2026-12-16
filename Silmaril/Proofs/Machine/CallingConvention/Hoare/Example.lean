@@ -111,6 +111,24 @@ theorem total_followed (n : Nat) :
   · intro _ _ h
     exact (escape_iff.mp h.2).2.elim
 
+theorem total_fromCaller (n : Nat) :
+    TotalCorrectness M.logic ({callerState n} : Set State) fromCaller callerPost := by
+  let u : M.Post .caller .callee := fun s => {z | s = callerState n ∧ z = .inl (initial (2 * n))}
+  have prep : TotalCorrectness M.logic ({callerState n} : Set State)
+      (Kernel.next (S := states) (i := .caller) (j := .callee) setup) u :=
+    (Kernel.total_next _ _ _).mpr (fun _ h => ⟨h, by rw [Set.mem_singleton_iff.mp h]; rfl⟩)
+  apply Fragment.Rules.total_seq prep (total_followed (2 * n))
+  refine ⟨?_, ?_, ?_⟩
+  · intro _ y h
+    rw [Sum.inl.inj h.2]
+    exact entry _
+  · rintro s y z ⟨rfl, hy⟩ ok
+    have := Sum.inl.inj hy
+    subst y
+    exact ok
+  · intro _ _ h
+    cases h.2
+
 theorem alignment_counterexample :
     misaligned.WellFormed ∧ misaligned.EntryAligned 20 ∧ ¬misaligned.CallAligned (20 + misaligned.linkSize) := by
   refine ⟨?_, by change 20 % 16 = 4; decide, by change 24 % 16 ≠ 0; decide⟩

@@ -130,4 +130,19 @@ def call (f : Body) := Function.realize algebra (i := ()) (o := ()) f
 
 def followed (f : Body) := Function.callThen algebra (i := ()) (o := ()) f sequel
 
+/-- Begin before the call. The synthetic caller installs its link and
+passes twice its original value as the argument. -/
+def callerState (n : Nat) : State := ⟨n, 9, 16, 0, 44, fun _ => none⟩
+
+def setup (s : State) : State :=
+  { s with
+    value := 2 * s.value, stack := s.stack - 4, pc := 24
+    mem := fun i => if i = s.stack - 4 then some (s.pc + 4) else s.mem i }
+
+def fromCaller : P.Code .caller .caller :=
+  Fragment.Algebra.seq (Kernel.next setup) (followed increment)
+
+def callerPost : M.Post .caller .caller :=
+  fun s => {z | ∃ t, z = .inl t ∧ t.value = 2 * s.value + 2 ∧ t.pc = s.pc + 4 ∧ t.saved = s.saved}
+
 end Silmaril.Machine.CallingConvention.Hoare.Example

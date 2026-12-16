@@ -26,6 +26,12 @@ theorem total_followed (n : Nat) :
     TotalCorrectness M.logic (C.pre (i := ()) (ghost n)) (followed increment) after :=
   Proofs.Machine.CallingConvention.Hoare.Example.total_followed n
 
+/-- Start before the caller prepares its argument and pushes the
+return link. The final post refers to that earlier caller state. -/
+theorem total_fromCaller (n : Nat) :
+    TotalCorrectness M.logic ({callerState n} : Set State) fromCaller callerPost :=
+  Proofs.Machine.CallingConvention.Hoare.Example.total_fromCaller n
+
 /-- No postcondition can excuse jumping to the corrupted temporary. -/
 theorem wrong_pc (n : Nat) (q : Caller → Output → Prop) :
     ¬ Plain.PartialCorrectness L (callers n) corruptLink q :=

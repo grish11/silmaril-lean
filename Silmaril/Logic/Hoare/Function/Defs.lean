@@ -45,7 +45,7 @@ variable {K : Sort k} {abi : K} (A : Algebra F P abi) {i : F.Input} {o : F.Outpu
 
 def realize (f : F.Code i o) : P.Code (A.src i) (out (A.resume o)) := (A.plan f).code
 
-/-- Only fallthrough at the resume interface enters the continuation. -/
+/-- Append the caller continuation using the fragment sequencing policy. -/
 def callThen {t : P.Output} (f : F.Code i o) (next : P.Code (A.resume o) t) : P.Code (A.src i) t :=
   seq (realize A f) next
 
