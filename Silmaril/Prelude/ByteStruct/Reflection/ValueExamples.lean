@@ -53,6 +53,10 @@ example : CName.Agrees Sealed Sealed.FieldFamily := inferInstance
 
 example (T : Type) : Struct (Span T) (F T) := inferInstance
 example (T : Type) : Ordered.count (F T) = 2 := rfl
+example (T : Type) : Cardinality.count (F T) = 2 := rfl
+example (T : Type) : Positional.count (F T) = 2 := rfl
+example (T : Type) (t : Span.Columns) : El (F T) t = T := Span.fieldTypes_eq t
+#check_failure Checked.fieldTypes_eq
 example : Span.fieldIndex .«last.value» = Span.field.«last.value» := rfl
 example : Span.fieldAt Span.field.first = .first := rfl
 example (t : Span.Columns) : Span.fieldAt (Span.fieldIndex t) = t := Span.fieldAt_index t

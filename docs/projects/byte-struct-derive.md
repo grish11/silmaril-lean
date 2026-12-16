@@ -147,6 +147,10 @@ Use `tags=Columns` to choose `Box.Columns.item` as the tag name.
 `fieldIndex_at` and `fieldAt_index` prove the two directions of the
 declaration-order bijection. `fieldsNamed` proves every tag has a label.
 A `NameRef` can additionally certify unique lookup by a specific string.
+When every data field has the same declared type `α` and there is at least
+one, the generator emits `fieldTypes_eq` proving `El` equals `α` at every
+tag. Clients can use this proof for homogeneous indexing. The generator
+leaves the record's `GetElem` instances unchanged.
 
 C source names are optional. For example,
 `@[c_struct c_tag="box" c_typedef="Box"]` associates the C tag and typedef

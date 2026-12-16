@@ -310,6 +310,19 @@ private def fieldProduct (r : Record) (tag : Name) (tags : Array Expr)
     #[none, some r.type, some family, some inst, some proj, some assemble, some inverse, some eta]
   discard <| emit r `instFieldProduct product true
 
+/-- A client can opt into homogeneous indexing without changing GetElem defaults. -/
+private def uniformFields (r : Record) (tag : Name) (family inst : Expr) : MetaM Unit := do
+  let some first := r.fields[0]? | return
+  unless r.fields.all (·.type == first.type) do return
+  let (proof, statement) ← withLocalDeclD `t (mkConst tag) fun t => do
+    let ty ← mkAppOptM ``ValueFamily.El #[none, some family, some inst, some t]
+    let eq ← mkEq ty first.type
+    let motive ← mkLambdaFVars #[t] eq
+    let cases := Array.replicate r.fields.size (← mkEqRefl first.type)
+    let body := mkAppN (mkConst (mkCasesOnName tag) [0]) (#[motive, t] ++ cases)
+    return (← mkLambdaFVars #[t] body, ← mkForallFVars #[t] eq)
+  discard <| emit r `fieldTypes_eq proof (bodyType? := some statement)
+
 private def emitCName (r : Record) (family : Expr) (decl : CName.Decl) : MetaM Unit := do
   if (← synthInstance? (← mkAppM ``HasCName #[r.type])).isSome then
     throwError "'{privateToUserName r.name}' already has a HasCName"
@@ -386,6 +399,7 @@ private def fieldTags (r : Record) (ms : Expr) (opts : Options) : MetaM Unit := 
     let project ← mkAppOptM ``ValueFamily.ProjectFieldTo.mk
       #[none, some r.type, some family, some inst, some (mkConst (tag ++ f.name)), some f.type, some f.get]
     discard <| emit r (`instProjectField ++ f.name) project true
+  uniformFields r tag family inst
   fieldProduct r tag tags.toArray family inst proj
 
 private def withMatches (r : Record) (abi : Expr) (types : List Expr)
