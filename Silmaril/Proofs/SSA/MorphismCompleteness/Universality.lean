@@ -153,6 +153,16 @@ theorem standard_post :
   rw [standard_targets, hit, Set.mem_singleton_iff]
   exact ⟨fun h => Val.name.inj (Option.some.inj h).symm, fun h => by rw [h]⟩
 
+/-- Section 4.1 presupposes both typings at any grades. For a sound
+table, this check on its entries implies the bound after *all* substitutions. -/
+theorem typed_entries {G : Specs (model N)} {E : EffAlg (model N)}
+    (hs : G.sp .alloc = allocSpec) (sound : ∀ {j}, Der G E j → j.Valid)
+    (typed : ∀ {Γ l} (L : LTyR (model N) Γ l) r s P,
+      G.ax L r s P → Typed G E L r P ∧ Typed G E L s P) : BoundedEntries G := by
+  intro Γ Δ l L r s P h σ
+  obtain ⟨a, b⟩ := typed L r s P h
+  exact ⟨typing_bound_subst hs sound a.choose_spec σ, typing_bound_subst hs sound b.choose_spec σ⟩
+
 /-- This equation is valid universally, yet fails at the standard proof
 oracle even with interleaved (Ext) and sound, bounded table entries. -/
 theorem not_provable {G : Specs (model N)} (E : EffAlg (model N))

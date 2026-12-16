@@ -55,6 +55,14 @@ theorem standard_post :
     (post (standardCells N) (Γ := Γ)).Entails unreferenced :=
   Proofs.standard_post
 
+/-- Section 4.1 presupposes both typings at any grades. For a sound
+table, this check on its entries implies the bound after *all* substitutions. -/
+theorem typed_entries {G : Specs (model N)} {E : EffAlg (model N)}
+    (hs : G.sp .alloc = allocSpec) (sound : ∀ {j}, Der G E j → j.Valid)
+    (typed : ∀ {Γ l} (L : LTyR (model N) Γ l) r s P,
+      G.ax L r s P → Typed G E L r P ∧ Typed G E L s P) : BoundedEntries G :=
+  Proofs.typed_entries hs sound typed
+
 /-- This equation is valid universally, yet fails at the standard proof
 oracle even with interleaved (Ext) and sound, bounded table entries. -/
 theorem not_provable {G : Specs (model N)} (E : EffAlg (model N))
