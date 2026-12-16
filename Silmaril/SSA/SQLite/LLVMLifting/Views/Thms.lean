@@ -17,6 +17,12 @@ theorem check_iff :
   unfold check?
   split <;> simp_all [Tagged.check_iff]
 
+/-- The local sort projects as in the common λ_iter term transformation. -/
+theorem Binding.register_projection (r : Binding f text d) (v : View) {n t}
+    (h : (n, t) ∈ registers f) :
+    d.projectType v (.base (r.register .typed h)) = .base (r.register v h) := by
+  cases v <;> rfl
+
 theorem Binding.permitted (r : Binding f text d) (v : View) :
     f.body.Permitted (v.body d.body).eraseEnv := by
   rw [(interface d v).2]

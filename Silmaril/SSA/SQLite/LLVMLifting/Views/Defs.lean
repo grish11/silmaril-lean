@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.SQLite.LLVMLifting.Tagged.Thms
-public import Silmaril.SSA.SQLite.CallsABI.Nominal.Views.Thms
+public import Silmaril.SSA.SQLite.CallsABI.Nominal.Views.Syntax
 public import Silmaril.SSA.SimpleProfiles.Nominal.SQLite
 
 /-! # Per-definition LLVM types in the typed and void-pointer views
@@ -106,8 +106,9 @@ theorem Binding.allows (r : Binding f text d) (v : View) (t : LocalTy) (h : t �
 /-- Return a sort indexed by the particular body for a named SSA result. -/
 def Binding.register (r : Binding f text d) (v : View) {n : Nat} {t : LocalTy}
     (h : (n, t) ∈ registers f) : d.Sort v :=
-  ⟨project v t, r.allows v t (by simp only [locals, List.mem_append]
-                                 exact Or.inl (Or.inl (List.mem_map.mpr ⟨_, h, rfl⟩)))⟩
+  ⟨project v t, r.allows v t (by
+    simp only [locals, List.mem_append]
+    exact Or.inl (Or.inl (List.mem_map.mpr ⟨_, h, rfl⟩)))⟩
 
 theorem interface (d : Dialect) (v : View) :
     (v.body d.body).self.erase = d.body.self.erase ∧ (v.body d.body).eraseEnv = d.body.eraseEnv := by
