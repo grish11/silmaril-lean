@@ -1,6 +1,9 @@
 module
 
 public import Silmaril.Prelude.CUnion.Examples
+public import Silmaril.Prelude.ValueFamily.Layout
+public import Silmaril.Prelude.ValueFamily.Transport
+import Silmaril.Prelude.CReflect.Thms
 import Silmaril.Prelude.CUnion.Derive
 
 /-! Semantic alternatives of the inductive, independent of the C discriminator. -/
@@ -22,6 +25,15 @@ example : True := by
 
 abbrev F := Cell.VariantFamily
 
+example : StoredTags.tags (F := F) (Code := UInt16) = Cell.tags := rfl
+example (x : Cell) :
+    (StoredTags.tags (F := F) (Code := UInt16)).value (toFin F (getTag F x)) =
+      Cell.tagValue (Cell.variant x) := rfl
+example : True := by
+  fail_if_success have : StoredTags F UInt8 := inferInstance
+  fail_if_success have : StoredTags Number.VariantFamily UInt16 := inferInstance
+  trivial
+
 example : El F Cell.VariantTag.bytes = (UInt32 × CUnion.Examples.Pointer) := rfl
 example : label? F Cell.VariantTag.bytes = some "bytes" := rfl
 example : position? F Cell.VariantTag.bytes = some 1 := rfl
@@ -34,6 +46,19 @@ example : InjectVariantFrom Cell F Cell.VariantTag.bytes (UInt32 × CUnion.Examp
   inferInstanceAs (InjectVariant Cell F Cell.VariantTag.bytes)
 example (n : UInt32) (p : CUnion.Examples.Pointer) :
     (inject F Cell.VariantTag.bytes (n, p) : Cell) = Cell.bytes n p := rfl
+
+example : Cell ≃ Payload F := Coproduct.equiv (F := F) (T := Cell)
+example : (SlotMap.variant? F (bindingOf Cell) Cell.VariantTag.bytes).map (·.path) =
+    some [1,1] := rfl
+example : ((bindingOf Cell).tag?).map (·.path) = some [0] := rfl
+example (n : UInt32) (p : CUnion.Examples.Pointer) :
+    (Cell.reflectedFields (toFin F Cell.VariantTag.bytes)).get (n, p) (1 : Fin 2) = p := rfl
+
+theorem field_fits {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar]
+    (t : Tag F) (i : ((shapeOf Cell).fields (SlotMap.index F (shapeOf Cell).variants t)).Index) :
+    ((bindingIn abi Cell).field (Cell.variantIndex t) i).Fits (layoutIn abi Cell) := by
+  rw [← HasLayoutTreeIn.layout_eq (abi := abi) (T := Cell)]
+  exact (bindingIn abi Cell).field_fits _ i
 
 theorem split_join (s : Payload F) : unpack F (pack F s : Cell) = s :=
   LawfulVariant.unpack_pack s

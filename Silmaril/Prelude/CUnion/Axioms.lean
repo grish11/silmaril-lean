@@ -15,7 +15,8 @@ run_cmd do
   let owners := [`Silmaril.Prelude.CUnion.Defs, `Silmaril.Prelude.CUnion.Thms,
     `Silmaril.Proofs.Prelude.CUnion.Tags, `Silmaril.Prelude.CUnion.Examples,
     `Silmaril.Prelude.CUnion.Diagnostics, `Silmaril.Prelude.CUnion.Reflection.Examples,
-    `Silmaril.Prelude.CUnion.Value.Examples]
+    `Silmaril.Prelude.CUnion.Value.Examples, `Silmaril.Prelude.CUnion.Tags,
+    `Silmaril.Prelude.ValueFamily.StoredTags]
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut checked : Nat := 0
   for (name, _) in env.constants do

@@ -101,7 +101,9 @@ run_cmd do
         `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn, `reflectedFields, `instHasShape,
         `instArmInfo, `instChildren, `instHasBinding, `instHasBindingIn, `instCTypeLike,
         `instCTypeLikeIn, `VariantFamily, `VariantFamily.rec, `VariantTag, `VariantTag.first,
-        `VariantTag.rec, `variantIndex, `variantAt] do
+        `VariantTag.rec, `variantIndex, `variantAt, `instVariantTagEq, `instVariantFamily,
+        `instVariantOrder, `instVariantSlots, `instVariantLabels, `instUnion, `instGetTag,
+        `instVariant, `instCoproduct, `instStoredTags] do
       if t == ``Clash && suffix == `reflectedFields then continue
       if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
 

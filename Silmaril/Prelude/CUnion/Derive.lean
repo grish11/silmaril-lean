@@ -285,6 +285,11 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
   certify name profile #[] code? fieldTypes
   let label := if stx[2].isNone then `VariantTag else stx[2][2].getId
   variantTag name (name ++ label) keys
+  if let some code := code? then
+    let k := mkConst (name ++ `VariantFamily)
+    let table := mkConst (name ++ `tags)
+    install (name ++ `instStoredTags) (← mkAppOptM ``ValueFamily.StoredTags.mk
+      #[some k, none, none, some code, some table])
 
 initialize registerBuiltinAttribute {
   name := `c_union
