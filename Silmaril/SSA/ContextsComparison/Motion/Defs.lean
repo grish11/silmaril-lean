@@ -21,4 +21,16 @@ def NoFree (M : Machine 𝔸 S W) (a : S.Act) : Prop :=
     M.Step (Tree.op a) w B (Tree.ret x) w' → Join h' g w' →
     ∀ r, (∃ v, Join h' r v) → ∃ v, Join h r v
 
+variable {I : Type} {El : I → Type} [∀ i, Nominal 𝔸 (El i)] {i : I} {X : Type}
+
+/-- Havoc before an operation. The two ghost responses are discarded. -/
+noncomputable def before (Q : Fam 𝔸 (El i) W) (c : Tree (ghostSig 𝔸 S El W).R X) :
+    Tree (ghostSig 𝔸 S El W).R X :=
+  Tree.bind (exhaleT S i Q) fun _ => Tree.bind (inhaleT S i Q) fun _ => c
+
+/-- Havoc after an operation. Keep the operation's result. -/
+noncomputable def after (Q : Fam 𝔸 (El i) W) (c : Tree (ghostSig 𝔸 S El W).R X) :
+    Tree (ghostSig 𝔸 S El W).R X :=
+  Tree.bind c fun y => before Q (Tree.ret y)
+
 end SSA.ContextsComparison.Motion

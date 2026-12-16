@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.ContextsComparison.Motion.Defs
 import Silmaril.Proofs.SSA.ContextsComparison.Motion.Exhale
+import Silmaril.Proofs.SSA.ContextsComparison.Motion.Havoc
 import Silmaril.Proofs.SSA.ContextsComparison.Motion.Inhale
 
 /-! # Exchange and absorption of havoc along moving frames -/
@@ -39,5 +40,25 @@ theorem exchange_exhale (hW : NomSepAlg.W1 𝔸 W) (hE : (gm).Equivariant) (hI :
     (hQ : supp Q ⊆ D) (ha : supp a ⊆ D) (hh : supp h ⊆ D) :
     (gm).AgreeNom D (two (exhA S i Q) a fun _ y => y) (two a (exhA S i Q) fun y _ => y) h :=
   Proofs.exchange_exhale hW hE hI la nb hd hp j ok hQ ha hh
+
+/-- Concurrent §4.8, commute-havoc. The family determines the split,
+and the local action is defined on the remainder. Responses are nonempty
+when defined. The action never creates room for an incompatible frame. -/
+theorem commute (hW : NomSepAlg.W1 𝔸 W) (hE : (gm).Equivariant) (hI : (gm).NoInvent)
+    (la : (gm).LocalAct a) (nb : ∀ w O, (gm).step a w = some O → O.Nonempty) (nf : NoFree gm a)
+    (hd : Q.Determinate) {x : El i} (hp : p ∈ Q.sat x) (j : Join u p h) (ok : (gm).step a u ≠ none)
+    (hQ : supp Q ⊆ D) (ha : supp a ⊆ D) (hh : supp h ⊆ D) :
+    (gm).AgreeNom D (before Q (Tree.op a)) (after Q (Tree.op a)) h :=
+  Proofs.commute hW hE hI la nb nf hd hp j ok hQ ha hh
+
+/-- Concurrent §4.8, havoc-past. The second havoc absorbs the first
+even if the intervening action frees. W2 permits renaming a temporary
+replacement of the original part. -/
+theorem past (hW : NomSepAlg.W1 𝔸 W) (hW2 : NomSepAlg.W2 𝔸 W) (hE : (gm).Equivariant)
+    (hI : M.NoInvent) (la : (gm).LocalAct a) (nb : ∀ w O, (gm).step a w = some O → O.Nonempty)
+    (hd : Q.Determinate) {x : El i} (hp : p ∈ Q.sat x) (j : Join u p h) (ok : (gm).step a u ≠ none)
+    (hQ : supp Q ⊆ D) (ha : supp a ⊆ D) (hh : supp h ⊆ D) :
+    (gm).AgreeNom D (before Q (after Q (Tree.op a))) (after Q (Tree.op a)) h :=
+  Proofs.past hW hW2 hE hI la nb hd hp j ok hQ ha hh
 
 end SSA.ContextsComparison.Motion
