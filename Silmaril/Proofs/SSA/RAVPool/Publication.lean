@@ -91,8 +91,8 @@ theorem publish {x : X} {cl : LCell F} {p p₀ w : Part A W F}
     (hh : cl.held = false) (hj : Join p₀ (SSA.cell W l cl) p)
     (hl : s.lk.val l = some (cl.fml, .free w)) :
     ∃ K r', (system H sem E).SReach ((D, s, q), r) ((K, (s.dropThr t).putOut t x p, q), r') ∧
-      (r' (.lock l)).2 = (r (.thr t)).2 ⊔ (r (.lock l)).2 ∧
-      (r' (.out t)).2 = (r (.thr t)).2 ⊔ (r (.lock l)).2 := by
+      r' (.lock l) = ((r (.lock l)).1, (r (.thr t)).2 ⊔ (r (.lock l)).2) ∧
+      r' (.out t) = ((r (.thr t)).1, (r (.thr t)).2 ⊔ (r (.lock l)).2) := by
   obtain ⟨z, hz⟩ := hf
   obtain ⟨_, _, p₁, _, _, ha⟩ := hz.acquire ht hh hj hl
   let s₁ := (s.withTbl (s.toTbl.lkIns l (cl.fml, .held))).setThr t (releaseN l (Tree.ret x)) p₁
@@ -116,14 +116,40 @@ theorem publish {x : X} {cl : LCell F} {p p₀ w : Part A W F}
   have ht₂ : s₂.pool.val t = some (Tree.ret x, p) := FMap.val_insert_self _ _ _
   have hf₂ := st₂.fits hf₁
   obtain ⟨K, r', h₃, tr₃⟩ := perform hf₂ h₂.2.2 (.ret ht₂) (.ret ht₂) (by simp) (returnRoute hf₂ ht₂)
-  have v₃ : (r' (.lock l)).2 = (r₂ (.lock l)).2 ∧ (r' (.out t)).2 = (r₂ (.thr t)).2 := by
-    cases tr₃; simp
+  -- Both splits of the acquired history have the same thread erasure,
+  -- so the release restores the two actual histories.
+  have j₁ : Join (r (.thr t)).1 (r (.lock l)).1 (r₁ (.thr t)).1 := by
+    cases tr₁ with | take _ h => simpa using h
+  have j₂ : Join (r₂ (.thr t)).1 (r₂ (.lock l)).1 (r₁ (.thr t)).1 := by
+    cases tr₂ with | send _ _ h => simpa using h
+  have sameThr : (r₂ (.thr t)).1 = (r (.thr t)).1 := by
+    apply H.erase_split_unique j₂ j₁
+    have ha := (h₂.2.2 (.thr t)).erase
+    have hb := (hv (.thr t)).erase
+    exact (ha.trans (congrArg Prod.fst (Cfg.part_thr_of ht₂))).trans
+      (hb.trans (congrArg Prod.fst (Cfg.part_thr_of ht))).symm
+  have sameLock : (r₂ (.lock l)).1 = (r (.lock l)).1 := by
+    rw [sameThr] at j₂
+    exact join_cancel (join_comm j₂) (join_comm j₁)
+  have zero : (r' (.thr t)).1 = emp := by
+    apply H.eq_emp_of_erase
+    have h := (h₃.2.2 (.thr t)).erase
+    change H.erase (r' (.thr t)).1 = footprint ((s₂.dropThr t).putOut t x p) (E.part q) (.thr t) at h
+    simpa [putOut, dropThr] using h
+  have last : r' (.lock l) = r₂ (.lock l) ∧ r' (.out t) = r₂ (.thr t) := by
+    cases tr₃ with
+    | @send _ _ _ m n _ _ hj =>
+      have e : m = emp := by simpa using zero
+      rw [e] at hj
+      have eq : (r₂ (.thr t)).1 = n := join_func hj (join_comm (join_emp _))
+      simp [← eq]
   have e : s₂.dropThr t = s.dropThr t := by
     unfold s₂ s₁
     simp [Cfg.dropThr, Cfg.setThr, Cfg.withTbl, Tbl.lkIns_lkIns, Tbl.lkIns_self hl]
     exact FMap.ext_val (funext fun a => by by_cases h : a = t <;> simp [h])
   rw [e] at h₃
-  exact ⟨K, r', ((Relation.ReflTransGen.single h₁).tail h₂).tail h₃,
-    v₃.1.trans (v₂.1.trans v₁), v₃.2.trans (v₂.2.trans v₁)⟩
+  refine ⟨K, r', ((Relation.ReflTransGen.single h₁).tail h₂).tail h₃, ?_, ?_⟩
+  · rw [last.1]; exact Prod.ext sameLock (v₂.1.trans v₁)
+  · rw [last.2]; exact Prod.ext sameThr (v₂.2.trans v₁)
 
 end SSA.RAV.OpenPool.Proofs
