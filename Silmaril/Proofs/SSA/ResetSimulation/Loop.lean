@@ -1,0 +1,99 @@
+module
+
+public import Silmaril.SSA.ResetSimulation.Factor.Thms
+
+/-! New M9 derivation for Neel Krishnaswami's λ_lab using deterministic
+removal as a simulator. Neither loop has to be deterministic. -/
+
+public section
+
+namespace SSA.ResetSimulation.Proofs
+
+open Ref BaseStructure ResourceLaws Nom SepAlg Silmaril.SSA.FixIgnores
+
+variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
+  {S : Sig} {I : Model N S W} {Γ : Ctx S} {k l : S.LTy} {A : S.Ty}
+  {E : EffAlg I} {Sg : Specs I} {L : LTyR I Γ l} {K : LTyR I Γ k}
+  {P Q : Assn I (A :: Γ)} {u : RTm I Γ l (.lab (.arr A))}
+  (g : EffectSubst E) (hq : Silmaril.SSA.FixIgnores.Precise Q)
+  (hA : ∀ x : I.ty A, supp (𝔸 := N) x = ∅)
+
+variable (absorb : Der Sg E (.eqLab (rest P) (hv Q (erase Q .stoup)) (erase Q .stoup) (inv P Q)))
+
+include g hq hA absorb in
+private theorem absorption (d : Der Sg E (.lab .part L u (rest P))) :
+    Der Sg E (.eqLab L (hv Q (erase Q u)) (erase Q u) (inv P Q)) := by
+  have b := erase_typed (P := P) (Sg := Sg) g hq hA (m := .part) Der.stoup
+  have z := erase_typed g hq hA d
+  have left := hv_of_typed g hq hA z
+  have cut : (erase Q (.stoup : RTm I Γ (.arr A) (.lab (.arr A)))).ssubst u = erase Q u := rfl
+  rw [← cut, ← hv_cut] at left
+  have e := Der.congSletLab d.reflLab absorb
+  have a := Der.stoupBetaLab (Der.sletLab d (hv_of_typed g hq hA b)) left
+  have c := Der.stoupBetaLab (Der.sletLab d b) (cut.symm ▸ z)
+  rw [hv_cut, cut] at a
+  exact a.symmLab.transLab (e.transLab c)
+
+variable {t : RTm I Γ (.prod k (.arr A)) (.lab (.arr A))} {s : RTm I Γ l (.lab k)}
+
+include g hq hA absorb in
+/-- Transfer the original reset premise to the equation with a
+removal on the back edge. This uses two contracted typings of t. -/
+theorem remove_back
+    (ht : Der Sg E (.lab .part (.prod K (inv P Q)) t (inv P Q)))
+    (hb : Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)))
+    (hr : Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)))
+    (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
+    Der Sg E (.eqLab (.prod K (rest P)) (onReturn Q t) (hv Q (onReturn Q t)) (inv P Q)) := by
+  let M := inv P Q
+  let R := rest P
+  have x : Der Sg E (.lab .part (.prod K M) .stoup (.prod K M)) := Der.stoup
+  have y : Der Sg E (.lab .part (.prod K R) .stoup (.prod K R)) := Der.stoup
+  let z : RTm I Γ (.prod k (.arr A)) (.lab (.prod k (.arr A))) := .pair (.fst .stoup) (hv Q (.snd .stoup))
+  let c : RTm I Γ (.prod k (.arr A)) (.lab (.prod k (.arr A))) := .pair (.fst .stoup) (erase Q (.snd .stoup))
+  have hz : Der Sg E (.lab .part (.prod K M) z (.prod K M)) := .pair x.fst (hv_of_typed g hq hA x.snd)
+  have hrem := erase_typed g hq hA y.snd
+  have hc : Der Sg E (.lab .part (.prod K R) c (.prod K M)) := .pair y.fst hrem
+  have zc : z.ssubst c = .pair (.fst c) (hv Q (.snd c)) := by simp only [z, RTm.ssubst, hv_cut]
+  have hzc : Der Sg E (.lab .part (.prod K R) (z.ssubst c) (.prod K M)) := by
+    rw [zc]
+    exact .pair hc.fst (hv_of_typed g hq hA hc.snd)
+  have ignores : Der Sg E (.eqLab (.prod K R) c (z.ssubst c) (.prod K M)) := by
+    rw [zc]
+    have e := hv_cong g hq hc.snd hrem (hv_of_typed g hq hA hc.snd)
+      (hv_of_typed g hq hA hrem) (Der.andBeta2 hc.snd hrem)
+    exact (Der.congPair (Der.andBeta1 hc.fst y.fst) (e.transLab (absorption g hq hA absorb y.snd))).symmLab
+  have ht' := hv_of_typed g hq hA ht
+  have hb' := hv_of_typed g hq hA hb
+  have hr' := hv_of_typed g hq hA hr
+  unfold onBack at hb' eq
+  unfold onReturn at hr'
+  rw [← hv_cut] at hb' eq hr'
+  have e := RuleCorrespondence.derive_label_use hz hc hzc ignores ht ht' hb hb' eq
+  have a := Der.stoupBetaLab (Der.sletLab hc ht) hr
+  have b := Der.stoupBetaLab (Der.sletLab hc ht') hr'
+  rw [hv_cut] at b
+  exact a.symmLab.transLab (e.transLab b)
+
+include g hq hA absorb in
+/-- Derive M9 using the remainder as the second loop invariant.
+Only the exhale simulator needs a deterministic effect. -/
+theorem fix_remove (det : (E.fx (E.seq (Γ := A :: Γ) E.exhale E.one)).det)
+    (hs : Der Sg E (.lab .part L s K))
+    (ht : Der Sg E (.lab .part (.prod K (inv P Q)) t (inv P Q)))
+    (hb : Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)))
+    (hr : Der Sg E (.lab .part (.prod K (rest P)) (onReturn Q t) (inv P Q)))
+    (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
+    Der Sg E (.eqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q)) := by
+  have sq := (remove_back g hq hA absorb ht hb hr eq).transLab (factor g hq hA hr).symmLab
+  have rd := refill_typed g hA hr
+  have sim := erase_total (P := P) (Sg := Sg) g hq
+  have orig := Der.fix hs ht
+  have aux := Der.fix hs rd
+  have rhs := erase_typed g hq hA aux
+  have e := Der.fixSim (φ := Fx.none) (φ' := Fx.none) (h := erase Q .stoup) (Or.inl det)
+    (ht.narrowLab (SubD.set_one _)) (rd.narrowLab (SubD.set_one _)) sim orig rhs sq
+  have reset := hv_cong g hq orig rhs (hv_of_typed g hq hA orig) (hv_of_typed g hq hA rhs) e
+  exact e.transLab ((absorption g hq hA absorb aux).symmLab.transLab reset.symmLab)
+
+end SSA.ResetSimulation.Proofs
