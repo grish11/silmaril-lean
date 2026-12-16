@@ -64,7 +64,7 @@ heaps in the precondition. **Powerset** compares all their extensions.
   subtyping reverses inclusion. The frame on an instruction can be
   consumed by its continuation. Contract ghosts precede the result.
   `eq_remove_frame` and `proves_lab` work pointwise with arbitrary
-  covers. The finite proofs below use the same predicate oracle. M1–6
+  covers. The finite results below distinguish two readings of §1.3. M1–6
   give continuous bind, least iteration, composition and simulation.
   Bind preserves the empty right supremum only at safe inputs. This is
   why the simulation must be safe even at approximation depth zero.
@@ -75,7 +75,43 @@ heaps in the precondition. **Powerset** compares all their extensions.
   [choice and assume][transform] realize a relation. Testing an extension
   cannot acquire the tested resource. Inhale instead adds a resource
   and can lose the identity of the original input.
-* **Powerset S6 (1341–1350).** [Finite normalization][normal] uses the
+* **Powerset S5 for typing and S6 (1333–1350), fixed syntax.**
+  [`PowersetSyntax.typing_iff_normal`][syntactic] orders every finite
+  typing of the original `SSA.LTm`. In §§3.5–6 order the steps as
+  syntax rule, stoup narrowing, existential closure, finite disjunction
+  (meet for labels), then input consequence. Only regions have the
+  empty disjunction. `Normal.frame` eliminates standalone framing.
+  In a branch, equality substitution suffices to push the test onto
+  the owned heap (`Entails.frame_eq`). In a loop the given invariant
+  is framed. No new predicate or greatest invariant is needed.
+  [`op_inversion`][syntactic] is an equivalence. The input entails a
+  finite disjunction of clauses of the form `∃ ys. Pre[v,e] ∗ F`.
+  Each has a normal proof of the continuation at `Post[v,e,x] ∗ F`
+  with the requested exits. Neither `e` nor `F` mentions `x`.
+  Parameters are fresh for the program and exits. They are local to
+  each disjunct. Moving an unused binder over another disjunct
+  can erase that disjunct when the sort is empty.
+* **What entailment means here (§§1.3, 3.2, 4.2).** The note leaves
+  the grammar open and lists expected properties of entailment.
+  [`Entails (bare D)`][schemas] instantiates E1–E5 on finite sorted
+  formulas, with `SSA.VEqv` for pure values. E3 includes the stated
+  empty-join law `⊥ ∗ F ⊢ ⊥`. Binary join preservation alone would
+  not imply it. Implication, universal quantification and wand are
+  available in formulas without extra proof rules. `ValueSequents`
+  admits E4 for a supplied pure theory. Normalization allows *any*
+  additional sequents, including none. Soundness in a particular
+  model would require valid sequents and contracts.
+* **Why the oracle matters.** [`Heaps.pre_denote` and `post_denote`][syntacticHeap]
+  compare all four formula contracts with §6. For read followed by
+  jump, `read_owned` derives typing on `l ↦ −`. Add the disjunct
+  `∃ (_ : 0). emp`. `padded_input` proves the same set of heaps,
+  `cell_mem_padded` exhibits a heap and `read_correct` proves
+  correctness. Yet `read_not_padded` excludes **every** finite bare
+  typing. The proof uses a two-valued test of the schemas that
+  forgets binders and rejects cells. It even respects all pure
+  equations. `read_of_zero_empty` shows that one extra entailment
+  suffices. `read_oracle` takes valid inclusions on this same syntax.
+* **Powerset S6 with all predicates.** [Finite normalization][normal] uses the
   fixed ghost sort of §1.1 and the full predicate reading of §1.3.
   `finite_iff_normal` rebuilds a single finite typing tree. Each
   instruction is followed by one existential over its ghost sort,
@@ -102,9 +138,9 @@ heaps in the precondition. **Powerset** compares all their extensions.
   to the pointwise model even with effectful simulation. Reflection
   to simple λ_lab fails by **one** simulation. A separate finite proof
   uses only rewriting when the fixed interpretation identifies two
-  symbols. Neither example needs instruction equations. These results
-  leave normalization in a restricted assertion syntax with only
-  entailment axioms E1–5 open.
+  symbols. Neither example needs instruction equations. The fixed-syntax
+  proof above concerns typings. It does not transfer S8, equation
+  framing or semantic relative completeness to bare E1–E5.
 * **Ideas §§6–7, powerset §7.4–8.** The [integer template][integer]
   proves the §6.3 Π⁰₂ lower bound for both judgements. Three fixed
   pure symbols suffice. The varying unary numeral codes a machine.
@@ -229,7 +265,7 @@ Save the Lean block as `Models.lean`. From the repository root run
 
 ```sh
 for m in HeapDiscard.Thms FractionalInhale.Thms SegmentCoverage.Thms \
-         PowersetLaws.Thms PowersetFrame.Thms PowersetObservation.Thms; do
+         PowersetLaws.Thms PowersetFrame.Thms PowersetObservation.Thms PowersetSyntax.Heap; do
   lake build --wfail +Silmaril.SSA.$m
   lake env leanchecker --fresh Silmaril.SSA.$m
 done
@@ -245,6 +281,7 @@ import Silmaril.SSA.SegmentCoverage.Thms
 import Silmaril.SSA.PowersetLaws.Thms
 import Silmaril.SSA.PowersetFrame.Thms
 import Silmaril.SSA.PowersetObservation.Thms
+import Silmaril.SSA.PowersetSyntax.Heap
 
 open Silmaril.SSA
 
@@ -256,6 +293,21 @@ open Silmaril.SSA
 #check PowersetNormal.op_inversion
 #check PowersetFrame.Free.frame
 #print axioms PowersetFrame.simulation_not_conservative
+
+#print axioms PowersetSyntax.typing_iff_normal
+#check PowersetSyntax.op_inversion
+
+open PowersetSyntax PowersetSyntax.Heaps in
+example (B : AssertionPowerset.HeapTheory.Data) [DecidableEq B.Loc] :
+    B.spec.Correct (readJump B) (input B (padded B)) (fun _ _ => Set.univ) ∧
+    ¬ Typing (bare (lang B)) (contracts B) (readJump B) (params B) (names B)
+        (padded B) (fun _ => .top) := ⟨read_correct B, read_not_padded B _⟩
+
+open PowersetSyntax PowersetSyntax.Heaps in
+example (B : AssertionPowerset.HeapTheory.Data) (F : Form (lang B) (params B)) :
+    Normal (bare (lang B)) (contracts B) (readJump B) (params B) (names B)
+      ((owned B).star F) (fun _ => Form.top.star F.up) :=
+  (read_owned B).frame F
 
 open PowersetObservation in
 example (n : ℕ) : Equation {Set.univ} n ↔ PowersetLaws.Valid n :=
@@ -306,6 +358,9 @@ example : Conditions finiteOnly ∧ bind (ret ()) (fun _ => finiteOnly) ≠ fini
 [c4]: ../../../../../Silmaril/SSA/AssertionPowerset/HeapTheory/Thms.lean
 [exchange]: ../../../../../Silmaril/SSA/RegionExchange.md
 [integer]: ../../../../../Silmaril/SSA/PowersetLaws/Thms.lean
+[syntactic]: ../../../../../Silmaril/SSA/PowersetSyntax/Thms.lean
+[schemas]: ../../../../../Silmaril/SSA/PowersetSyntax/Logic.lean
+[syntacticHeap]: ../../../../../Silmaril/SSA/PowersetSyntax/Heap.lean
 [normal]: ../../../../../Silmaril/SSA/PowersetNormal/Thms.lean
 [lift]: ../../../../../Silmaril/SSA/PowersetNormal/Lift.lean
 [frame]: ../../../../../Silmaril/SSA/PowersetFrame/Thms.lean
