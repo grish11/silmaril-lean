@@ -73,4 +73,13 @@ example (b : Bool) :
     exact entails_refl _
   exact (response_iff (p := .before) (t := .after) hd pre).mpr (fun _ _ _ _ _ h => read_commute hd h)
 
+-- Even without a value term the response can be used as the exit argument.
+include hd in
+example (p : Placement) (b : Bool) :
+    let r := response (𝔸 := ℕ) (Γ := Γ) (.base .val)
+    let L : LTyR (thr ℕ).parts Γ (.arr (.base .val)) := .arr _ .top Fx.one
+    D (.eqReg b L (p.region Q SEOp.read l r) (.op SEOp.read l (CTm.havoc Q.wk r))
+      (input Q (ptAny l) .top)) :=
+  read_any p hd (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+
 end SSA.HavocDerivations.Client
