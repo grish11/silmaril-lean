@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.RuleCorrespondence.HeapRules
+public import Silmaril.SSA.RuleCorrespondence.Refill
 public import Silmaril.SSA.RuleCorrespondence.Prefix
 import Silmaril.Proofs.SSA.RuleCorrespondence.Heap
 

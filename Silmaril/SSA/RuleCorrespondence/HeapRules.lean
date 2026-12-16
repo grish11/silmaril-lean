@@ -60,6 +60,14 @@ inductive HeapRule (P : Assn (model 𝔸) Γ) :
       HeapRule P (.op SEOp.write (.pair l w) (RTm.havoc (ptAny l.wk) r.wk)) (RTm.havoc (ptAny l) r)
   | havocFree (l : Tm sig .pure Γ (.base .loc)) (r : RTm (model 𝔸) Γ k .reg) :
       HeapRule P (RTm.havoc (ptAny l) (.op SEOp.free l r.wk)) (.op SEOp.free l r.wk)
+  | writeRefill (l : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val))
+      (r : RTm (model 𝔸) Γ k .reg) :
+      HeapRule P (.op SEOp.write (.pair l v) r.wk)
+        (.exhale .unit (ptAny l).wk (.inhale .unit (pt l v).wk.wk r.wk.wk))
+  | havocWrite (l : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val))
+      (r : RTm (model 𝔸) Γ k .reg) :
+      HeapRule P (RTm.havoc (ptAny l) (.op SEOp.write (.pair l v) r.wk))
+        (.op SEOp.write (.pair l v) r.wk)
 
 /-- Only the equations change. No changes to instructions or their specifications. -/
 def baseSpecs (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] : Specs (model 𝔸) :=

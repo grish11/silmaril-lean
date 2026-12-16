@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.RuleCorrespondence.HeapRules
+public import Silmaril.SSA.RuleCorrespondence.Refill
 public import Silmaril.SSA.RuleCorrespondence.Prefix
 
 /-!
@@ -65,6 +65,15 @@ private theorem write_enabled {γ : (model 𝔸).env Γ} {w : Heap 𝔸} {l : Tm
     ((RTm.lam t).funSupports_den γ) h
   exact SSA.Std.write_ne_none (𝔸 := 𝔸) (v := (model 𝔸).val v γ) (fun e => h0 (Machine.faults_op_iff.mpr e))
 
+private theorem denote_write (l : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val))
+    (t : RTm (model 𝔸) Γ k .reg) (γ : (model 𝔸).env Γ) :
+    (RTm.op SEOp.write (.pair l v) t.wk).den γ =
+      Tree.bind ((model 𝔸).act SEOp.write ((model 𝔸).val l γ, (model 𝔸).val v γ)) fun _ => t.den γ := by
+  rw [RTm.den, val_pair]
+  congr 1
+  funext x
+  rw [RTm.den_wk]
+
 /-- The conclusions include both framed triples. Equations compare all
 nominal returns and possible divergence in each fixed frame. -/
 theorem heap_valid (he : HeapRule P r s) (hr : TypReg L r P) (hs : TypReg L s P) :
@@ -88,10 +97,7 @@ theorem heap_valid (he : HeapRule P r s) (hr : TypReg L r P) (hs : TypReg L s P)
   | writeSame l v _ hp =>
     refine compare hn hm (supports_writeD l v γ hD) (Machine.supports_ret_of_supp hu)
       (const_support s γ) (acts _ _) (.ret _ _) (agreeNom_write_same (known (hp γ hh) hj) D) ?_ ?_
-    · rw [RTm.den, val_pair]
-      congr 1
-      funext x
-      rw [RTm.den_wk]
+    · exact denote_write _ _ _ _
     · rw [Tree.ret_bind]
   | writeWrite l v u t =>
     have s₁ := supports_writeD l v γ hD
@@ -106,10 +112,7 @@ theorem heap_valid (he : HeapRule P r s) (hr : TypReg L r P) (hs : TypReg L s P)
       congr 1
       funext y
       rw [RTm.den_wk, RTm.den_wk]
-    · rw [RTm.den, val_pair]
-      congr 1
-      funext x
-      rw [RTm.den_wk]
+    · exact denote_write _ _ _ _
   | writeFree l v t =>
     have s₁ := supports_writeD l v γ hD
     have s₂ := supports_actD SEOp.free l γ hD
@@ -220,6 +223,19 @@ theorem heap_valid (he : HeapRule P r s) (hr : TypReg L r P) (hs : TypReg L s P)
       congr 1
       funext y
       rw [RTm.den_wk, Tree.ret_bind]
+  | writeRefill l v t =>
+    rw [denote_write, write_refill (write_enabled hn) (t.supports_den γ)]
+    congr 1
+    rw [RTm.den, fam_ptAny_wk]
+    congr 1
+    funext x
+    rw [RTm.den]
+    congr 1
+    funext y
+    rw [RTm.den_wk, RTm.den_wk]
+  | havocWrite l v t =>
+    rw [RTm.den_havoc, fam_ptAny_wk, denote_write]
+    exact havoc_write (write_enabled hm) (t.supports_den γ)
   | commute f f' v u e e' t hp =>
     obtain ⟨hab, h₀, ⟨a, b, ha, hb, jab⟩, _, j₀⟩ := hp γ hh
     obtain ⟨_, _, j⟩ := join_assoc j₀ hj
