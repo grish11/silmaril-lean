@@ -11,6 +11,7 @@ import Silmaril.Proofs.SSA.BaseStructure.Standard.Allocation
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Refine
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Nonblocking
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Contract
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Ghost
 
 /-!
 # Structural rules for the standard heap
@@ -283,6 +284,40 @@ theorem stored_weakened (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (B : St
     Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk B (Weakening.regionTyping 𝔸 .tot Fx.detNb)) ∧
     Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk B (Weakening.labelTyping 𝔸 .tot Fx.detNb)) :=
   Proofs.stored_weakened 𝔸 B
+
+end
+
+/-! ## The same producer need not admit a stronger fresh exit -/
+
+section
+
+/-- In a context extended by a location, no proof in the full system can
+certify the same producer at the fresh exit required by replacement. -/
+theorem ghost_no_fresh (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (m : Mode) (ε : Fx) :
+    let σ := Subst.ofRen (Ren.wk (S := Std.sig) (Γ := []) (A := .base Std.SBase.loc))
+    ¬ Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)
+      (.reg m (.arr (.base Std.SBase.loc) (freshExit ((returnedName 𝔸 []).substS σ.lift.lift)) .one)
+        ((ghostProducer 𝔸 []).wk (A := .base Std.SBase.loc)) .emp ε) :=
+  Proofs.ghost_no_fresh 𝔸 m ε
+
+/-- No certificate for reapplying replacement with this very producer is possible. -/
+theorem ghost_not_producer (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ¬ Producer (returnedName 𝔸 []) (ghostProducer 𝔸 []) .emp :=
+  Proofs.ghost_not_producer 𝔸
+
+/-- The closed allocating ghost producer has a total deterministic and nonblocking
+typing. No read-only invariance or replacement occurs in its certificate. -/
+theorem ghost_closed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (fun c => NoInv c ∧ NoReplace c)
+      (.reg .tot (.arr (.base Std.SBase.loc) (freshExit (returnedName 𝔸 [])) .one)
+        (ghostProducer 𝔸 []) .emp Fx.detNb) :=
+  Proofs.ghost_closed 𝔸
+
+/-- The comparison itself can still be weakened. First replace a name generator
+and transport the equation through the equivalence with the empty-heap inhale. -/
+theorem ghost_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    WithProducers (ghostEquation 𝔸) :=
+  Proofs.ghost_equation 𝔸
 
 end
 
