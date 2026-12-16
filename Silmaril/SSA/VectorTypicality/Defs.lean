@@ -62,14 +62,25 @@ def outcomes (Q : Post N Γ A) (γ : (model N).env Γ) (ys : List N) (g : Heap N
 
 end Post
 
-/-- Generate the vector by successive `new` instructions, then inhale and return. -/
-noncomputable def generate : (n : ℕ) → {Γ : Ctx sig} → Post N Γ A → RTm (model N) Γ (.arr A) .reg
-  | 0, _, Q => .inhale A Q.last (RTm.exit (.var .z))
-  | k + 1, _, Q => .new (generate k Q.next)
+/-- Generate the vector in order and inhale. Each shift keeps the result
+variable in scope and keeps the private names out of the continuation. -/
+noncomputable def generateThen {l : sig.LTy} : (n : ℕ) → {Γ : Ctx sig} → Post N Γ A →
+    RTm (model N) (A :: Γ) l .reg → RTm (model N) Γ l .reg
+  | 0, _, Q, r => .inhale A Q.last r
+  | k + 1, _, Q, r => .new (generateThen k Q.next (r.ren Ren.wk.lift))
 
-/-- The vector specification statement of §4.10. -/
+/-- The right side of §4.10, with a continuation at arbitrary exits. -/
+noncomputable def specThen {l : sig.LTy} (n : ℕ) (P : Assn (model N) Γ) (Q : Post N Γ A)
+    (r : RTm (model N) (A :: Γ) l .reg) : RTm (model N) Γ l .reg :=
+  .exhale .unit P.wk (generateThen n Q.skip (r.ren Ren.wk.lift))
+
+/-- Generate the vector, inhale and return the witness. -/
+noncomputable def generate (n : ℕ) (Q : Post N Γ A) : RTm (model N) Γ (.arr A) .reg :=
+  generateThen n Q (RTm.exit (.var .z))
+
+/-- The vector specification statement with the identity continuation. -/
 noncomputable def spec (n : ℕ) (P : Assn (model N) Γ) (Q : Post N Γ A) : RTm (model N) Γ (.arr A) .reg :=
-  .exhale .unit P.wk (generate n Q.skip)
+  specThen n P Q (RTm.exit (.var .z))
 
 /-- At most `k` private names occur in the result and final heap combined.
 The second index is the block's allocation bound from `HeapTypicality.LocalPost`. -/
