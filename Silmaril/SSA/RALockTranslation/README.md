@@ -15,6 +15,8 @@ Start with a **semantic triple for a whole heap critical section** in the
 correctness triple in the §9.4(d) RA thread machine. A continuation can
 acquire another lock using the view key returned by the first section.
 Two compiled threads can run in the original named lock scheduler.
+The exact variant excludes free. The [retiring variant](#composing-sections-that-free-locations)
+handles free across successive sections.
 
 1. [`section_iff`](Source/Thms.lean) characterizes the source triple.
    Write G for the heaps of a determinate unit-reply family. Taking G,
@@ -75,6 +77,38 @@ Its second location is not fixed by the assertion. Each pointer can
 escape after ownership returns to the lock. The two replies need not
 be distinct. See [retained names](../RetainedNames/README.md) for the
 fault in the client that assumes otherwise.
+
+## Composing sections that free locations
+
+The [retiring variant](Retired/Thms.lean) accepts **every heap action**.
+It uses the same tree translation. A free becomes a write of zero.
+`retired_split` and `retired_post` show that the existing
+`RARawTriples.Represents true` amounts exactly to extending the live
+heap by a disjoint finite heap of zeros. A single view is current for
+both. The live/retired partition is existential. A live zero is
+indistinguishable from a retired zero by value alone.
+
+Use `translate_retired` locally, `registered_retired` for a named
+lock, and `outside_retired` for a private block. Replace P by
+`star P (zeros A)` and Q by `starPost Q (zeros A)`. The initial
+extension may be empty. Frame the incoming zeros around the **source**
+body. Apply the existing all-operations heap triple, fold together
+the old and new zero heaps by `retired_idempotent`, and assign those
+locations to the **private** owner at release. The guarded heap still
+satisfies the exact invariant. This post fits the next retiring
+precondition. `retire_sum` distributes the extension over loop exits
+and back edges. `supports_retired` keeps the original support bound.
+
+[`parallel_reacquire`](Reacquire/Thms.lean) schedules two clients that
+each free a private cell under the lock, release, reacquire and read a
+guarded cell. Both return its specified value on exit. The fixed
+current heap of the lock is restored. `parallel_initial` constructs
+the starting split with one free lock from separated heaps, distinct
+available view keys and zero initial views. Pointers stored in a
+part can refer to names in other parts. Old messages and retired keys
+remain in the RA store, so allocation can exclude reuse allowed by
+the source heap. These are partial triples and entail no equation
+equating free with deletion of a history.
 
 ## What crosses a release
 
@@ -205,4 +239,28 @@ example :
     (by decide) (by decide) (by decide) 7 9 (SepAlg.join_emp _)
   refine ⟨s, a, z, hand, raw _ (.inl rfl), fun b => ?_⟩
   exact (sync a z hand ∅ b).trans (and_iff_right rfl)
+
+#print axioms registered_retired
+#print axioms parallel_reacquire
+
+-- Two private cells point at the same guarded data cell.
+example :
+    letI : SepAlg (RA.WStore ℕ (Val ℕ) × Free Unit) := (Machine.lockAlg (𝔸 := ℕ)).toSepAlg
+    let h := Heap.single (3 : ℕ) (.num 9)
+    let g := fixedRegistry 0 h
+    let P := fun x => SepAlg.star {Heap.single x (.name 3)} (zeros ℕ)
+    let Q := result (SepAlg.starPost (readBack (.num 9 : Val ℕ)) (zeros ℕ))
+    let start := SepAlg.star (Machine.up Unit (SepAlg.star (pre 1 (P 4)) (pre 2 (P 5))))
+      (Machine.LockInv g.locks)
+    (∃ w, (w, Free.some {()}) ∈ start) ∧
+      (Machine.lockMachine g.locks).Triple
+        (g.sched.inter (freeThenRead 0 1 4 3 h) (freeThenRead 0 2 5 3 h)) start
+        (SepAlg.starPost (Machine.upPost Unit (Machine.parPost ℕ Q Q)) (Machine.LockInv g.locks)) := by
+  let h := Heap.single (3 : ℕ) (.num 9)
+  have priv (x : ℕ) : Heap.single x (.name 3) ∈ SepAlg.star {Heap.single x (.name 3)} (zeros ℕ) :=
+    ⟨_, SepAlg.emp, rfl, fun _ => .inl rfl, SepAlg.join_emp _⟩
+  constructor
+  · apply parallel_initial (fixedRegistry 0 h) () 1 2 (k := h) (priv 4) (priv 5) rfl
+    all_goals simp [fixedRegistry, h, Heap.single, Heap.set, Heap.empty, Heap.union, Finset.disjoint_left]
+  · exact parallel_reacquire 0 1 2 4 5 3 h (.name 3) (.name 3) (.num 9) (by simp [h, Heap.single_val])
 ```

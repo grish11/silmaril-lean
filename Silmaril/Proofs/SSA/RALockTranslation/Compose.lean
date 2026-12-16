@@ -63,6 +63,14 @@ private theorem body_acts (g : Registry A L El) (l : A) (c : Tree (heapSig A).R 
   acts_embed (P := fun _ => True) (fun a _ => .mem a)
     ⟨fun _ => True, trivial, fun _ _ _ _ _ => ⟨trivial, fun _ => trivial⟩⟩
 
+omit [Nominal A X] in
+/-- Every lowered section has registered transfers, even with retirement. -/
+theorem registered_locked (g : Registry A L El) (i : L) (τ : A) (c : Tree (heapSig A).R X) :
+    Acts (Registered g) (locked (g.family i) (g.key i) c τ) := by
+  exact Acts.bind (Acts.op (.take i)) fun _ => Acts.bind (Acts.op (.mem _)) fun _ =>
+    Acts.bind (body_acts g _ c) fun _ => Acts.bind (Acts.op (.mem _)) fun _ =>
+      Acts.bind (Acts.op (.give i)) fun _ => Acts.ret _ _
+
 /-- Infer the full scheduled-action discipline for a heap critical section. -/
 theorem inside (g : Registry A L El) (i : L) (τ : A)
     {d : Finset A} (hq : Supports (↑d : Set A) Q) {c : Tree (heapSig A).R X}
@@ -72,9 +80,7 @@ theorem inside (g : Registry A L El) (i : L) (τ : A)
       (locked (g.family i) (g.key i) c τ) (pre τ P) (result Q) := by
   have h := locked_thread (g.inv i) (g.key i) (g.sort i) (g.index i) τ hq hc
   refine ⟨?_, h.triple, h.sup, h.supQ⟩
-  exact Acts.bind (Acts.op (.take i)) fun _ => Acts.bind (Acts.op (.mem _)) fun _ =>
-    Acts.bind (body_acts g _ c) fun _ => Acts.bind (Acts.op (.mem _)) fun _ =>
-      Acts.bind (Acts.op (.give i)) fun _ => Acts.ret _ _
+  exact registered_locked g i τ c
 
 private theorem bind_supported {B : (raLockSig A (Val A) El).Act → Prop}
     {c : Tree (raLockSig A (Val A) El).R X} {k : X → Tree (raLockSig A (Val A) El).R Y}
@@ -91,17 +97,24 @@ private theorem bind_supported {B : (raLockSig A (Val A) El).Act → Prop}
   rw [Finset.coe_union]
   exact Tree.supports_bind ht hs
 
+/-- Package a supported body postcondition with the unchanged view key. -/
+theorem outside_of_body (g : Registry A L El) (τ : A) {c : Tree (heapSig A).R X}
+    {q : Finset A} (hq : Supports (↑q : Set A) Q)
+    (h : (raLockM A (Val A) El).Thread (TAct El (raW A (Val A))) (body El τ c) (pre τ P) (post τ Q)) :
+    (raLockM A (Val A) El).Thread (Registered g) (outside El c τ) (pre τ P) (result Q) := by
+  have hr := supports_result hq
+  refine bind_supported (d := {τ}) ⟨body_acts g τ c, h.triple, h.sup, h.supQ⟩
+    (fun _ => Triple.ret hr fun _ hw => hw) (fun _ => Acts.ret _ _) ?_ hr
+  intro π hf x
+  simp only [Tree.smul_ret, Prod.smul_mk, show π • τ = τ from hf τ (by simp)]
+
 /-- Compile an ordinary heap thread between lock operations. -/
 theorem outside_thread (g : Registry A L El) (τ : A) {c : Tree (heapSig A).R X}
     (hc : (heapMachine A).Thread (fun a => a.kind ≠ .free) c P Q) :
     (raLockM A (Val A) El).Thread (Registered g) (outside El c τ) (pre τ P) (result Q) := by
   have h := body_thread (El := El) τ hc
   obtain ⟨q, hq⟩ := hc.supQ
-  have hr := supports_result hq
-  refine bind_supported (d := {τ}) ⟨body_acts g τ c, h.triple, h.sup, h.supQ⟩
-    (fun _ => Triple.ret hr fun _ hw => hw) (fun _ => Acts.ret _ _) ?_ hr
-  intro π hf x
-  simp only [Tree.smul_ret, Prod.smul_mk, show π • τ = τ from hf τ (by simp)]
+  exact outside_of_body g τ hq h
 
 /-- A continuation is checked on the source heap slice for the result,
 at the private view key actually returned by its predecessor. -/

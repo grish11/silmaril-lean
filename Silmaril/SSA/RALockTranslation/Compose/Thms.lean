@@ -32,6 +32,12 @@ theorem supports_locked {i : Srt} (f : Fam A (El i) (WStore A (Val A))) (l : A)
     FunSupports (↑(insert l (supp f ∪ d)) : Set A) (fun p : X × A => locked f l (k p.1) p.2) :=
   Proofs.supports_locked f l hk
 
+omit [Nominal A X] in
+/-- Every lowered section has registered transfers, even with retirement. -/
+theorem registered_locked (g : Registry A L El) (i : L) (τ : A) (c : Tree (heapSig A).R X) :
+    Acts (Registered g) (locked (g.family i) (g.key i) c τ) :=
+  Proofs.registered_locked g i τ c
+
 /-- Infer the full scheduled-action discipline for a heap critical section. -/
 theorem inside (g : Registry A L El) (i : L) (τ : A)
     {d : Finset A} (hq : Supports (↑d : Set A) Q) {c : Tree (heapSig A).R X}
@@ -40,6 +46,13 @@ theorem inside (g : Registry A L El) (i : L) (τ : A)
     (raLockM A (Val A) El).Thread (Registered g)
       (locked (g.family i) (g.key i) c τ) (pre τ P) (result Q) :=
   Proofs.inside g i τ hq hc
+
+/-- Package a supported body postcondition with the unchanged view key. -/
+theorem outside_of_body (g : Registry A L El) (τ : A) {c : Tree (heapSig A).R X}
+    {q : Finset A} (hq : Supports (↑q : Set A) Q)
+    (h : (raLockM A (Val A) El).Thread (TAct El (raW A (Val A))) (body El τ c) (pre τ P) (post τ Q)) :
+    (raLockM A (Val A) El).Thread (Registered g) (outside El c τ) (pre τ P) (result Q) :=
+  Proofs.outside_of_body g τ hq h
 
 /-- Compile an ordinary heap thread between lock operations. -/
 theorem outside_thread (g : Registry A L El) (τ : A) {c : Tree (heapSig A).R X}
