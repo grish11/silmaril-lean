@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Contracts
+public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.RawGraph
 public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Fork
 import Silmaril.SSA.MemoryDialects.Typed.Ownership.Thms
 
@@ -45,7 +47,7 @@ private theorem no_issue {act : Action Nat} {z : Site (Val Nat)}
     exact impossible node (fun bad => nomatch bad)
 
 private theorem created {i : Nat} {z : Site (Val Nat)}
-    (h : MixedScheduler.Local 0 (site (allocated a)) i z) : ∃ k, Invariant 0 k (z,w) := by
+    (h : MixedScheduler.Local 0 (site (allocated a)) i z) : ∃ k, Invariant 0 k (z, w) := by
   cases h with
   | destroy node _ => exact (impossible node (fun bad => nomatch bad)).elim
   | @create i k f node _ _ =>
@@ -59,10 +61,10 @@ private theorem created {i : Nat} {z : Site (Val Nat)}
       exact (Option.some.inj ht).symm ▸ fork_protected a k
 
 theorem first_tick {a : Nat} {y : RawState (Val Nat)} {w : Protocol.World Nat} {z : Tick}
-    (h : (Protocol.schedule (raw 0)).Tr (site (allocated a),w) z y) :
+    (h : (Protocol.schedule (raw 0)).Tr (site (allocated a), w) z y) :
     ∃ k, Invariant 0 k y ∧ (Protocol.schedule (MixedScheduler.program 0)).Tr
-      (annotate k (site (allocated a),w)) z (annotate k y) := by
-  obtain ⟨s,v⟩ := y
+      (annotate k (site (allocated a), w)) z (annotate k y) := by
+  obtain ⟨s, v⟩ := y
   cases z with
   | env => exact h.1.2.elim
   | effect =>
@@ -75,11 +77,11 @@ theorem first_tick {a : Nat} {y : RawState (Val Nat)} {w : Protocol.World Nat} {
     change w = v at eq
     subst v
     obtain ⟨k, good⟩ := created (w := w) loc
-    exact ⟨k, good, ⟨⟨loc,rfl⟩,rfl⟩,live⟩
+    exact ⟨k, good, ⟨⟨loc, rfl⟩, rfl⟩, live⟩
 
 theorem prog2_prefix {a : Nat} {y : RawState (Val Nat)} {w : Protocol.World Nat}
-    {es : List (Action Nat)} (h : Visible.Runs (Protocol.schedule (raw 0)) (site (allocated a),w) es y) :
-    ∃ k, MixedScheduler.Scheduled 0 (annotate k (site (allocated a),w)) es (annotate k y) := by
+    {es : List (Action Nat)} (h : Visible.Runs (Protocol.schedule (raw 0)) (site (allocated a), w) es y) :
+    ∃ k, MixedScheduler.Scheduled 0 (annotate k (site (allocated a), w)) es (annotate k y) := by
   obtain ⟨zs, path, rfl⟩ := h
   cases path with
   | refl => exact ⟨0, [], .refl, rfl⟩
@@ -91,8 +93,8 @@ theorem prog2_prefix {a : Nat} {y : RawState (Val Nat)} {w : Protocol.World Nat}
 
 theorem prog2_drf (a : Nat) (w : Protocol.World Nat) {S : Type} (p : Policy)
     (step : S → Action Nat → S → Prop) (m : S) :
-    ¬ Fault (Protocol.schedule (raw 0)) id p step (site (allocated a),w) m := by
-  rintro ⟨pre,e,_,_,sched,_,_,bad⟩
+    ¬ Fault (Protocol.schedule (raw 0)) id p step (site (allocated a), w) m := by
+  rintro ⟨pre, e, _, _, sched, _, _, bad⟩
   obtain ⟨_, go⟩ := prog2_prefix sched
   have clean := MixedScheduler.clean_offer (MixedScheduler.clean_word go p)
   simp [clean] at bad
@@ -122,26 +124,26 @@ theorem allocation (a : Nat) (ne : a ≠ 0) :
 
 theorem prog2_path {a : Nat} {q : Nat → RawState (Val Nat)} {k : Nat → Tick}
     (init : (q 0).1 = site (allocated a))
-    (path : ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (k n) (q (n+1))) :
+    (path : ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (k n) (q (n + 1))) :
     ∃ l, ControlPath 0 (fun n => annotate l (q n)) k := by
   have eq : q 0 = (site (allocated a), (q 0).2) := Prod.ext init rfl
   have first := path 0
   rw [eq] at first
   obtain ⟨l, good, step⟩ := first_tick first
   have ctl : ControlPath 0 (fun n => annotate l (q n)) k := by
-    have inv (n : Nat) : Invariant 0 l (q (n+1)) := by
+    have inv (n : Nat) : Invariant 0 l (q (n + 1)) := by
       induction n with
       | zero => exact good
-      | succ n ih => exact (annotate_step ih (path (n+1))).1
+      | succ n ih => exact (annotate_step ih (path (n + 1))).1
     rintro (_|n)
     · rw [← eq] at step; exact step
-    · exact (annotate_step (inv n) (path (n+1))).2
+    · exact (annotate_step (inv n) (path (n + 1))).2
   exact ⟨l, ctl⟩
 
 theorem prog2_finite {a : Nat} (ne : a ≠ 0) {q : Nat → RawState (Val Nat)}
     {k : Nat → Tick} {m : Nat → Silmaril.X86.MemoryModel.Tso.Mem}
     (init : (q 0).1 = site (allocated a)) (heap : m 0 = SchedulerRA.single a 0)
-    (path : ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (k n) (q (n+1))) :
+    (path : ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (k n) (q (n + 1))) :
     ¬ Follows Protocol.step k m := by
   intro sc
   obtain ⟨l, ctl⟩ := prog2_path init path
@@ -152,16 +154,16 @@ theorem prog2_finite {a : Nat} (ne : a ≠ 0) {q : Nat → RawState (Val Nat)}
   have safe : ¬ RAModelBridge.Faults 0 (allocated a) := by
     rintro ⟨_, d, run, bad⟩
     exact total.safe ⟨_, d, .step alloc run, bad⟩
-  obtain ⟨c,B,hc,links⟩ := replay (b := .sc) ⟨ctl,sc⟩ init.symm (heap ▸ bytes) cert.1 res (.inr safe)
+  obtain ⟨c, B, hc, links⟩ := replay (b := .sc) ⟨ctl, sc⟩ init.symm (heap ▸ bytes) cert.1 res (.inr safe)
   obtain ⟨I, h, go⟩ := (diverges ctl links).1
   rw [hc] at h
   apply total.finite
   refine ⟨fun d => d = MixedScheduler.lockStart ∨ I d, .inl rfl, ?_⟩
   rintro d (rfl | hd)
   · exact .inr ⟨_, _, alloc, .inr h⟩
-  rcases go d hd with bottom | ⟨_,_,st,h'⟩
+  rcases go d hd with bottom | ⟨_, _, st, h'⟩
   · exact .inl bottom
-  · exact .inr ⟨_,_,st,.inr h'⟩
+  · exact .inr ⟨_, _, st,.inr h'⟩
 
 end
 end Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Proofs

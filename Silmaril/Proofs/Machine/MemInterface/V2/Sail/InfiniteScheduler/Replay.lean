@@ -40,7 +40,7 @@ private theorem preserve {d e : Source X} {D : Finset Nat} (inv : Sound root k d
 
 private theorem advance {d : Source X} {n : Nat} (h : Runs .sc root q k m)
     (inv : Sound root k d) (start : site d = (q n).1.1) (eq : agrees (m n) d.mem.heap) :
-    ∃ e, (Sound root k e ∧ site e = (q (n+1)).1.1 ∧ agrees (m (n+1)) e.mem.heap) ∧
+    ∃ e, (Sound root k e ∧ site e = (q (n + 1)).1.1 ∧ agrees (m (n + 1)) e.mem.heap) ∧
       ∃ D, Link root d (k n) D e := by
   have ctl := h.1 n
   have sc := h.2 n
@@ -50,9 +50,9 @@ private theorem advance {d : Source X} {n : Nat} (h : Runs .sc root q k m)
     rw [tick] at ctl sc
     have node := ctl.1.1.1
     rw [← start] at node
-    obtain ⟨D,e,hd,st,heap⟩ := MixedScheduler.silent_step node inv.2.1
+    obtain ⟨D, e, hd, st, heap⟩ := MixedScheduler.silent_step node inv.2.1
     have next := preserve inv (.inl st) (by rw [heap]) (by rw [heap])
-    exact ⟨e, ⟨next, hd, by rw [heap, show m (n+1) = m n from sc]; exact eq⟩,
+    exact ⟨e, ⟨next, hd, by rw [heap, show m (n + 1) = m n from sc]; exact eq⟩,
       D, hd.symm ▸ node, st⟩
   | effect t a =>
     rw [tick] at ctl sc
@@ -60,16 +60,16 @@ private theorem advance {d : Source X} {n : Nat} (h : Runs .sc root q k m)
     rw [← start] at node
     cases a with
     | sync i op =>
-      obtain ⟨D,e,hd,st,heap⟩ := MixedScheduler.sync_step node inv.2.1
+      obtain ⟨D, e, hd, st, heap⟩ := MixedScheduler.sync_step node inv.2.1
       have next := preserve inv (MixedScheduler.turn_cases st) (by rw [heap]) (by rw [heap])
-      exact ⟨e, ⟨next, hd, by rw [heap, show m (n+1) = m n from sc]; exact eq⟩, D, st⟩
+      exact ⟨e, ⟨next, hd, by rw [heap, show m (n + 1) = m n from sc]; exact eq⟩, D, st⟩
     | mem a =>
-      generalize he : (q (n+1)).1.1 = z at node ⊢
+      generalize he : (q (n + 1)).1.1 = z at node ⊢
       cases node with
       | mem go =>
         have live := inv.2.2.elim (fun all => all n t a tick)
           (fun safe => MixedScheduler.mapped_of_safe go (fun bad => safe ⟨∅, d, .refl _, bad⟩))
-        obtain ⟨e,hd,st,heap,dom,sm⟩ := MixedScheduler.data_step go sc inv.1 eq live
+        obtain ⟨e, hd, st, heap, dom, sm⟩ := MixedScheduler.data_step go sc inv.1 eq live
         exact ⟨e, ⟨preserve inv (MixedScheduler.turn_cases st) dom sm, hd, heap⟩, ∅, st⟩
 
 theorem replay {b : RaceLadder.Model} (h : Runs b root q k m)
@@ -80,8 +80,8 @@ theorem replay {b : RaceLadder.Model} (h : Runs b root q k m)
   let I n (d : Source X) := Sound root k d ∧ site d = (q n).1.1 ∧ agrees (m n) d.mem.heap
   have init : I 0 c₀ := ⟨⟨wf, res, ok⟩, start, eq⟩
   have grow (n : Nat) (d : Source X) (hd : I n d) :
-      ∃ e, I (n+1) e ∧ ∃ D, Link root d (k n) D e := advance (to_sc h) hd.1 hd.2.1 hd.2.2
-  obtain ⟨s,hs,inv,step⟩ := chain init grow
+      ∃ e, I (n + 1) e ∧ ∃ D, Link root d (k n) D e := advance (to_sc h) hd.1 hd.2.1 hd.2.2
+  obtain ⟨s, hs, inv, step⟩ := chain init grow
   exact ⟨s, fun n => (step n).choose, hs, fun n => ⟨(inv n).2.1, (inv n).2.2, (step n).choose_spec⟩⟩
 
 private theorem append {xs ys : List (Action Nat)} {a d e : Source X} {U V : Finset Nat}

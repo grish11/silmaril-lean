@@ -19,7 +19,7 @@ theorem protected_node :
       (dataNode a.kind → held) ∧ ∀ r, Protected lock (after lock held a.kind a.arg) (f r) := by
   constructor
   · intro h
-    exact ⟨(h 1 a f rfl).1, fun r n => (h (n+1) a f rfl).2 r⟩
+    exact ⟨(h 1 a f rfl).1, fun r n => (h (n + 1) a f rfl).2 r⟩
   · rintro ⟨req, cont⟩ (_|n)
     · trivial
     · intro b g eq

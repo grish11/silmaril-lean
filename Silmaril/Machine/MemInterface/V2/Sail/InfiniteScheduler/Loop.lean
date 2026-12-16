@@ -15,7 +15,6 @@ open _root_.SSA _root_.SSA.Ref
 open RaceUB
 open MixedScheduler (Site site)
 
-
 /-- The actual recursive label unfolds to one complete critical section. -/
 theorem loop_unfold :
     loop = SSA.Tree.node ⟨.inr .acquire, (2 : Nat)⟩ fun _ =>

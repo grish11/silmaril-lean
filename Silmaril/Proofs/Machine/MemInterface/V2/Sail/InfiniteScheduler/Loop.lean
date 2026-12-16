@@ -39,7 +39,7 @@ theorem loop_unfold :
 
 private theorem depth_node {n : Nat} {held : Bool} {a : Sig.Act} {f : Sig.R a → SchedulerRA.Tree PUnit}
     (req : dataNode a.kind → held) (cont : ∀ r, depth 2 n (after 2 held a.kind a.arg) (f r)) :
-    depth 2 (n+1) held (SSA.Tree.node a f) := by
+    depth 2 (n + 1) held (SSA.Tree.node a f) := by
   intro b g eq
   cases SSA.Tree.node_act_inj eq
   cases SSA.Tree.node_inj eq

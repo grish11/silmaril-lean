@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Invariant
-public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Contracts
 
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.InfiniteScheduler.RawGraph
 
@@ -12,9 +11,6 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
-open MixedScheduler (Site Issue Local)
-open _root_.SSA (St Thr)
-open SSA.Pool (tid)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
 
 variable {x y : RawState X} {z : Tick}
@@ -43,7 +39,7 @@ theorem program_drf {S : Type} (inv : Invariant root lock x) (step : S → Actio
 
 /-- Every infinite path lifts without changing a tick or protocol state. -/
 theorem annotate_path {q : Nat → RawState X} {k : Nat → Tick} (start : Invariant root lock (q 0)) :
-    (∀ n, (Protocol.schedule (raw root)).Tr (q n) (k n) (q (n+1))) ↔
+    (∀ n, (Protocol.schedule (raw root)).Tr (q n) (k n) (q (n + 1))) ↔
       ControlPath root (fun n => annotate lock (q n)) k :=
   Proofs.annotate_path start
 

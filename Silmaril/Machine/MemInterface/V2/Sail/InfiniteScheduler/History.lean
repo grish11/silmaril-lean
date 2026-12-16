@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Alternating
+public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Rounds
 
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.InfiniteScheduler.History
 
@@ -11,12 +11,8 @@ public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
-open MixedScheduler (State Source Scheduled)
-variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
-  {q : Nat → State X} {k : Nat → Tick} {m : Nat → Mem}
-
+variable {k : Nat → Tick}
 variable {s : Nat → Protocol.RAState Nat}
-
 
 /-- A stored message persists at every later cut of the same Sail RA stream. -/
 theorem history_persists (h : Follows Protocol.RAStep k s) {i j t : Nat} {msg : RA.Message}
@@ -34,8 +30,8 @@ theorem store_stamps (h : Follows Protocol.RAStep k s) (atStore : Nat → Nat) (
 /-- The periodic writes have distinct persistent messages, despite writing the same value. -/
 theorem workers_stamps (h : Follows Protocol.RAStep alternating s) :
     ∃ stamp : Nat → Nat, Function.Injective stamp ∧
-      ∀ r, ∃ msg, 0 < stamp r ∧ (s (3*r+1)).bytes.history (stamp r) = none ∧
-        ∀ j, 3*r+1 < j → (s j).bytes.history (stamp r) = some msg :=
+      ∀ r, ∃ msg, 0 < stamp r ∧ (s (3*r + 1)).bytes.history (stamp r) = none ∧
+        ∀ j, 3*r + 1 < j → (s j).bytes.history (stamp r) = some msg :=
   Proofs.workers_stamps h
 
 /-- At a drained TSO cut the observation agrees with global memory. -/

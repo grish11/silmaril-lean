@@ -20,7 +20,7 @@ def Link (root : Nat) (c : Source X) (z : Tick) (B : Finset Nat) (d : Source X) 
 def Linked (root : Nat) (q : Nat → State X) (k : Nat → Tick) (m : Nat → Mem)
     (c : Nat → Source X) (B : Nat → Finset Nat) :=
   ∀ n, site (c n) = (q n).1.1 ∧ SchedulerRA.agrees (m n) (c n).mem.heap ∧
-    Link root (c n) (k n) (B n) (c (n+1))
+    Link root (c n) (k n) (B n) (c (n + 1))
 
 def Mapped (w : SSA.Heap Nat) (k : Nat → Tick) :=
   ∀ n t e, k n = .effect t (.mem e) → SchedulerRA.mapped w e

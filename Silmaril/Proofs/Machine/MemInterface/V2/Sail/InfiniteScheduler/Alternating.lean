@@ -66,20 +66,20 @@ private theorem section_steps (l writing releasing : SchedulerRA.Tree PUnit) (hs
     · subst j; exact St.tree_setTree_self (St.mem_threads.mpr ⟨_, rel⟩) hs
     · simpa only [e, y, x, St.tree_setLock, St.tree_setTree_of_ne eq] using h.trees j hj
   · exact ⟨⟨.inr (.acquire 2), (), begin, rfl, take⟩, trivial⟩
-  · obtain ⟨cmd,b,_,_,obs,he⟩ := (BlockBridge.store_iff t 1 1 [.store t 1 [1]] [] _).mpr ⟨rfl,rfl⟩
+  · obtain ⟨cmd, b, _, _, obs, he⟩ := (BlockBridge.store_iff t 1 1 [.store t 1 [1]] [] _).mpr ⟨rfl, rfl⟩
     rw [← (List.cons.inj he).1] at obs
-    exact ⟨⟨.inl cmd, b, ⟨_,obs,store⟩, live,rfl,obs⟩, trivial⟩
+    exact ⟨⟨.inl cmd, b, ⟨_, obs, store⟩, live, rfl, obs⟩, trivial⟩
   · exact ⟨⟨.inr (.release 2), (), release, rfl, give⟩, trivial⟩
 
 theorem alternating_control : ∃ q : Nat → RawState PUnit, q 0 = start ∧
-    ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (alternating n) (q (n+1)) := by
+    ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (alternating n) (q (n + 1)) := by
   have init : Boundary loop start := ⟨worker_trees, by simp [start, site, workers, St.lk_setLock], rfl⟩
   obtain ⟨p, hp, _, step⟩ := chain (I := fun _ => Boundary loop) init
     (section_steps loop writing releasing loop_supported loop_unfold rfl rfl)
   let x n := (step n).choose
   let y n := (step n).choose_spec.choose
   have triple (n) : Edge (p n) (cycle n 0) (x n) ∧ Edge (x n) (cycle n 1) (y n) ∧
-      Edge (y n) (cycle n 2) (p (n+1)) := (step n).choose_spec.choose_spec
+      Edge (y n) (cycle n 2) (p (n + 1)) := (step n).choose_spec.choose_spec
   let q n := match n % 3 with
     | 0 => p (n/3)
     | 1 => x (n/3)
@@ -87,9 +87,9 @@ theorem alternating_control : ∃ q : Nat → RawState PUnit, q 0 = start ∧
   refine ⟨q, hp, fun n => ?_⟩
   have h := triple (n / 3)
   rcases show n % 3 = 0 ∨ n % 3 = 1 ∨ n % 3 = 2 by omega with a | b | c
-  · simpa [q, alternating, a, show (n+1) % 3 = 1 by omega, show (n+1) / 3 = n / 3 by omega] using h.1
-  · simpa [q, alternating, b, show (n+1) % 3 = 2 by omega, show (n+1) / 3 = n / 3 by omega] using h.2.1
-  · simpa [q, alternating, c, show (n+1) % 3 = 0 by omega, show (n+1) / 3 = n / 3 + 1 by omega] using h.2.2
+  · simpa [q, alternating, a, show (n + 1) % 3 = 1 by omega, show (n + 1) / 3 = n / 3 by omega] using h.1
+  · simpa [q, alternating, b, show (n + 1) % 3 = 2 by omega, show (n + 1) / 3 = n / 3 by omega] using h.2.1
+  · simpa [q, alternating, c, show (n + 1) % 3 = 0 by omega, show (n + 1) / 3 = n / 3 + 1 by omega] using h.2.2
 
 private theorem unchanged : writeMem (SchedulerRA.single 1 1) 1 [1] = SchedulerRA.single 1 1 := by
   funext x
@@ -134,12 +134,12 @@ theorem workers_run :
   have res : Nom.supp workers.mem.heap ⊆ workers.known := by
     change Nom.supp (SSA.Heap.single (1 : Nat) (.num 1)) ⊆ {0,1,2,3}
     simp [SSA.Heap.supp_single, Val.supp_num]
-  obtain ⟨c,B,hc,go⟩ := replay sc (c₀ := workers) (by rw [init]; rfl) eq
+  obtain ⟨c, B, hc, go⟩ := replay sc (c₀ := workers) (by rw [init]; rfl) eq
     (SSA.RAModelBridge.initial_wf _) res (.inl mapped)
   have div := diverges sc.1 go
   rw [hc] at div
-  exact ⟨q,c,B,init,hc,fun _ => (raw_iff inv).mpr ⟨_,rfl,sc⟩,
-    fun _ _ => checked_iff.mpr sc,go,div⟩
+  exact ⟨q, c, B, init, hc, fun _ => (raw_iff inv).mpr ⟨_, rfl, sc⟩,
+    fun _ _ => checked_iff.mpr sc, go, div⟩
 
 end
 end Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Proofs

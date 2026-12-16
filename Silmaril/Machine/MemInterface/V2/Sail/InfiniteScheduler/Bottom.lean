@@ -14,7 +14,6 @@ open _root_.SSA
 open RaceUB
 open MixedScheduler (Issue site)
 
-
 /-- The converse fails even without a race. Pure divergence has no first mixed tick. -/
 theorem bottom_obstruction :
     RAModelBridge.Diverges 0 bottomStart ∧

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.RawGraph
+public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Code
 public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Programs
 
 public section
@@ -57,7 +57,7 @@ theorem prog2_erased :
     MixedScheduler.lockStart.pool.tree Thr.main =
       some (SSA.Tree.node ⟨.inl (.inl .alloc), Val.num 0⟩ entryTree) := by
   have hs := SSA.Tree.forget_supports ((SSA.Std.prog2 (𝔸 := Nat)).supports_den PUnit.unit)
-  refine (St.tree_init_main ⟨_,hs⟩).trans (congrArg some ?_)
+  refine (St.tree_init_main ⟨_, hs⟩).trans (congrArg some ?_)
   simp only [prog2_body, den_op, CTm.den_newlock]
   erw [SSA.Std.val_numT, SSA.Tree.forget_node]
   refine congrArg (SSA.Tree.node _) ?_

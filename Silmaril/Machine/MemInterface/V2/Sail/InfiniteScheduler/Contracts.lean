@@ -23,7 +23,6 @@ variable {c₀ : Source X} {c : Nat → Source X} {B : Nat → Finset Nat}
 open SSA.RAModelBridge (Correct Total out)
 variable {b : RaceLadder.Model} {p : Policy} {g : SSA.Heap Nat} {Q : Set (X × SSA.Heap Nat)}
 
-
 /-- Partial correctness excludes fault override. Divergence belongs to the two identical outcome sets. -/
 theorem correct_diverges (hc : Correct root c₀ g Q) (start : site c₀ = (q 0).1.1)
     (eq : agrees (m 0) c₀.mem.heap) (h : Checked b p root q k m) :

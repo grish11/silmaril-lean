@@ -1,15 +1,11 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Invariant
-public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Contracts
 
 public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Proofs
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
-open MixedScheduler (Site Issue Local)
-open _root_.SSA (St Thr)
-open SSA.Pool (tid)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
 
 variable {x y : RawState X} {z : Tick}
@@ -50,7 +46,7 @@ theorem annotate_step (inv : Invariant root lock x) (step : (Protocol.schedule (
       obtain ⟨rfl, ready⟩ := offers
       have tr := MixedScheduler.mutex_transfer (lock := fun _ => lock)
         (a := .sync t op) trivial ready
-      exact ⟨sync_preserves inv ctrl ready, ⟨.inr op, b, ⟨ctrl,tr⟩, rfl, ready⟩, trivial⟩
+      exact ⟨sync_preserves inv ctrl ready, ⟨.inr op, b, ⟨ctrl, tr⟩, rfl, ready⟩, trivial⟩
 
 theorem forget_step
     (step : (Protocol.schedule (MixedScheduler.program root)).Tr (annotate lock x) z (annotate lock y)) :
@@ -77,7 +73,7 @@ theorem program_drf {S : Type} (inv : Invariant root lock x) (step : S → Actio
   exact MixedScheduler.mutex_no_fault discipline inv step p m
 
 theorem annotate_path {q : Nat → RawState X} {k : Nat → Tick} (start : Invariant root lock (q 0)) :
-    (∀ n, (Protocol.schedule (raw root)).Tr (q n) (k n) (q (n+1))) ↔
+    (∀ n, (Protocol.schedule (raw root)).Tr (q n) (k n) (q (n + 1))) ↔
       ControlPath root (fun n => annotate lock (q n)) k := by
   constructor
   · intro h

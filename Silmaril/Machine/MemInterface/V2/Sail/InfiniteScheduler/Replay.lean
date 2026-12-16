@@ -21,7 +21,6 @@ open SSA.RAModelBridge (Faults)
 open SchedulerRA (agrees)
 variable {c₀ : Source X} {c : Nat → Source X} {B : Nat → Finset Nat}
 
-
 /-- Select each SSA successor from the current pool and history, preserving live bytes or fault freedom. -/
 theorem replay {b : RaceLadder.Model} (h : Runs b root q k m)
     (start : site c₀ = (q 0).1.1) (eq : agrees (m 0) c₀.mem.heap)

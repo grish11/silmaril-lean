@@ -19,7 +19,7 @@ def Feasible (b : RaceLadder.Model) (u : Mem) (k : Nat → Tick) : Prop :=
 variable {X : Type} [SSA.Nom.Nominal Nat X]
 
 def RawRuns (b : RaceLadder.Model) (root : Nat) (q : Nat → RawState X) (k : Nat → Tick) (u : Mem) :=
-  (∀ n, (Protocol.schedule (raw root)).Tr (q n) (k n) (q (n+1))) ∧ Feasible b u k
+  (∀ n, (Protocol.schedule (raw root)).Tr (q n) (k n) (q (n + 1))) ∧ Feasible b u k
 
 /-- A source with pure divergence in its only slot. -/
 noncomputable def bottomStart : MixedScheduler.Source PUnit :=

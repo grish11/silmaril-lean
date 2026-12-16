@@ -43,7 +43,7 @@ theorem to_ra (h : Runs .sc root q k m) : Runs .ra root q k m := by
   let I n (s : Protocol.RAState Nat) := inv s ∧ RA.finalMem s.bytes = m n
   have init : I 0 (Protocol.RAState.embed (RA.initial (m 0))) := ⟨start, rfl⟩
   have grow (n : Nat) (s : Protocol.RAState Nat) (is : I n s) :
-      ∃ u, I (n+1) u ∧ lift Protocol.RAStep s (k n) u := by
+      ∃ u, I (n + 1) u ∧ lift Protocol.RAStep s (k n) u := by
     have ctrl := h.1 n
     have sc := h.2 n
     cases e : k n <;> rw [e] at ctrl sc
@@ -86,5 +86,14 @@ theorem checked_iff {b : RaceLadder.Model} {p : Policy} :
     Checked b p root q k m ↔ Runs .sc root q k m := by
   refine ⟨fun h => to_sc (h.resolve_left MixedScheduler.race_free).2, fun h => ?_⟩
   exact .inr ⟨fun n => MixedScheduler.clean_word (scheduled_prefix h.1 n) p, runs_iff.mpr h⟩
+
+theorem cuts_iff {b : RaceLadder.Model} {p : Policy} (ctl : ControlPath root q k) :
+    Checked b p root q k m ↔ ∀ n, MixedScheduler.Checked b p root (q 0) (q n) (m 0) (visible k n) (m n) := by
+  constructor
+  · intro h n
+    exact MixedScheduler.checked_iff.mpr
+      ⟨scheduled_prefix ctl n, memory_prefix (checked_iff.mp h).2 n⟩
+  · intro h
+    exact checked_iff.mpr ⟨ctl, sc_of_cuts ctl (fun n => (MixedScheduler.checked_iff.mp (h n)).2)⟩
 
 end Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Proofs

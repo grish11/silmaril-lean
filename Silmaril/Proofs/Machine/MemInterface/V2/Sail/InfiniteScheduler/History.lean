@@ -1,15 +1,12 @@
 module
 
-public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Alternating
+public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Rounds
 
 public section
 namespace Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Proofs
 
 open Silmaril.X86.MemoryModel.Tso RaceUB
-open MixedScheduler (State Source Scheduled)
-variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
-  {q : Nat → State X} {k : Nat → Tick} {m : Nat → Mem}
-
+variable {k : Nat → Tick}
 variable {s : Nat → Protocol.RAState Nat}
 
 private theorem survives {s v : Protocol.RAState Nat} {a : Action Nat} {t : Nat} {msg : RA.Message}
@@ -31,7 +28,7 @@ theorem history_persists (h : Follows Protocol.RAStep k s) {i j t : Nat} {msg : 
   | succ j _ ih =>
     have step := h j
     cases eq : k j <;> rw [eq] at step
-    · rw [show s (j+1) = s j from step]; exact ih
+    · rw [show s (j + 1) = s j from step]; exact ih
     · exact survives step ih
     · exact step.elim
 
@@ -53,16 +50,16 @@ theorem store_stamps (h : Follows Protocol.RAStep k s) (atStore : Nat → Nat) (
   have build (r : Nat) :
       ∃ u msg, 0 < u ∧ (s (atStore r)).bytes.history u = none ∧
         ∀ j, atStore r < j → (s j).bytes.history u = some msg := by
-    obtain ⟨t,x,bs,eq⟩ := stores r
+    obtain ⟨t, x, bs, eq⟩ := stores r
     have st := h (atStore r)
     rw [eq] at st
-    obtain ⟨u,msg,pos,fresh,written⟩ := new_store st
-    exact ⟨u,msg,pos,fresh,fun j lt => history_persists h lt written⟩
+    obtain ⟨u, msg, pos, fresh, written⟩ := new_store st
+    exact ⟨u, msg, pos, fresh, fun j lt => history_persists h lt written⟩
   let stamp r := (build r).choose
   have unique (a b : Nat) (lt : a < b) : stamp a ≠ stamp b := by
     intro eq
-    obtain ⟨_,_,_,persist⟩ := (build a).choose_spec
-    obtain ⟨_,_,fresh,_⟩ := (build b).choose_spec
+    obtain ⟨_, _, _, persist⟩ := (build a).choose_spec
+    obtain ⟨_, _, fresh, _⟩ := (build b).choose_spec
     have old := persist (atStore b) (mono lt)
     unfold stamp at eq
     rw [eq, fresh] at old
@@ -76,12 +73,12 @@ theorem store_stamps (h : Follows Protocol.RAStep k s) (atStore : Nat → Nat) (
 
 theorem workers_stamps (h : Follows Protocol.RAStep alternating s) :
     ∃ stamp : Nat → Nat, Function.Injective stamp ∧
-      ∀ r, ∃ msg, 0 < stamp r ∧ (s (3*r+1)).bytes.history (stamp r) = none ∧
-        ∀ j, 3*r+1 < j → (s j).bytes.history (stamp r) = some msg := by
-  apply store_stamps h (fun r => 3*r+1) (by intro i j lt; dsimp; omega)
+      ∀ r, ∃ msg, 0 < stamp r ∧ (s (3*r + 1)).bytes.history (stamp r) = none ∧
+        ∀ j, 3*r + 1 < j → (s j).bytes.history (stamp r) = some msg := by
+  apply store_stamps h (fun r => 3*r + 1) (by intro i j lt; dsimp; omega)
   intro r
   unfold alternating
-  rw [show (3*r+1) % 3 = 1 by omega]
+  rw [show (3*r + 1) % 3 = 1 by omega]
   exact ⟨_, _, _, rfl⟩
 
 theorem drained_cut {buf : XState Nat} {o : MixedScheduler.Rights} (empty : ∀ t, buf.buffer t = []) :

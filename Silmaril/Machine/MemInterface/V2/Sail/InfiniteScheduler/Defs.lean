@@ -29,12 +29,12 @@ def lift {S : Type} (step : S → Action Nat → S → Prop) (s : S) : Tick → 
   | .env, _ => False
 
 def Follows {S : Type} (step : S → Action Nat → S → Prop) (k : Nat → Tick) (s : Nat → S) :=
-  ∀ n, lift step (s n) (k n) (s (n+1))
+  ∀ n, lift step (s n) (k n) (s (n + 1))
 
 variable {X : Type} [SSA.Nom.Nominal Nat X]
 
 def ControlPath (root : Nat) (q : Nat → State X) (k : Nat → Tick) :=
-  ∀ n, (Protocol.schedule (program root)).Tr (q n) (k n) (q (n+1))
+  ∀ n, (Protocol.schedule (program root)).Tr (q n) (k n) (q (n + 1))
 
 /-- One unbroken stream of full machine states. The TSO observation at
 undrained cuts includes the unpropagated writes of the exclusive owner. -/

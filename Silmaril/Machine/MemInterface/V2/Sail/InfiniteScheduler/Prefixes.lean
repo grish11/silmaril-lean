@@ -15,11 +15,10 @@ open MixedScheduler (State Source Scheduled)
 variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
   {q : Nat → State X} {k : Nat → Tick} {m : Nat → Mem}
 
-
 /-- Choose each successor from the actual preceding state and its preserved invariant. -/
 theorem chain {S : Type} {I : Nat → S → Prop} {R : Nat → S → S → Prop} {s : S}
-    (init : I 0 s) (grow : ∀ n x, I n x → ∃ y, I (n+1) y ∧ R n x y) :
-    ∃ f : Nat → S, f 0 = s ∧ (∀ n, I n (f n)) ∧ ∀ n, R n (f n) (f (n+1)) :=
+    (init : I 0 s) (grow : ∀ n x, I n x → ∃ y, I (n + 1) y ∧ R n x y) :
+    ∃ f : Nat → S, f 0 = s ∧ (∀ n, I n (f n)) ∧ ∀ n, R n (f n) (f (n + 1)) :=
   Proofs.chain init grow
 
 /-- Cut the given control path after n ticks. -/
@@ -29,7 +28,7 @@ theorem scheduled_prefix (h : ControlPath root q k) (n : Nat) :
 
 /-- A cut grows by exactly the visible part of the next tick. -/
 theorem visible_next (k : Nat → Tick) (n : Nat) :
-    visible k (n+1) = visible k n ++ Visible.events [k n] :=
+    visible k (n + 1) = visible k n ++ Visible.events [k n] :=
   Proofs.visible_next k n
 
 /-- Project the given machine states at a finite cut. -/

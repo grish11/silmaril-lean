@@ -20,7 +20,7 @@ theorem enabled_at (ctl : ControlPath root q k) (run : Linked root q k m c B) (n
   obtain ⟨j, ge, same, go⟩ := next_step ctl run n
   rw [same j ge le_rfl] at go
   obtain ⟨i, hi⟩ := go.2.enabled
-  exact ⟨⟨i,hi⟩, SSA.St.not_done_of_enabled hi⟩
+  exact ⟨⟨i, hi⟩, SSA.St.not_done_of_enabled hi⟩
 
 theorem stuck_at (ctl : ControlPath root q k) (run : Linked root q k m c B) (n : Nat)
     (stuck : (SSA.Std.model Nat).Mt.PoolStuck (c n).pool (c n).mem.heap) :
@@ -29,7 +29,7 @@ theorem stuck_at (ctl : ControlPath root q k) (run : Linked root q k m c B) (n :
         (v : (SSA.RAModelBridge.Sig Nat).Arg a)
         (f : (SSA.thrSig Nat (SSA.RAModelBridge.Sig Nat)).R ⟨.inl a, v⟩ → SchedulerRA.Tree X),
         (c n).pool.tree i = some (SSA.Tree.node ⟨.inl a, v⟩ f) ∧
-          (SSA.Std.model Nat).Mt.step ⟨a,v⟩ (c n).mem.heap = some ∅ := by
+          (SSA.Std.model Nat).Mt.step ⟨a, v⟩ (c n).mem.heap = some ∅ := by
   obtain ⟨⟨i, hi⟩, _⟩ := enabled_at ctl run n
   exact ⟨MixedScheduler.blocked (source_prefix run n) stuck, stuck.resolve_left (fun bad => bad.2 i hi)⟩
 

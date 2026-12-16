@@ -15,10 +15,9 @@ open _root_.SSA _root_.SSA.Ref
 open RaceUB
 open MixedScheduler (Site site)
 
-
 /-- Assemble one raw schedule with alternating parent and child critical sections. -/
 theorem alternating_control : ∃ q : Nat → RawState PUnit, q 0 = start ∧
-    ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (alternating n) (q (n+1)) :=
+    ∀ n, (Protocol.schedule (raw 0)).Tr (q n) (alternating n) (q (n + 1)) :=
   Proofs.alternating_control
 
 /-- Every typed store writes the same byte. -/

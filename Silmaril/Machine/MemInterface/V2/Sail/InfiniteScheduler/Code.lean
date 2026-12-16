@@ -18,7 +18,6 @@ variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
   {s z : Site X} {i : Thr Nat} {w v : Protocol.World Nat}
   {held : Bool} {a : Sig.Act} {f : Sig.R a → SchedulerRA.Tree X}
 
-
 omit [SSA.Nom.Nominal Nat X] in
 /-- Require ownership at data nodes and check every continuation. -/
 theorem protected_node :

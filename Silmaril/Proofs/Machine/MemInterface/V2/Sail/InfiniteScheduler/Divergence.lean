@@ -49,8 +49,8 @@ private theorem decrease {v w : State X} {i t : Nat}
       exact Finset.card_erase_lt_of_mem ht
 
 private theorem progress (ctl : ControlPath root q k) (run : Linked root q k m c B) (n : Nat) :
-    Both root (c n) (B n) (c (n+1)) ∨
-      (c n = c (n+1) ∧ (live root (q (n+1))).card < (live root (q n)).card) := by
+    Both root (c n) (B n) (c (n + 1)) ∨
+      (c n = c (n + 1) ∧ (live root (q (n + 1))).card < (live root (q n)).card) := by
   have h := (run n).2.2
   have step := ctl n
   cases z : k n <;> rw [z] at h step
@@ -65,13 +65,13 @@ private theorem progress (ctl : ControlPath root q k) (run : Linked root q k m c
   · exact h.elim
 
 theorem next_step (ctl : ControlPath root q k) (run : Linked root q k m c B) (n : Nat) :
-    ∃ j, n ≤ j ∧ (∀ i, n ≤ i → i ≤ j → c i = c n) ∧ Both root (c j) (B j) (c (j+1)) := by
+    ∃ j, n ≤ j ∧ (∀ i, n ≤ i → i ≤ j → c i = c n) ∧ Both root (c j) (B j) (c (j + 1)) := by
   generalize eq : (live root (q n)).card = bound
   induction bound using Nat.strong_induction_on generalizing n with
   | ind bound ih =>
     rcases progress ctl run n with go | ⟨same, lt⟩
     · exact ⟨n, le_rfl, fun _ h g => congrArg c (le_antisymm g h), go⟩
-    · obtain ⟨j, ge, flat, go⟩ := ih _ (eq ▸ lt) (n+1) rfl
+    · obtain ⟨j, ge, flat, go⟩ := ih _ (eq ▸ lt) (n + 1) rfl
       refine ⟨j, by omega, ?_, go⟩
       intro i hi hj
       by_cases e : i = n
@@ -80,10 +80,10 @@ theorem next_step (ctl : ControlPath root q k) (run : Linked root q k m c B) (n 
 
 theorem compress (ctl : ControlPath root q k) (run : Linked root q k m c B) :
     ∃ f : Nat → Nat, f 0 = 0 ∧ StrictMono f ∧
-      ∀ i, Both root (c (f i)) (B (f (i+1) - 1)) (c (f (i+1))) := by
+      ∀ i, Both root (c (f i)) (B (f (i + 1) - 1)) (c (f (i + 1))) := by
   let j n := (next_step ctl run n).choose
   let f : Nat → Nat := Nat.rec 0 (fun _ n => j n + 1)
-  have inc (i : Nat) : f i < f (i+1) := Nat.lt_succ_of_le (next_step ctl run (f i)).choose_spec.1
+  have inc (i : Nat) : f i < f (i + 1) := Nat.lt_succ_of_le (next_step ctl run (f i)).choose_spec.1
   refine ⟨f, rfl, strictMono_nat_of_lt_succ inc, fun i => ?_⟩
   obtain ⟨ge, flat, st⟩ := (next_step ctl run (f i)).choose_spec
   rw [flat _ ge le_rfl] at st
@@ -96,10 +96,10 @@ theorem diverges (ctl : ControlPath root q k) (run : Linked root q k m c B) :
   constructor
   · refine ⟨fun d => ∃ n, c (f n) = d, ⟨0, by rw [hf]⟩, ?_⟩
     rintro d ⟨i, rfl⟩
-    exact .inr ⟨_, _, (both i).1, i+1, rfl⟩
+    exact .inr ⟨_, _, (both i).1, i + 1, rfl⟩
   · apply SSA.Machine.diverges_of_poolDiverges SSA.Std.mt_equivariant
     refine ⟨fun σ w => ∃ i, (c (f i)).pool = σ ∧ (c (f i)).mem.heap = w, ⟨0, by rw [hf], by rw [hf]⟩, ?_⟩
     rintro _ _ ⟨i, rfl, rfl⟩
-    exact .inr ⟨_, _, _, (both i).2, i+1, rfl, rfl⟩
+    exact .inr ⟨_, _, _, (both i).2, i + 1, rfl, rfl⟩
 
 end Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Proofs

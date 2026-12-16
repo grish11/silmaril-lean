@@ -16,7 +16,7 @@ variable {X : Type} [SSA.Nom.Nominal Nat X] {root lock : Nat}
 
 open Silmaril.SSA.MemoryDialects.Typed (continuation)
 
-private theorem distinct {j : Thr Nat} (inv : Invariant root lock (s,w))
+private theorem distinct {j : Thr Nat} (inv : Invariant root lock (s, w))
     (hi : i ∈ s.pool.threads) (hj : j ∈ s.pool.threads) (ne : j ≠ i) : tid root j ≠ tid root i := by
   intro eq
   cases i <;> cases j <;> unfold tid at eq <;> dsimp only at eq
@@ -47,7 +47,7 @@ private theorem peer {t : Nat} {op : Sync Nat} (go : Protocol.next w t op = some
     · contradiction
   | finish => cases Option.some.inj go; exact own
 
-private theorem resume (inv : Invariant root lock (s,w)) (node : s.pool.tree i = some (SSA.Tree.node a f))
+private theorem resume (inv : Invariant root lock (s, w)) (node : s.pool.tree i = some (SSA.Tree.node a f))
     (b : Sig.R a) (other : ∀ {u}, u ≠ tid root i → w.owner lock = some u → v.owner lock = some u)
     (actor : ∀ (h : Bool), (h → w.owner lock = some (tid root i)) →
       after lock h a.kind a.arg → v.owner lock = some (tid root i)) :
@@ -65,8 +65,8 @@ private theorem resume (inv : Invariant root lock (s,w)) (node : s.pool.tree i =
     obtain ⟨h, check, owner⟩ := inv.2.2 _ _ here
     exact ⟨h, check, fun ok => other (distinct inv hi (St.mem_threads.mpr ⟨_, here⟩) eq) (owner ok)⟩
 
-theorem local_preserves {t : Nat} (inv : Invariant root lock (s,w)) (go : Local root s t z) :
-    Invariant root lock (z,w) := by
+theorem local_preserves {t : Nat} (inv : Invariant root lock (s, w)) (go : Local root s t z) :
+    Invariant root lock (z, w) := by
   cases go with
   | @create i k f node _ _ =>
     have h := resume (v := w) inv node k (fun _ h => h) (fun _ _ no => Bool.noConfusion no)
@@ -74,17 +74,17 @@ theorem local_preserves {t : Nat} (inv : Invariant root lock (s,w)) (go : Local 
   | destroy node _ =>
     exact resume (v := w) inv node .unit (fun _ h => h) (fun _ _ no => Bool.noConfusion no)
 
-theorem mem_preserves {e : XEvent Nat} (inv : Invariant root lock (s,w)) (go : Issue root s (.mem e) z) :
-    Invariant root lock (z,w) := by
+theorem mem_preserves {e : XEvent Nat} (inv : Invariant root lock (s, w)) (go : Issue root s (.mem e) z) :
+    Invariant root lock (z, w) := by
   cases go with
   | mem st =>
     cases st with
     | @read i a b f node => exact resume inv node (SchedulerRA.value b) (fun _ h => h) (fun _ h => h)
     | write node => exact resume inv node .unit (fun _ h => h) (fun _ h => h)
 
-theorem sync_preserves {t : Nat} {op : Sync Nat} (inv : Invariant root lock (s,w))
+theorem sync_preserves {t : Nat} {op : Sync Nat} (inv : Invariant root lock (s, w))
     (node : Issue root s (.sync t op) z) (go : Protocol.next w t op = some v) :
-    Invariant root lock (z,v) := by
+    Invariant root lock (z, v) := by
   cases node with
   | @acquire i k f node _ =>
     apply resume inv node .unit (peer go)

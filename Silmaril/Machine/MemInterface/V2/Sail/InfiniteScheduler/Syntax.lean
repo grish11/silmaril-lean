@@ -40,7 +40,7 @@ def after (lock : Nat) (held : Bool) : (op : Sig.Kind) → Sig.Arg op → Bool
 
 def depth (lock : Nat) : Nat → Bool → SchedulerRA.Tree X → Prop
   | 0, _, _ => True
-  | n+1, held, t => ∀ (a : Sig.Act) (f : Sig.R a → SchedulerRA.Tree X),
+  | n + 1, held, t => ∀ (a : Sig.Act) (f : Sig.R a → SchedulerRA.Tree X),
       t = SSA.Tree.node a f → (dataNode a.kind → held) ∧
         ∀ r, depth lock n (after lock held a.kind a.arg) (f r)
 

@@ -20,7 +20,6 @@ open SSA.RAModelBridge (Faults)
 open SchedulerRA (agrees)
 variable {c₀ : Source X} {c : Nat → Source X} {B : Nat → Finset Nat}
 
-
 /-- Every linked cut has an enabled thread and cannot already have returned. -/
 theorem enabled_at (ctl : ControlPath root q k) (run : Linked root q k m c B) (n : Nat) :
     (∃ i, (c n).pool.Enabled i) ∧ ¬ ∃ x, (c n).pool.Done x :=
@@ -34,7 +33,7 @@ theorem stuck_at (ctl : ControlPath root q k) (run : Linked root q k m c B) (n :
         (v : (SSA.RAModelBridge.Sig Nat).Arg a)
         (f : (SSA.thrSig Nat (SSA.RAModelBridge.Sig Nat)).R ⟨.inl a, v⟩ → SchedulerRA.Tree X),
         (c n).pool.tree i = some (SSA.Tree.node ⟨.inl a, v⟩ f) ∧
-          (SSA.Std.model Nat).Mt.step ⟨a,v⟩ (c n).mem.heap = some ∅ :=
+          (SSA.Std.model Nat).Mt.step ⟨a, v⟩ (c n).mem.heap = some ∅ :=
   Proofs.stuck_at ctl run n stuck
 
 /-- A reachable source fault overrides divergence, even when another thread runs forever. -/

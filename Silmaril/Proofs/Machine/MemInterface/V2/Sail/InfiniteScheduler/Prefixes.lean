@@ -11,9 +11,9 @@ variable {X : Type} [SSA.Nom.Nominal Nat X] {root : Nat}
   {q : Nat → State X} {k : Nat → Tick} {m : Nat → Mem}
 
 theorem chain {S : Type} {I : Nat → S → Prop} {R : Nat → S → S → Prop} {s : S}
-    (init : I 0 s) (grow : ∀ n x, I n x → ∃ y, I (n+1) y ∧ R n x y) :
-    ∃ f : Nat → S, f 0 = s ∧ (∀ n, I n (f n)) ∧ ∀ n, R n (f n) (f (n+1)) := by
-  let next (n : Nat) (x : {v // I n v}) : {v // I (n+1) v} :=
+    (init : I 0 s) (grow : ∀ n x, I n x → ∃ y, I (n + 1) y ∧ R n x y) :
+    ∃ f : Nat → S, f 0 = s ∧ (∀ n, I n (f n)) ∧ ∀ n, R n (f n) (f (n + 1)) := by
+  let next (n : Nat) (x : {v // I n v}) : {v // I (n + 1) v} :=
     ⟨(grow n x.val x.property).choose, (grow n x.val x.property).choose_spec.1⟩
   let f : (n : Nat) → {v // I n v} := Nat.rec ⟨s, init⟩ next
   exact ⟨fun n => (f n).val, rfl, fun n => (f n).property,
@@ -33,7 +33,7 @@ private theorem events (xs bs : List Tick) :
   | cons z _ ih => cases z <;> simp [Visible.events, ih]
 
 theorem visible_next (k : Nat → Tick) (n : Nat) :
-    visible k (n+1) = visible k n ++ Visible.events [k n] := by
+    visible k (n + 1) = visible k n ++ Visible.events [k n] := by
   exact events _ _
 
 theorem memory_prefix {S : Type} {step : S → Action Nat → S → Prop} {s : Nat → S}
@@ -44,7 +44,7 @@ theorem memory_prefix {S : Type} {step : S → Action Nat → S → Prop} {s : N
     rw [visible_next]
     have go := h n
     cases e : k n <;> rw [e] at go
-    · simpa [Visible.events, show s (n+1) = s n from go] using ih
+    · simpa [Visible.events, show s (n + 1) = s n from go] using ih
     · exact Silmaril.Memory.Execution.append ih (.cons go (.nil _))
     · exact go.elim
 
@@ -68,7 +68,7 @@ theorem sc_of_cuts (ctl : ControlPath root q k)
     Follows Protocol.step k m := by
   intro n
   have ctrl := ctl n
-  have long := cuts (n+1)
+  have long := cuts (n + 1)
   rw [visible_next] at long
   have last := strip (cuts n) long
   cases e : k n with

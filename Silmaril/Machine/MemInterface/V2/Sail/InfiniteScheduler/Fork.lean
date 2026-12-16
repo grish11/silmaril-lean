@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.RawGraph
+public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Code
 public import Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler.Programs
 
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.InfiniteScheduler.Fork
@@ -14,7 +14,6 @@ namespace Silmaril.Machine.MemInterface.V2.Sail.InfiniteScheduler
 open _root_.SSA _root_.SSA.Ref
 open RaceUB
 open MixedScheduler (Site site)
-
 
 /-- One region operation and its actual continuation. -/
 theorem den_op {Γ : Ctx SSA.Std.sig} {l : SSA.Std.sig.LTy}
