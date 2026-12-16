@@ -61,4 +61,11 @@ def Ready (K : LTyR (thr A).parts G k) (P : CAssn (thr A) G)
     (D : Finset A) (p : Part A (Heap A) (thr A).Fml) : Prop :=
   supp p ⊆ D ∧ ∃ v, p.1.val a = some v ∧ (p, tag v) ∈ P.sat γ ∧ postD K γ (tag v) ⊆ Q
 
+/-- The prefix may have hidden a choice of obligation behind a
+single result. Recover the choice without changing the hole type. -/
+noncomputable def dispatch {Z : Type} (c : (thr A).Tr Z)
+    (a : A) (γ : (model A).env G) (tag : Val A → Obs) (r : RegionFill A G k) :
+    (thr A).Tr ((model A).lab k) :=
+  Tree.bind c fun _ => readCall a γ tag r
+
 end SSA.ContextsComparison.Observed
