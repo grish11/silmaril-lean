@@ -112,6 +112,54 @@ arbitrary higher-order functions to first-order SSA. The value context
 is cartesian. The linear stoup remains separate. No rule captures a
 live label as data or asserts higher-order dominance.
 
+## Eliminating primitive instructions
+
+Krishnaswami proposes a value type for a label-side instruction in
+`notes/lambda-iter-and-eec.md` §7 item 5. The
+[structural translation](../../../Silmaril/SSA/HigherEEC/Expansion.lean)
+implements this design for the whole native language. Names in this
+section belong to `Expansion`. For an instruction with data profile
+`A, B`, the closed symbols have the following types.
+
+| Symbol | Type | Use |
+| --- | --- | --- |
+| `Symbol.pure` | `A → B` | Apply to the value argument. |
+| `Symbol.direct` | `A → (I ⊸ F B)` | Apply to obtain the computation with empty stoup. |
+| `Symbol.label` | `A → ((B ⇒ R) ⊸ R)` | Apply, then supply the continuation by linear composition. |
+
+`bare S` has the original base types and **empty** primitive operation
+types. `expandV` and `expandC` translate every constructor in
+`lean/SSA/EEC/Syntax.lean` to `Code S` over that signature.
+Binders use explicit context maps. `retPorts` and `labPorts` keep the
+source tree shape, including nullary types. The interpretation proof
+compares the actual copower witnesses used by `iter` and `fix`.
+It uses the source transport lemmas in `EEC/DualSem.lean`.
+
+With a closed base,
+[`symbolsEquiv`](../../../Silmaril/SSA/HigherEEC/Symbols.lean) is a bijection between source interpretations and
+assignments of base types and closed function values. Its inverse
+`restore` uncurries **arbitrary** such assignments.
+[The exactness theorems](../../../Silmaril/SSA/HigherEEC/ExpansionThms.lean)
+state three consequences.
+
+* `expandV_agrees` and `expandC_agrees` identify the translated
+  maps with Krishnaswami’s `interpV` and `interpC` across the type
+  equalities. `expandV_eq` and `expandC_eq` compare with the
+  whole-judgment embedding.
+* `value_valid_iff` and `compute_valid_iff` quantify over **every**
+  base assignment and environment in a fixed closed EEC† model.
+  Validity before and after expansion is equivalent.
+* `expandV_sound` and `expandC_sound` give semantic soundness for
+  the native equational theory with syntactic purity. They do not
+  assert a translation of native derivations into `Eqn` derivations
+  between structurally expanded terms.
+
+In the relational example `Examples.switch`, one unit instruction
+always returns on the direct side. `invoke_iff` computes success at
+the label call after expansion. `same_direct` and `different_labels`
+prove that the direct interpretation alone cannot determine the
+label-side behavior in a general model.
+
 ## Higher-order procedures and the first-order fragments
 
 Import [Realization](../../../Silmaril/SSA/HigherEEC/Realization.lean)
@@ -152,7 +200,9 @@ object universe is `max u v` and the hom universe is `v`.
 * `direct_iff`, `labels_iff` and `region_iff` compare the
   higher-order interpretation of embedded λ_iter terms, λ_lab label
   terms and regions with their first-order Kleisli interpretations in
-  both directions. These are equalities in each fixed interpretation.
+  both directions. `expanded_direct_iff`, `expanded_labels_iff` and
+  `expanded_region_iff` do the same for structural expansion. These
+  are equalities in each fixed interpretation.
   Use `StrongIndexed.interp` to choose common instructions for both
   sides. An arbitrary EEC† interpretation can assign two different
   effects to the same instruction.
