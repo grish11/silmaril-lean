@@ -1,10 +1,11 @@
 module
 
 public import Silmaril.SSA.SeparationComparison.Reachable.Defs
-import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Part
-import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Publish
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Backed
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Current
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Publish
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Part
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Context
 
 /-! Reachable release/acquire executions and exact heap equations for
 Neel Krishnaswami's *ssa-v2*, parallel §§9.2–9.6. New Silmaril proofs.
@@ -15,47 +16,6 @@ namespace SSA.SeparationComparison.Reachable
 open Nom Machine RA SepAlg HeapLaws Silmaril.SSA.RARawTriples
 
 variable {A V X : Type} [DecidableEq A] [Infinite A] [Nominal A V] [Nominal A X]
-
-section Part
-
-open Silmaril.SSA.RAMovingFrame
-
-variable {τ ρ x y : A} {v : Val A} {w k : WStore A (Val A)} {B : Finset A}
-
-/-- Every initialized publication exit separates all six equations both on the current single-cell part and on the stale whole. -/
-theorem six_reachable (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y)
-    (e : (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) B x w) :
-    let M := raW A (Val A)
-    ¬ Current w.val τ ∧ ∃ h g, Join h g w ∧ SC h.val τ (Heap.single x v).val ∧
-      ∀ z : WStore A (Val A), z = h ∨ z = w →
-        M.out (lower τ (read x)) z ≠ M.out (Tree.ret v) z ∧
-        M.out (lower τ (write x v)) z ≠ M.out (Tree.ret Tick.tick) z ∧
-        ∀ b c : Val A,
-          M.out (lower τ ((write x b).bind fun _ => write x c)) z ≠ M.out (lower τ (write x c)) z ∧
-          M.out (lower τ ((write x b).bind fun _ => free x)) z ≠ M.out (lower τ (free x)) z ∧
-          M.out (lower τ (allocWrite b c)) z ≠ M.out (lower τ (alloc c)) z ∧
-          M.out (lower τ ((alloc b).bind free)) z ≠ M.out (Tree.ret Tick.tick) z :=
-  Proofs.six_reachable tr ty ry e
-
-end Part
-
-section Publish
-
-open Silmaril.SSA.RAMovingFrame
-
-variable {τ ρ x y : A} {v : Val A} {w k : WStore A (Val A)} {B : Finset A}
-
-/-- Every exit of the initialized publication prefix has the stated histories. -/
-theorem publish_shape (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y)
-    (e : (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) B x w) : Published τ y x v w :=
-  Proofs.publish_shape tr ty ry e
-
-/-- Publication from zero initialization exits with a fresh name. -/
-theorem publish_exists (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) :
-    ∃ x w, (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) {x} x w :=
-  Proofs.publish_exists tr ty ry v
-
-end Publish
 
 section Backed
 
@@ -97,5 +57,55 @@ theorem reachable_read {D : Finset A} {p : Heap A} {c d : Tree (raSig A (Val A))
   Proofs.reachable_read run j cur key hist msg
 
 end Current
+
+section Publish
+
+variable {τ ρ x y : A} {v : Val A} {w : WStore A (Val A)} {B : Finset A}
+
+/-- Every exit of the initialized publication prefix has the stated histories. -/
+theorem publish_shape (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y)
+    (e : (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) B x w) : Published τ y x v w :=
+  Proofs.publish_shape tr ty ry e
+
+/-- Publication from zero initialization exits with a fresh name. -/
+theorem publish_exists (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) :
+    ∃ x w, (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) {x} x w :=
+  Proofs.publish_exists tr ty ry v
+
+/-- Every initialized publication exit separates all six equations both on the current single-cell part and on the stale whole. -/
+theorem six_reachable (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y)
+    (e : (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) B x w) :
+    let M := raW A (Val A)
+    ¬ Current w.val τ ∧ ∃ h g, Join h g w ∧ SC h.val τ (Heap.single x v).val ∧
+      ∀ z : WStore A (Val A), z = h ∨ z = w →
+        M.out (lower τ (read x)) z ≠ M.out (Tree.ret v) z ∧
+        M.out (lower τ (write x v)) z ≠ M.out (Tree.ret Tick.tick) z ∧
+        ∀ b c : Val A,
+          M.out (lower τ ((write x b).bind fun _ => write x c)) z ≠ M.out (lower τ (write x c)) z ∧
+          M.out (lower τ ((write x b).bind fun _ => free x)) z ≠ M.out (lower τ (free x)) z ∧
+          M.out (lower τ (allocWrite b c)) z ≠ M.out (lower τ (alloc c)) z ∧
+          M.out (lower τ ((alloc b).bind free)) z ≠ M.out (Tree.ret Tick.tick) z :=
+  Proofs.six_reachable tr ty ry e
+
+/-- Acquiring the allocated message forces a later read of the peer cell to return 1. Omitting it also permits 0. -/
+theorem context_values (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) (acq : Bool) (b : Val A) :
+    (∃ B w, (raW A (Val A)).Exits ((publish ρ y v).bind (probe τ y acq)) (seed τ ρ y) B b w) ↔
+      b = .num 1 ∨ (acq = false ∧ b = .num 0) :=
+  Proofs.context_values tr ty ry v acq b
+
+/-- The complete program is free of reachable faults and divergence in both variants. -/
+theorem context_safe (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) (acq : Bool) :
+    let M := raW A (Val A)
+    let c := (publish ρ y v).bind (probe τ y acq)
+    ¬ M.Faults c (seed τ ρ y) ∧ ¬ M.Diverges c (seed τ ρ y) :=
+  Proofs.context_safe tr ty ry v acq
+
+/-- Deleting the unused acquire introduces a result even after quotienting by fresh names. -/
+theorem context_not_refAt (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) :
+    ¬ (raW A (Val A)).RefAt ((publish ρ y v).bind (probe τ y false))
+      ((publish ρ y v).bind (probe τ y true)) (seed τ ρ y) :=
+  Proofs.context_not_refAt tr ty ry v
+
+end Publish
 
 end SSA.SeparationComparison.Reachable
