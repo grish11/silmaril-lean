@@ -31,6 +31,13 @@ theorem possible_iff {h : H} : h ∈ possible P ↔ ∃ g w, Join h g w ∧ w �
 theorem possible_pure (p : Prop) : possible { _h : H | p } = { _h | p } :=
   Proofs.possible_pure p
 
+theorem possible_emp (P : Set H) : emp ∈ possible P ↔ P.Nonempty :=
+  Proofs.possible_emp P
+
+theorem check_eq_ret {Q : Post H PUnit} (t : Triple F (checkPart P) Q) :
+    Agree F (checkPart P) (ret .unit) ∧ Exact F (checkPart P) :=
+  Proofs.check_eq_ret t
+
 theorem possible_frame (U F P : Set H) : star U F ∩ possible P ⊆ star (U ∩ possible P) F :=
   Proofs.possible_frame U F P
 

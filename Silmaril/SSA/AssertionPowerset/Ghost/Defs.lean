@@ -28,6 +28,10 @@ variable [SSA.SepAlg H]
 noncomputable def assumePart (P : Set H) : Beh H PUnit :=
   guard (star P Set.univ) (ret PUnit.unit)
 
+/-- The faulting variant requires the test to pass on every extension. -/
+noncomputable def checkPart (P : Set H) : Beh H PUnit :=
+  fun h => @ite _ (h ∈ star P Set.univ) (Classical.propDecidable _) (ret PUnit.unit h) ⊤
+
 def possible (P : Set H) : Set H := (wand Set.univ (star P Set.univ)ᶜ)ᶜ
 
 /-- Nondeterministically add a compatible heap satisfying the assertion. -/

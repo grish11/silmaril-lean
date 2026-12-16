@@ -116,6 +116,32 @@ theorem possible_pure (p : Prop) : possible { _h : H | p } = { _h | p } := by
   exact ⟨fun ⟨_, _, _, _, _, t, _, _⟩ => t,
     fun t => ⟨emp, h, join_emp h, h, emp, t, trivial, join_emp h⟩⟩
 
+theorem possible_emp (P : Set H) : emp ∈ possible P ↔ P.Nonempty := by
+  rw [possible_iff]
+  exact ⟨fun ⟨_, _, _, a, _, ha, _, _⟩ => ⟨a, ha⟩,
+    fun ⟨a, ha⟩ => ⟨a, a, join_comm (join_emp _), a, emp, ha, trivial, join_emp _⟩⟩
+
+theorem check_eq_ret {Q : Post H PUnit} (t : Triple F (checkPart P) Q) :
+    Agree F (checkPart P) (ret .unit) ∧ Exact F (checkPart P) := by
+  have e : Agree F (checkPart P) (ret .unit) := by
+    intro h hh g w j
+    by_cases p : w ∈ star P Set.univ
+    · simp [checkPart, p]
+    · have safe := ((Catastrophic.wp_iff _).mp (t hh g w j)).1
+      simp [checkPart, p] at safe
+  refine ⟨e, ?_⟩
+  intro h hh g w j R
+  rw [e h hh g w j, ret, Catastrophic.wp_pure]
+  have localEq : checkPart P h = Catastrophic.pure (.unit, h) := e h hh emp h (join_emp h)
+  constructor
+  · rintro r ⟨⟩ a o v k
+    rw [Out, localEq] at o
+    have eq : a = h := congrArg Prod.snd o
+    subst a
+    rwa [join_func k j]
+  · intro f
+    exact f .unit h (by rw [Out, localEq]; rfl) w j
+
 variable {L V : Type} [DecidableEq L]
 
 theorem contents {l : L} {v : V} {w : Heap L V} :
