@@ -26,6 +26,20 @@ structure Clock (A : Type) where
 
 variable {A V : Type}
 
+/-- Identity timelines. Mark all keys to compare stores up to forward movement of views. -/
+def unshifted (loose : A → Prop) : Clock A where
+  time _ t := t
+  strict _ := strictMono_id
+  zero _ := rfl
+  loose := loose
+
+/-- Carry a timestamp through two successive embeddings. -/
+def compose (C D : Clock A) : Clock A where
+  time x t := D.time x (C.time x t)
+  strict x := (D.strict x).comp (C.strict x)
+  zero x := by rw [C.zero, D.zero]
+  loose x := C.loose x ∨ D.loose x
+
 /-- The specification never starts ahead of the embedded implementation. -/
 def Behind (C : Clock A) (U U' : View A) : Prop :=
   ∀ x, U'.ts x ≤ C.time x (U.ts x) ∧ (¬ C.loose x → U'.ts x = C.time x (U.ts x))
@@ -60,5 +74,18 @@ messages) use unchanged timestamps. Its histories are outside the loose set. -/
 def Visible (C : Clock A) (g : Store A V) : Prop :=
   (∀ a c U, g.val a = some c → c.HasView U → ∀ x, C.time x (U.ts x) = U.ts x) ∧
   ∀ x H, g.val x = some (.hist H) → ¬ C.loose x
+
+/-- Insert one slot immediately after n at x. Other timelines are unchanged. -/
+def gap (x : A) (n : ℕ) : Clock A where
+  time y t := if y = x ∧ n < t then t + 1 else t
+  strict := by
+    intro y a b lt
+    dsimp only; split <;> split <;> simp_all <;> omega
+  zero := by simp
+  loose y := y = x
+
+/-- The writing thread has seen the last message of this one location. -/
+def AtLast (w : Store A V) (τ x : A) : Prop :=
+  ∃ U H, w.val τ = some (.view U) ∧ w.val x = some (.hist H) ∧ H.Last (U.ts x)
 
 end Silmaril.SSA.RAMovingFrame
