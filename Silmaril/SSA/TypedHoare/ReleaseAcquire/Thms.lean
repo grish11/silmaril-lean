@@ -10,7 +10,7 @@ public section
 namespace Silmaril.SSA.TypedHoare.ReleaseAcquire
 
 open _root_.SSA SSA.Nom SSA.Ref SSA.SepAlg SSA.RAModelBridge Silmaril.Logic.Hoare.Typed
-open SeparationInstitution.ReleaseAcquire (Start Runs runs_iff)
+open SeparationInstitution.ReleaseAcquire (Start Runs runs_iff CertifiedOn Standard)
 open scoped ProdAlg
 
 variable {A : Type} [DecidableEq A] [Infinite A]
@@ -34,6 +34,22 @@ theorem total_iff :
     TotalCorrectness (logic F) p r q ↔
       ∀ γ, Runs .tot (supp γ) ((F.lower r).den γ) (slice p γ) (q γ) :=
   Proofs.total_iff F
+
+/-- Once a scheduled triple is known, the visibility certificate
+at every admissible start is necessary and sufficient for transfer. -/
+theorem partial_transfer_iff (h : PartialCorrectness (Concurrent.logic F) p r q) :
+    PartialCorrectness (logic F) p r q ↔
+      ∀ γ, CertifiedOn (supp γ) ((F.lower r).den γ) (slice p γ) :=
+  ⟨fun t γ => ((partial_iff F).mp t γ).certified,
+    fun k => (partial_iff F).mpr fun γ =>
+      Standard.transfer ((Concurrent.le_wlp_iff F).mp (partial_iff_le_wlp.mp h) γ) (k γ)⟩
+
+theorem total_transfer_iff (h : TotalCorrectness (Concurrent.logic F) p r q) :
+    TotalCorrectness (logic F) p r q ↔
+      ∀ γ, CertifiedOn (supp γ) ((F.lower r).den γ) (slice p γ) :=
+  ⟨fun t γ => ((total_iff F).mp t γ).certified,
+    fun k => (total_iff F).mpr fun γ =>
+      Standard.transfer ((Concurrent.le_wp_iff F).mp (total_iff_le_wp.mp h) γ) (k γ)⟩
 
 /-- A total weakest precondition implies the bridge result from every
 admissible start, including freedom from stuck states and completion
