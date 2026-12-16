@@ -160,4 +160,17 @@ theorem calloc_overflow (p : Policy) (s : Heap) (c : Choice) (a : ArraySize)
     (h : 2^64 ≤ scaled a) : calloc p s c a = (.error .overflow, s) :=
   ite_eq_left h
 
+theorem install_check (s : Heap) (a : Layout) (n : Nat) (data : Mem) (m : Mode)
+    (k : Nat) (h : k ≤ a.capacity) :
+    let b := Block.mk a n s.table.next
+    (s.install a n data).check b.ref m k = .ok b := by
+  cases m <;> simp [Heap.install, Heap.check, Table.lookup, Block.ref, Ref.permits, h]
+
+theorem replace_check {s : Heap} {old : Option Block} {n : Nat} {a : Layout} {z : Bool}
+    {r : Ref} (h : (replace s old n a z).1 = .ok (some r)) (m : Mode) :
+    (replace s old n a z).2.check r m n = .ok ⟨a, n, s.table.next⟩ := by
+  obtain ⟨room, rfl, eq⟩ := replace_success h
+  rw [eq, install_check _ _ _ _ _ _ room.1.2.2.1]
+  cases old <;> rfl
+
 end Silmaril.Machine.MemInterface.V2.Sail.Alloc

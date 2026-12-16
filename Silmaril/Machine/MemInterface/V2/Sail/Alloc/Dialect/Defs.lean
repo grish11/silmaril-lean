@@ -196,4 +196,10 @@ def follows {T α : Type} (p : Policy) (t : T) :
   | .request c k, s, x, u => ∃ r e v,
     (arrayModel p T).handle t c r e s v ∧ follows p t (k r) v x u
 
+/-- Minimal observation distinguishing unspecified values from may-UB. -/
+def readOnce (r : Ref) : Free.FreeI full (Exit (BitVec 8)) :=
+  .request (.inl (.inl (.load (some r)))) fun
+    | .ok b => .ret (.done b)
+    | .error e => .ret (.fault e)
+
 end Silmaril.Machine.MemInterface.V2.Sail.Alloc.Dialect

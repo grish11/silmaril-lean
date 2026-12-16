@@ -66,4 +66,16 @@ theorem ub_arbitrary {α : Type} {p : Policy} {tree : Free.FreeI full (Exit α)}
     (x : Except Fault α) (u : Heap) : admits p tree s x u :=
   Or.inl ⟨v, h, bad⟩
 
+theorem unspecified_read {p : Policy} {s : Heap} {r : Ref} {b : Block}
+    (hp : p.unwritten = .unspecified) (hc : s.check r .read 1 = .ok b)
+    (hu : s.bytes r.address = none) (x : Except Fault (BitVec 8)) (u : Heap) :
+    admits p (readOnce r) s x u ↔ (∃ v, x = .ok v) ∧ u = s :=
+  Proofs.Machine.MemInterface.V2.Sail.Alloc.Dialect.unspecified_read hp hc hu x u
+
+theorem undefined_read {p : Policy} {s : Heap} {r : Ref} {b : Block}
+    (hp : p.unwritten = .ub) (hc : s.check r .read 1 = .ok b)
+    (hu : s.bytes r.address = none) (x : Except Fault (BitVec 8)) (u : Heap) :
+    admits p (readOnce r) s x u :=
+  Proofs.Machine.MemInterface.V2.Sail.Alloc.Dialect.undefined_read hp hc hu x u
+
 end Silmaril.Machine.MemInterface.V2.Sail.Alloc.Dialect

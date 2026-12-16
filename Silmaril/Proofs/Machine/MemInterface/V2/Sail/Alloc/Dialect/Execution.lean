@@ -90,4 +90,30 @@ theorem outcomes_iff {T α : Type} (p : Policy) (t : T) (tree : Free.FreeI full 
       rw [hd]
       exact (ih r v).2 hv
 
+theorem unspecified_read {p : Policy} {s : Heap} {r : Ref} {b : Block}
+    (hp : p.unwritten = .unspecified) (hc : s.check r .read 1 = .ok b)
+    (hu : s.bytes r.address = none) (x : Except Fault (BitVec 8)) (u : Heap) :
+    admits p (readOnce r) s x u ↔ (∃ v, x = .ok v) ∧ u = s := by
+  have obs (y : Exit (BitVec 8)) (h : Heap) :
+      outcomes p (readOnce r) s y h ↔ ∃ c : Choice, y = .done c.byte ∧ h = s := by
+    simp [outcomes, readOnce, machine, access, hc, hu, hp]
+  cases x with
+  | error f => cases f <;> simp [admits, obs]
+  | ok v =>
+    simp only [admits, obs]
+    constructor
+    · rintro (⟨_, _, _, bad, _⟩ | ⟨_, _, he⟩)
+      · contradiction
+      · exact ⟨⟨v, rfl⟩, he⟩
+    · rintro ⟨_, he⟩
+      exact Or.inr ⟨{ byte := v }, rfl, he⟩
+
+theorem undefined_read {p : Policy} {s : Heap} {r : Ref} {b : Block}
+    (hp : p.unwritten = .ub) (hc : s.check r .read 1 = .ok b)
+    (hu : s.bytes r.address = none) (x : Except Fault (BitVec 8)) (u : Heap) :
+    admits p (readOnce r) s x u := by
+  left
+  refine ⟨.unwritten, s, {}, ?_⟩
+  simp [machine, outcomes, access, hc, hu, hp]
+
 end Silmaril.Proofs.Machine.MemInterface.V2.Sail.Alloc.Dialect
