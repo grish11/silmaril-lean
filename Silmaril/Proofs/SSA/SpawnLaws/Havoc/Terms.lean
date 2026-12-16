@@ -56,7 +56,8 @@ theorem start_mem (ne : k ≠ l) : hStart k l ∈ (pre 𝔸).sat (env 𝔸 k l) 
 theorem reset_thr : (reset 𝔸).Thr :=
   RTm.Wf.thr Std.localAct ⟨determinate, trivial⟩
 
-theorem release_thr : (release 𝔸).Thr := RTm.Wf.thr Std.localAct trivial
+theorem release_thr : (release 𝔸).Thr :=
+  RTm.Wf.thr Std.localAct trivial
 
 theorem reset_typed : ∃ ε, Der (specs 𝔸) (observationEffects (model 𝔸))
     (.reg .part (.arr .unit (alternatives 𝔸).wk Fx.one) (reset 𝔸) (first 𝔸) ε) := by

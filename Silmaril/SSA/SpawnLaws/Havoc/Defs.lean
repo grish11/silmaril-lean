@@ -26,7 +26,8 @@ noncomputable def first : Assn (model 𝔸) context := pt (.var (.s .z)) (.pop (
 
 /-- The owned part is either one cell or two cells with different contents. -/
 noncomputable def alternatives : Assn (model 𝔸) context :=
-  (first 𝔸).or ((pt (.var (.s .z)) (.pop (S := sig) (SPOp.num 1) .unit)).star (pt (.var .z) (.pop (S := sig) (SPOp.num 0) .unit)))
+  (first 𝔸).or ((pt (.var (.s .z)) (.pop (S := sig) (SPOp.num 1) .unit)).star
+    (pt (.var .z) (.pop (S := sig) (SPOp.num 0) .unit)))
 
 /-- The parallel precondition of §6.1. -/
 noncomputable def pre : Assn (model 𝔸) context := (first 𝔸).star (ptAny (.var .z))
