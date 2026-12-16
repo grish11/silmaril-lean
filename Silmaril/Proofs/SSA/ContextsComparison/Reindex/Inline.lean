@@ -22,7 +22,7 @@ variable {A F W : Type u} [DecidableEq A] [Infinite A] [NomSepAlg A W]
   [Nominal A F] {S H : ActSig.{u}} [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)]
   [∀ j, Nominal A (H.Arg j)] [∀ j, Nominal A (H.Ret j)]
   {M : Machine A S W} {sem : F → Set (Part A W F)} {ty : HoleTy A W F H}
-  {X : Type u} [Nominal A X] {Φ : Fill A S F H → Tree (thrSigF A F S).R X}
+  {X : Type u} [Nominal A X] {Φ : Pool.Fill A S F H → Tree (thrSigF A F S).R X}
   {Q : Finset A → Set (X × Part A W F)} {Sp : Finset A → Set (Part A W F)}
   {D : Finset A} {p f : Part A W F}
 
@@ -68,9 +68,9 @@ theorem frame (h : Holed M sem ty Φ Q Sp D p) :
       (fun E _ ⟨z, hz, h⟩ => ⟨z, hz, hS E h⟩)
 
 variable {H' : ActSig.{u}} [∀ j, Nominal A (H'.Arg j)] [∀ j, Nominal A (H'.Ret j)]
-  {ty' : HoleTy A W F H'} {ρ : Fill A S F H' → Fill A S F H}
+  {ty' : HoleTy A W F H'} {ρ : Pool.Fill A S F H' → Pool.Fill A S F H}
 
-theorem inline (hs : ∀ s r, Fill.Supports s r → Fill.Supports s (ρ r))
+theorem inline (hs : ∀ s r, Pool.Fill.Supports s r → Pool.Fill.Supports s (ρ r))
     (hc : ∀ k z E v, supp z ⊆ E → supp v ⊆ E → v ∈ ty.pre k z →
       Holed M sem ty' (fun r => ρ r k z) (ty.post k z) (fun _ => ∅) E v)
     (h : Holed M sem ty Φ Q Sp D p) :
