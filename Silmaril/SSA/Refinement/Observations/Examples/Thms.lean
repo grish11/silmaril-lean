@@ -20,6 +20,11 @@ open Pool Nom Machine.DetCounter
 
 variable {d f : Program} {D : Finset ℕ}
 
+/-- The singleton empty-resource interpretation respects permutations. -/
+theorem sem_equivariant (π : FinPerm ℕ) (φ : PUnit) (r : Part ℕ World PUnit)
+    (h : r ∈ sem φ) : π • r ∈ sem (π • φ) :=
+  Proofs.sem_equivariant π φ r h
+
 /-- With four clauses a blocked take is below every safe tree at the held part. -/
 theorem wait_le (hd : Supports (↑D : Set ℕ) d) (hs : SafeRetRev (mach ℕ) sem D f owned) :
     LeRev (mach ℕ) sem D (wait d) f owned :=
