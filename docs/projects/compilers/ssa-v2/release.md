@@ -1,0 +1,194 @@
+# What the SSA release covers
+
+[Neel Krishnaswami](../../../../NOTICES/KrishnaswamiSSA/README.md) wrote
+*ssa-v2*. The reference revision is
+`80df7eaef18731316a51ccf036a32b6eb662b033`.
+For λSSA see [Jad Ghalayini and Neel Krishnaswami](papers.md).
+The [current decisions](current.md) date the Silmaril comparisons.
+[Historical checks](checks.md) identify the exact revisions used for
+the larger replays.
+
+**The pinned Lean port is complete. The mathematical claims have a
+mixed verdict.** All 495 topics have public headers. Some statements
+in the notes are false as written. Others require extra typing,
+ownership or progress premises. The [checklist](#release-checklist)
+identifies the places where a blanket claim would still be premature.
+
+## Public interfaces
+
+These are the release criteria for a library client. The
+[independent import test](current.md#check-the-public-imports) resolves
+the names in [current-api.tsv](current-api.tsv) and compiles worked
+examples. The first column there selects a family or comparison.
+For a model, distinguish an interface that **takes** law proofs from
+a construction that **supplies** them.
+
+| Goal | What a client can use | Limit of the claim |
+| --- | --- | --- |
+| Port the original proofs, with their provenance | [Header inventory and replay](checks.md#silmaril-results), including the four topics absent from the source root. [Corrections](corrections.md) preserve differences from the pin. | Later judgments have their own imports. The coverage of the Lean tree says nothing by itself about prose. |
+| Generate well-typed terms | [Named forms](../ssa-label-syntax.md) for λ_iter, λ_lab and EEC†, [lexical, block and graph syntax](../ssa-region-syntax.md), [recursive generator](clients.md#generate-a-typed-program) and [concurrent programs](../ssa-csl-audit.md). | `Tm`, `LTm`, `Val`, `Cmp` and `Rgn` track the context and shape. `WfProg` includes a dominance witness. `Ref.RTm` and `CTm` still need a `Der` or `CDer` for a refinement, effect and mode. The graph elaborator may use choice. There is no promised decision procedure for arbitrary entailments. |
+| Interpret sequential programs | [Syntactic, indexed and ordinary Freyd, strong Elgot, direct and dual EEC†, relational and powerset models](sequential.md#models), [graded](../ssa-graded-iteration.md) and [higher-order](../ssa-higher-eec.md) extensions. | In EEC† the direct and label effects may differ. On Set a strong Elgot monad supplies a common model. For general bases use the [realization criterion](sequential.md#models). The full interpretation needs the uniformity side conditions. |
+| Interpret state, assertions and threads | [Total and partial local heaps, global state, heap algebras](../ssa-heap-local.md), [predicate transformers, dominance and powerset](comparisons/transformers.md), [trees, segments and resumptions](../ssa-resumption-model.md), [pools](../../ssa-pool-bisim.md), [standard heap and RA](comparisons/ra.md). | The local strength uses separating tensor. A partial heap bottom collapses several failures. The scheduler can distinguish faults, blocking, exits and divergence. Some constructions are semantic and noncomputable. |
+| Compare signatures, theories and models | [Institution atlas](../ssa-institution-atlas.md), [generic equation diagrams](../ssa-equations.md), [Kleisli image](../ssa-kleisli-image.md), [concrete contract adapters](../ssa-institution-adapters.md). | Satisfaction transports a sentence to a target model and tests the source in its reduct. Reflection of consequence needs enough expansions or a direct argument. Even [zero-premise Set validity differs](../ssa-unconditional-consequence.md). |
+| Prove CSL using either interface | [One join theorem in both APIs](clients.md#prove-a-join-contract), [direct and institutional contracts](../ssa-csl-audit.md), [generic shared-state CSL](../ssa-separation-institution.md). | `valid_iff` identifies validity of judgments. Use `sem_iff` for the relational reading of equations. Native total safety tracks levels and obligations. Process completion uses a separate must-terminate predicate. |
+| Compare the Let family and λSSA | [LetSeq, LetCase, LetIter and the three parallel forms](integration.md#let-family), [historical equations](../ssa-native-equations.md), [dataflow normal forms](../../../../Silmaril/Calculi/SSABridge/Dataflow/README.md). | Choose an equation theory, an execution test or a compiler image. The historical theories distinguish some categorically equal terms. Reflection for parallel dataflow uses pure fork operands. |
+| Use finite arities, blocks, feedback and MLIR | [Ordered products and sums](../ssa-indexed-krishnaswami.md), [parallel lowering](../ssa-indexed-parallel-lower.md), [nested λSSA](../indexed-lambda-ssa-nested.md), [flat padding](../indexed-lambda-ssa-flat-faults.md), [ordered loops](../mlir-ssa-ordered-traces.md) and [recursive captures](../mlir-ssa-recursive-captures.md). | Use a candidate equivalence to test an independently supplied target. Canonical spelling, the legal padding domain, effects before divergence and the permitted capture grammar matter. |
+| Model memory, synchronization, allocation and bulk calls | [Sail selector](clients.md#choose-a-sail-model), [guarded calloc and futex client](clients.md#initialize-a-futex-word), [transferable byte permissions](../../../../Silmaril/Machine/MemInterface/V2/Sail/RangeOwnership/README.md). | SC, drained TSO and RA, both race policies, generic and recursive mutexes, atomic words, futex wait/wake/resume, allocator lifetimes and copy/move/fill have public APIs. [Mixed protocols](../../../../Silmaril/Machine/MemInterface/V2/Sail/FutexDRF/README.md) require their own invariants. |
+| Give the SQLite library a typed instruction dialect and relate representations | [Dialect and checks by level](#sqlite-dialect). | Symbolic instruction coverage, translation of a typed function and verification of a deployed binary are distinct claims. |
+
+**Availability.** No missing public import was found for these families.
+This is a representative test of intended usage. It neither checks
+every constructor in every extension nor turns a specification
+parameter into a verified concrete implementation.
+
+### SQLite dialect
+
+- [Call signatures](../../databases/sqlite-ssa-calls.md) check permitted
+  sites, argument/result profiles and lowering to the register ABI.
+  [Pointee views](../../databases/sqlite-ssa-call-views.md) use
+  `CallsABI.Nominal.Views.Syntax` for `Dialect.voidTerm`. The
+  projection can lose distinctions. A signature alone supplies no
+  behavior for a foreign call.
+- [Simple profiles](../../databases/sqlite-ssa-simple-profiles.md),
+  [C](../../databases/sqlite-c-lifting.md),
+  [LLVM](../../databases/sqlite-llvm-lifting.md) and
+  [MLIR](../../databases/sqlite-mlir.md) compare the indicated bodies
+  in typed and erased views. Both LLVM views and the MLIR permission
+  tests cover all 19 fixtures. The shared scalar compiler covers 18.
+  Keep defined execution, object lifetime and aliasing premises.
+- [MachineIR](../../../../tools/sqlite-machine-ir/README.md) translates
+  exact instruction bytes. `Dispatch.step_eq` and `program_iff`
+  preserve the instruction result including refusal or fault.
+  `SSA.program_typed` and `Iter.program_readback` address the
+  machine program representations. On the [GCC SQLite 3.54.1 image](integration.md#what-the-counts-measure)
+  the inventory has **215,082 sites** and **1,617 distinct nonempty
+  function extents**. All sites have a symbolic summary. Reproduce
+  with the receipt and `python3 tools/sqlite-machine-ir/inventory.py`
+  followed by an output directory.
+- [Four entry comparisons](../../../../Silmaril/Machine/MachineIR/Typed/Thms.lean)
+  cover three returns and a transfer to a foreign lock call, with
+  explicit code, memory and ABI premises. Whole-library linking,
+  callbacks and verification of all paths through a deployed binary
+  lie outside the instruction-dialect criterion.
+
+## Claims in the 28 notes
+
+Read each row together with the [current amendments](current.md).
+Names in the first column are keys in [sections.tsv](sections.tsv),
+which gives the inclusive source lines. The table groups *statements*
+with their arguments. For example, there is one base weakening claim
+even though it occurs in the calculus, theorem list and proof. S7 in
+the powerset, base and threaded systems denotes three different
+comparisons.
+
+An assertion that a counterexample exists counts as a claim, even
+inside a remark. An alternative proof of the same proposition is
+optional. A proposed new definition or a question with no specified
+model or observation cannot be counted as a theorem. A sound new
+rule does not establish admissibility in an older table.
+
+| Note keys | Statements and decisions |
+| --- | --- |
+| `lambda-iter-and-eec`, `proofs` | [§§1–9](sequential.md) cover syntax, derived equations, [the two Freyd presentations](../ssa-freyd-action.md), substitution, translations, duality, semantics and completeness of the two fragments. [Corrections and hypotheses](comparisons/foundations.md) include the parameter of iteration, existence of algebra colimits, pure uniformity, the answer object and consistency. [The translations](comparisons/translations.md) invert up to equations. [Syntactic purity of a computation is not reflected by duality](current.md#eec-duality-and-purity). |
+| `ssa` | [Lexical §§1–2](comparisons/lexical.md) and [ordinary §§3–4](comparisons/ordinary.md) include substitution, where laws, dominance, nesting and dead code. Restrict the affected where laws by reachability or syntactic avoidance. DC1 already has a proof. [Paper expression](../ssa-expression-reflection.md) and [region](../ssa-lexical-reflection.md) reflection settle §5.3. [Typed CPS](../ssa-closure-paths.md) covers infinite paths on the emitted graph. |
+| `heap-monad` | [§§1–5](comparisons/resources.md) cover the closed tensor, restriction, local monad, commutativity and global realization. [§6](assertions.md#heaps) includes partial iteration, algebra closure and accessibility. General total iteration and the proposed pointwise PER tensor fail. |
+| `lab-assertions-ideas`, `lab-sigma` | [Transformers](comparisons/transformers.md) compare guards, frame failure, promotion, targets A–D and the two readings with observable truth values. Promotion has a nonescape premise. Finite exits, tagged faults and liberal predicates make different distinctions. |
+| `lab-assertions-powerset` | [§§1–7](assertions.md#transformers) cover typing, equations, ghost arguments, iteration, soundness and the completeness proposals. [C1 reflection fails](../ssa-powerset-c1.md) even for a finite guarded proof. C2 has a bit counterexample, C3 a common-contract counterexample. C4 uses extensionality and requires derivable typings or complete typing rules. |
+| `lab-assertions`, `lab-assertions-theory`, `lab-assertions-proof` | [S1–S13, T1–T3](assertions.md#refinement), [M0–M12, including M5↓ and M6′](comparisons/actions.md), [ghost operations](comparisons/resources.md), [H1–H4](comparisons/implementations.md), [C0–C4](assertions.md#morphisms). Keep the corrected simulation premise and the distinction between exact implementation of an axiom and equality after a reset. See the outstanding rule cases below. |
+| `lab-assertions-issues`, `lab-assertions-lean` | [Adopted rules and decisions](comparisons/rules.md) include stoup substitution, composite equations, feedback and admissible names for inhale. [Base S8](../ssa-sequential-exits.md) lifts from one standard typing. Arbitrary specifications, reflection and unconditional ghost erasure have counterexamples. Questions about changing the rules are separate. |
+| `lab-assertions-par` | [§§1–2, 6–8, 10](comparisons/parallel.md) cover two-thread scheduling, moving frames, locks, open exits and safety. Even two-way A3 needs name conditions. [§9](comparisons/ra.md) covers history stores, six failed heap equations and initialization, scheduler and lock transfers. [Maximality](comparisons/ra-order.md) holds for separating tests. Overlap can invalidate replacement. The [all-known-sets transfer](../../../../Silmaril/SSA/RALockTranslation/README.md#allocation-before-acquisition) fails without further hypotheses. |
+| `lab-assertions-fork`, `lab-assertions-threads` | [Fork plan and thread calculus](concurrent.md) cover dynamic IDs, obligations, wait levels, preservation, progress and totality. [Earlier thread laws](comparisons/contexts.md) use different tables. Stages 7–9 have [RA and private CAS](../../ssa-ra-model-bridge.md) and [fair scheduling](../../ssa-fair-pools.md) results. Fairness of turns, propagation and eventual legal transfer require separate hypotheses. |
+| `lab-assertions-monad` | [Segments](concurrent.md#segments), [pools](concurrent.md#pools), [traces](../../ssa-pool-traces.md) and [safe quotient iteration](../../../../Silmaril/SSA/QuotientIteration/README.md). Unbounded thread depth is covered for the typed bridge. Raw first-segment equivalence can lose divergence. General many-to-one pool uniformity fails. |
+| `concurrent/README`, `concurrent/theorems`, `concurrent/lean` | [Theorem families and status corrections](../ssa-csl-audit.md#coverage-at-the-reference-revision). In particular a partial nonblocking effect can coexist with a blocked run (§7 of the Lean guide). [T5](concurrent.md#adequacy) asserts nonempty outcomes. Use native total safety for the stronger exclusion. |
+| `concurrent/syntax`, `concurrent/proofs-syntax` | [S1–S14](concurrent.md#judgements) and the [constructor inventory](comparisons/rules.md#check-the-public-api). Typing inversion has rule exclusions. Equation and typing transport have different premises. [Total standard S8](../ssa-heap-total.md) holds at both flags. |
+| `concurrent/model`, `concurrent/proofs-machine` | [Names, operational endings and moving frames](assertions.md#executions), [A1–A6](comparisons/parallel.md), [exact path for nonblocking](comparisons/nonblocking-paths.md). Equivariance, knowledge of names, locality and the actual model laws matter. |
+| `concurrent/proofs-safety` | [K1–K8](concurrent.md#safety), including [K2 literal-name failure](../ssa-pool-names.md), [name-forgetting restrictions](../../../../Silmaril/SSA/SafeTransfer/README.md) and total progress. |
+| `concurrent/proofs-monad`, `concurrent/proofs-pools` | [G1–G6 and P0–P9](comparisons/traces.md) with [unbounded P7](../../ssa-pool-bisim.md). Precision is needed for pinned typed reflexivity. The original P6 converse and uniform P4 representation fail. [Typed contexts](concurrent.md#adequacy) still preserve scheduler outcomes. |
+| `concurrent/equations`, `concurrent/proofs-laws` | [L1–L4](concurrent.md#laws) and [T1, T1′, T2–T5](concurrent.md#adequacy). Use the [mixed reading of inner and outer equations](../ssa-outer-soundness.md) for full soundness. Outer pool equality alone cannot transfer effects. [Failed equations and repairs](concurrent.md#failed-and-deferred-equations) include lost divergence under simulation. |
+
+### Checks away from the theorem lists
+
+- The [base and threaded constructor inventory](comparisons/rules.md#check-the-public-api)
+  counts 123 and 116 constructors respectively. Compare side conditions
+  even for the derived rules. A rule requiring two endpoint typings
+  does not entail a theorem producing the second typing from the first.
+- [The purity remark](current.md#eec-duality-and-purity),
+  [the finite-path clause](comparisons/nonblocking-paths.md) and
+  [the unused lock](../ssa-pool-names.md) are three claims that can
+  be missed by looking only at theorem names.
+- [The original corrections](corrections.md#at-the-pin) affect
+  composition of runs, witnesses, simulation and syntax. Check the
+  repaired statement **and** the negative example where available.
+  [Coupled effects and the answer object](sequential.md#models),
+  [erasable ghosts](../ssa-concurrent-syntax.md), [active read-only
+  invariants](comparisons/base-invariant.md) and [private resets](comparisons/implementations.md)
+  give examples in which a seemingly stronger conclusion fails.
+- [C1–C4 for the tree calculus](assertions.md#morphisms) have other
+  answers than the historical powerset tests. Typicality fails even
+  with fixed pure data and all typed heap laws when points-to varies.
+  Unconditional C2 fails, while all real loop-free standard heap
+  programs with two partial typings at a common contract satisfy
+  typed C2. C3 depends on the grades. C4 holds at typed endpoints
+  with the oracle and extensionality. General C4 fails.
+
+## Release checklist
+
+The first three checks concern the library itself. The next table
+limits a stronger claim that every mathematical assertion is
+formalized at its original hypotheses. A refutation closes the
+unrestricted statement. It need not decide all its special cases.
+
+- [x] **Source coverage.** Keep the notice, hashes, source paths,
+  heading ranges and pinned public names stable. Keep changes at
+  [418a92e](../../ssa-krishnaswami-dec16.md) and
+  [b387723](corrections.md#history-frames-and-erased-results-at-b387723)
+  on 16 December 2026 separate. Their history model distinguishes
+  [public and raw observations](../../../../Silmaril/SSA/RAVPool/README.md).
+  [Private initialization](comparisons/ra-programs.md) compares
+  closed non-atomic programs after hiding the marker and initial write.
+- [x] **Importability.** [Build the public examples](current.md#check-the-public-imports)
+  with warnings fatal, check the transitive axioms and replay new
+  statements. Use the [dated instructions](checks.md) to reproduce
+  the pinned kernel results.
+- [x] **Usable comparisons.** The [model and language index](#public-interfaces)
+  identifies the input certificates, judgment and observations.
+  It covers direct and institutional CSL and distinguishes one-way
+  preservation from reflection for the specified translations.
+
+### Outstanding statement checks
+
+| Item | Evidence needed before making the stronger statement |
+| --- | --- |
+| **Base S2, exact standard contracts** | Discharge the remaining replacement inference or exhibit a judgment with no weakened derivation. [Live exits](comparisons/base-live-names.md) rules out unbound producers, read-only producers and inputs where substitution preserves all visible names. Embedded code already has a producer certificate. Even for live ghosts, [another producer can recover the equation](comparisons/base-inhale-new.md). |
+| **S7, preservation by schema** | For [the base and threaded rule indices](comparisons/rules.md#typing-preservation), record direction, mode and resulting grade. In particular, the projections of an equation requiring two typings cannot prove either one-sided test. [Embedded β](comparisons/base-total-exits.md) and [parallel-head rewriting](comparisons/base-par-beta.md) have decisions. Unrestricted ghost preservation fails. Completeness of the per-constructor and per-direction classification is unverified. |
+| **L1, derivability of the stated §4.8 equations** | Use the [remaining action/flag cases](concurrent.md#havoc-in-the-original-concurrent-table). Accept a single original-signature derivation or a separating invariant preserved by every original rule. Validity, proof for each size and derivation with added laws are different results. |
+| **Parallel §§8.7–8 and 9.4, breadth of lock transport** | Use the [whole-thread comparisons](../../../../Silmaril/SSA/RALockTranslation/README.md) under their registry, support, reservation and postcondition premises. The unrestricted all-initial-knowledge implication is false. No general construction here handles new lock families, arbitrary ghosts and knowledge-dependent posts together. Keep the partial contract result separate from equality of scheduler outcomes. |
+| **Completeness of the textual audit** | Verify any claim of exhaustive coverage by matching each assertion, including unnumbered directions, hypotheses and counterexamples, to a public theorem or explicit exception. The 1,009 indexed intervals cover 29,356 lines. A partition and a set of typechecked names cannot certify equivalence of every sentence to its Lean statement. |
+
+### Questions distinct from these obligations
+
+- **Conjectures with a specified test.** General threaded S8,
+  uniform M9 derivability and I9-only M8 derivability have negative
+  answers. The [standard partial outer S8](../ssa-heap-exchanges.md)
+  and [fixed-table M9](comparisons/standard-reset.md)
+  are narrower questions. [Restricted M8 validity](../ssa-finite-exchange.md)
+  uses an ownership and exchange certificate. Other variations
+  include [standard pool feedback with infinite ghost choice](../../ssa-local-divergence.md),
+  [standard-only context representation](comparisons/contexts.md)
+  and [pool-only determinism](../ssa-deterministic-rule.md).
+  These cannot reopen an unrestricted statement already refuted.
+- **Language coverage.** A single theorem preserving and reflecting
+  every historical native equation, execution and memory effect would
+  fail on existing counterexamples. A wider translation needs a
+  specified repaired relation for each native grammar and fork, a
+  lowering for the admitted MLIR dialects and an observation of
+  interference. Extending the Sail adapter to arbitrary resource
+  lifetimes, waits and schedules requires fresh progress and
+  permission proofs. Agreement up to the first conflict leaves
+  contextual refinement with reachable UB separate.
+- **Future designs.** Divergence-sensitive equality with escaping
+  children, an order exposing deadlock, a greatest order for
+  overlapping peers, full DKL adequacy, linear value contexts,
+  changing the scheduler or data sorts and a new finitary assertion
+  oracle would change the model, language or test. They are outside
+  the coverage claim for the pinned library.
