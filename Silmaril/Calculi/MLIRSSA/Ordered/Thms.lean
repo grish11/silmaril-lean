@@ -50,4 +50,15 @@ theorem memory_satisfaction (c d : MLIR.MemRef.Block cells scope outs) :
         MLIR.MemRef.run c = MLIR.MemRef.run d :=
   state_satisfaction _ _ (MLIR.MemRef.model cells).effect c d
 
+open Silmaril.SSA.RVSDG.NestedTheta.Institution
+open Silmaril.SSA.RVSDG.MLIR.Graph
+
+/-- On stateless models, even the nested switches agree exactly with
+the existing finite-return relation on grouped MLIR blocks. -/
+theorem eval_stateless_iff {A : Stateless.Signature.{0,0} V} (m : Stateless.Model.{0,0,0} A)
+    (c : Ordered.Block A.pure g b) (env : Locals (Values m.value) g) (y : Tuple (Values m.value) b) :
+    eval (stateless m) (lower c) env () = .inr (y, ()) ↔ Feedback.Block.Exec m c.val env y := by
+  erw [eval_lower]
+  exact encode_injective.eq_iff.trans (Proofs.stateless_iff m c.val c.property env y)
+
 end Silmaril.MLIRSSA.Ordered

@@ -33,4 +33,13 @@ def lowerMemory {cells : Nat} {g : Scope (MLIR.MemRef.ValueType cells)}
     Program (MLIR.MemRef.Op cells) g b :=
   lower (ofStraight c)
 
+open Silmaril.SSA.RVSDG.NestedTheta.Institution
+
+/-- Specialize the ordered switch semantics to the existing stateless dialect. -/
+def stateless {A : Stateless.Signature.{0,0} V} (m : Stateless.Model.{0,0,0} A) : Model A.pure where
+  value := m.value
+  State := Unit
+  Fault := Empty
+  step f x _ := .ok (m.run f x) ()
+
 end Silmaril.MLIRSSA.Ordered

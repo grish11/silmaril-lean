@@ -41,4 +41,39 @@ theorem state_satisfaction (c d : StraightBlock D g b) :
     apply encode_injective
     erw [atInput, atInput, h]
 
+open Silmaril.SSA.RVSDG.NestedTheta.Institution
+open Silmaril.SSA.RVSDG.MLIR.Graph
+
+theorem stateless_iff {A : Stateless.Signature.{0,0} V} (m : Stateless.Model.{0,0,0} A)
+    (c : Code A.pure g b) (h : Acyclic c) (env : Locals (Values m.value) g)
+    (y : Tuple (Values m.value) b) :
+    execute (stateless m) c h env () = .ok y () ↔ Feedback.Block.Exec m c env y := by
+  induction c with
+  | feedback => exact h.elim
+  | «yield» w =>
+    erw [execute, Feedback.Block.Exec]
+    exact ⟨fun e => (EStateM.Result.ok.inj e).1, fun e => e ▸ rfl⟩
+  | prim f w k ih =>
+    erw [execute, Feedback.Block.Exec]
+    exact ih h (env.snoc (m.run f (w.read .nil env))) y
+  | choose w arms k ha hk =>
+    erw [execute, Feedback.Block.Exec]
+    cases hw : w.read .nil env with
+    | cons i x =>
+      erw [hw]
+      change EStateM.bind (execute (stateless m) (arms i.down) (h.1 i.down) (x, .unit))
+        (fun r => execute (stateless m) k h.2 (env.snoc r)) () = .ok y () ↔ _
+      unfold EStateM.bind
+      cases hr : execute (stateless m) (arms i.down) (h.1 i.down) (x, .unit) () with
+      | error e _ => exact Empty.elim e
+      | ok r u =>
+        cases u
+        constructor
+        · intro eq
+          exact ⟨r, (ha i.down (h.1 i.down) _ r).1 hr, (hk h.2 _ y).1 eq⟩
+        · rintro ⟨z, hz, hy⟩
+          have e := (ha i.down (h.1 i.down) _ z).2 hz
+          obtain rfl := (EStateM.Result.ok.inj (hr.symm.trans e)).1
+          exact (hk h.2 _ y).2 hy
+
 end Silmaril.MLIRSSA.Ordered.Proofs

@@ -21,6 +21,15 @@ theorem tree_value (c : Block D g b) (env : Env M g) (s : M.State) :
       ({tag (run M c env s)} : Set ((PEmpty ⊕ M.Fault × M.State) ⊕ (Data M b × M.State))) :=
   Proofs.tree_value M c env s
 
+/-- An independently produced lexical region may use arbitrary control.
+Equality with the reference checks exactly its set of finite exits. -/
+theorem candidate_iff (c : Block D g b) (r : SSA.Rgn (sig D) [frame g] (exits b)) :
+    (interpretation M).interpL r.tr = (interpretation M).interpL (tree c).tr ↔
+      ∀ (env : Env M g) (s : M.State), (interpretation M).interpL r.tr (.unit, (env, s)) =
+        ({tag (run M c env s)} : Set ((PEmpty ⊕ M.Fault × M.State) ⊕ (Data M b × M.State))) :=
+  ⟨fun h env s => (congrFun h _).trans (tree_value M c env s),
+    fun h => funext fun ⟨_, env, s⟩ => (h env s).trans (tree_value M c env s).symm⟩
+
 theorem tree_satisfaction (c d : Block D g b) :
     (interpretation M).interpL (tree c).tr = (interpretation M).interpL (tree d).tr ↔
       run M c = run M d :=

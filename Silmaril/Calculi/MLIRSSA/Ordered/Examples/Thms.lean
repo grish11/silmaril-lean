@@ -21,6 +21,10 @@ theorem forward_validated (n : Nat) :
       (interpretation (memory n)).interpP (lowerMemory (forward n)) :=
   (memory_satisfaction _ _).2 (forward_correct n)
 
+theorem forward_fails :
+    run (writeOnly 1) (ofStraight (storeLoad 1)) ≠ run (writeOnly 1) (ofStraight (forward 1)) :=
+  Proofs.forward_fails
+
 theorem write_ne_skip : MLIR.MemRef.run (write 1) ≠ MLIR.MemRef.run (skip 1) :=
   Proofs.write_ne_skip
 
