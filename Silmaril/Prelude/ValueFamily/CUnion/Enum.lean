@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.ValueFamily.CUnion.Thms
 public import Silmaril.Prelude.CEnum.Finite.Family
+public import Silmaril.Prelude.CEnum.Finite.Thms
 
 /-! # Reuse the discriminant assignment of a finite C enum -/
 
