@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.LocalDivergence.Defs
 import Silmaril.Proofs.SSA.LocalDivergence.Frame
+import Silmaril.Proofs.SSA.LocalDivergence.Suffix
 
 /-! # Divergence of Neel Krishnaswami's pools with local actions -/
 
@@ -24,5 +25,32 @@ theorem step (hw : NomSepAlg.W1 A W) (hl : ∀ a, M.LocalAct a)
     (h : Step M sem σ g t B N σ') (hd : Disjoint B D) :
     ∃ N', Step M sem σ g' t B N' σ' ∧ D ∪ N' = D ∪ N :=
   Proofs.step hw hl hs hσ hg hg' hf h hd
+
+variable {E : Env A W F X} {q q' : E.Q}
+
+/-- A turn is possible exactly when it is possible in some compatible frame.
+The table, pool and next set of known names agree literally. -/
+theorem edge (hw : NomSepAlg.W1 A W) (hl : ∀ a, M.LocalAct a)
+    (hs : Good M sem D σ (E.part q)) (hσ : Supports (↑D : Set A) σ)
+    (hg : supp (E.part q) ⊆ D) {K : Finset A} :
+    (sys M sem E).step (D, σ, q) (K, σ', q') ↔ q' = q ∧
+      (autonomous M sem).step (D, σ) (K, σ') :=
+  Proofs.edge hw hl hs hσ hg
+
+/-- After the last move, existential choices of frames on individual
+steps can be replaced by one fixed frame on the entire divergence witness. -/
+theorem suffix (hw : NomSepAlg.W1 A W) (hl : ∀ a, M.LocalAct a)
+    (hs : Good M sem D σ (E.part q)) (hσ : Supports (↑D : Set A) σ)
+    (hg : supp (E.part q) ⊆ D) :
+    (sys M sem E).Div (D, σ, q) ↔ (autonomous M sem).Div (D, σ) :=
+  Proofs.suffix hw hl hs hσ hg
+
+/-- Only the finite prefix needs the environment. The suffix can use
+a different compatible frame at every turn, even with infinitely many forks. -/
+theorem divAt [MulAction (FinPerm A) E.Q] (hw : NomSepAlg.W1 A W) (hl : ∀ a, M.LocalAct a)
+    (hs : Good M sem D σ (E.part q)) (hk : Known E D σ q) :
+    DivAt M sem E D σ q q' ↔ ∃ K u, (sys M sem E).Reach (D, σ, q) (K, u, q') ∧
+      (autonomous M sem).Div (K, u) :=
+  Proofs.divAt hw hl hs hk
 
 end SSA.LocalDivergence
