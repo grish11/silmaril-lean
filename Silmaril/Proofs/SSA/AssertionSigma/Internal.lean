@@ -87,13 +87,13 @@ private theorem exists_top (D : Dominance C) (A U : PSh C) :
   obtain ⟨q, h⟩ := (D.contextual A U).surjective (D.ofHom f)
   exact ⟨q, fun i u x => by unfold Sat; rw [h]; rfl⟩
 
-theorem openDiagonal_all (B : PSh C) : (all C).OpenDiagonal B := by
-  let p : (all C).Map (B ⊗ B) (one C) :=
-    { val := fun _ z => {_y | z.1 = z.2}
-      single := fun _ _ => PUnit.ext _ _
-      restrict := fun f _ _ h => congrArg (B.map f.op) h
-      domain_open := fun _ => trivial }
-  exact ⟨p, rfl⟩
+private def diagonal (B : PSh C) : PartialGraph (B ⊗ B) (one C) where
+  val _ z := {_y | z.1 = z.2}
+  single _ _ := PUnit.ext _ _
+  restrict f _ _ h := congrArg (B.map f.op) h
+
+theorem openDiagonal_all (B : PSh C) : (all C).OpenDiagonal B :=
+  ⟨⟨diagonal B, fun _ => trivial⟩, rfl⟩
 
 private def Incidence (q : U ⟶ D.power B) : PSh C where
   obj i := {z : (B ⊗ U).obj i // Sat (i := i.unop) q z.2 z.1}
@@ -209,5 +209,28 @@ theorem internal_representation (e : D.OpenDiagonal B) (t : D.power B ⟶ D.powe
     exact (D.classify_decode g).symm.trans (congrArg D.classify k)
   · rintro ⟨g, rfl, _⟩
     exact preimage_laws _
+
+theorem openDiagonal_of_injective (empty : ∀ i, D.Open (⊥ : Sieve i))
+    (mono : ∀ {i j : C} (f : j ⟶ i), Function.Injective (B.map f.op)) : D.OpenDiagonal B := by
+  let g := diagonal B
+  refine ⟨⟨g, ?_⟩, rfl⟩
+  rintro i ⟨x, y⟩
+  by_cases e : x = y
+  · subst y
+    exact D.open_of_id ⟨PUnit.unit, rfl⟩
+  · have eq : g.domain (x, y) = ⊥ := by
+      ext j f
+      exact ⟨fun ⟨_, h⟩ => e (mono f h), False.elim⟩
+    rw [eq]
+    exact empty _
+
+theorem total_power_subsingleton (A U : PSh C) : Subsingleton (U ⟶ (total C).power A) := by
+  constructor
+  intro p q
+  apply (FunctorToTypes.functorHomEquiv A U _).injective
+  ext i x : 5
+  apply Subtype.ext
+  exact (show ∀ y z : ((total C).sigma.obj i), y.val = z.val from
+    fun y z => y.property.trans z.property.symm) _ _
 
 end Silmaril.SSA.AssertionSigma.Dominance.Proofs

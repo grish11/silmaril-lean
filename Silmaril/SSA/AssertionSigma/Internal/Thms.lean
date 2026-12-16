@@ -76,4 +76,14 @@ theorem preimage_injective (e : D.OpenDiagonal B) :
     Function.Injective (Map.preimage (D := D) (A := A) (B := B)) :=
   Proofs.preimage_injective e
 
+/-- In particular, constant presheaves have observable equality if falsity is open. -/
+theorem openDiagonal_of_injective (empty : ∀ i, D.Open (⊥ : Sieve i))
+    (mono : ∀ {i j : C} (f : j ⟶ i), Function.Injective (B.map f.op)) : D.OpenDiagonal B :=
+  Proofs.openDiagonal_of_injective empty mono
+
+/-- When only truth is observable, even parameterized observations cannot
+distinguish different maps with the same source and target. -/
+theorem total_power_subsingleton (A U : PSh C) : Subsingleton (U ⟶ (total C).power A) :=
+  Proofs.total_power_subsingleton A U
+
 end Silmaril.SSA.AssertionSigma.Dominance
