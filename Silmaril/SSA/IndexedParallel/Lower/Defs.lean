@@ -71,10 +71,6 @@ def case {C : τ} {h : t.HasCase} (e : Expr t P Γ β (CaseTypes.sum h A B))
 def abort {h : t.HasCase} (a : Expr t P Γ β (CaseTypes.zero h)) : Expr t P Γ β A :=
   ⟨_, .abort a.typing⟩
 
-def iter {h : t.HasIter} (a : Expr t P Γ β A)
-    (b : Expr t P Γ (.snoc β A) (CaseTypes.sum (Tier.iterHasCase h) B A)) : Expr t P Γ β B :=
-  ⟨_, .iter (h := h) a.typing b.typing⟩
-
 def par (a : Expr t P Γ β A) (b : Expr t P Γ β B) : Expr t P Γ β (product A B) :=
   ⟨_, .par a.typing b.typing⟩
 
@@ -107,10 +103,11 @@ end Expr
 abbrev result (X : Fin k → τ) := IndexedProducts.fold unit product X
 
 /-- The ith branch sees only the ambient contexts. -/
-abbrev Branches (t : Tier) [CaseTypes t τ] (P : InstrSig τ ε) (Γ : Ctx ν τ) (β : BoundCtx τ n) (X : Fin k → τ) :=
+abbrev Branches (t : Tier) [CaseTypes t τ] (P : InstrSig τ ε) (Γ : Ctx ν τ)
+    (β : BoundCtx τ n) (X : Fin k → τ) :=
   (i : Fin k) → Expr t P Γ β (X i)
 
-/-- A single binary product of results, with parallel branch execution. -/
+/-- The right-associated product of results, using native parallel execution. -/
 def gather : {k : Nat} → (X : Fin k → τ) → Branches t P Γ β X → Expr t P Γ β (result X)
   | 0, _, _ => ⟨_, .unit⟩
   | 1, _, e => e 0
@@ -155,13 +152,15 @@ def letTuple : {k : Nat} → (X : Fin k → τ) → Expr t P Γ β (result X) �
   | _+2, X, e, b => e.let₂ (unpack (.snoc β (X 0)) (Fin.tail X) b)
 
 /-- Follow the injection path for the chosen branch. At arity one there is no tag. -/
-def tag (h : t.HasCase) : {k : Nat} → (X : Fin k → τ) → (i : Fin k) → Expr t P Γ β (X i) → Expr t P Γ β (choice h X)
+def tag (h : t.HasCase) : {k : Nat} → (X : Fin k → τ) → (i : Fin k) →
+    Expr t P Γ β (X i) → Expr t P Γ β (choice h X)
   | 0, _, i => i.elim0
   | 1, _, i => Fin.cases id (fun j => j.elim0) i
   | _+2, X, i => Fin.cases (Expr.inl (h := h))
       (fun j a => Expr.inr (h := h) (tag h (Fin.tail X) j a)) i
 
-abbrev Arms (t : Tier) [CaseTypes t τ] (P : InstrSig τ ε) (Γ : Ctx ν τ) (β : BoundCtx τ n) (X : Fin k → τ) (B : τ) :=
+abbrev Arms (t : Tier) [CaseTypes t τ] (P : InstrSig τ ε) (Γ : Ctx ν τ)
+    (β : BoundCtx τ n) (X : Fin k → τ) (B : τ) :=
   (i : Fin k) → Expr t P Γ (.snoc β (X i)) B
 
 /-- Keep the chosen payload at variable zero while skipping the right-sum temporary. -/

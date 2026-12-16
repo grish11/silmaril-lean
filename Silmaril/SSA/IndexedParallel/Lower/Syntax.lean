@@ -96,13 +96,15 @@ def quoteDerivation (ht : t ≠ .iter) (p : Profile) :
   | _, _, _, _, .let₂ a b => .let₂ (quoteDerivation ht p a) (quoteDerivation ht p b)
   | _, _, _, _, .inl (h := h) a => .inl (h := h) (quoteDerivation ht p a)
   | _, _, _, _, .inr (h := h) b => .inr (h := h) (quoteDerivation ht p b)
-  | _, _, _, _, .case (h := h) a l r => .case (h := h) (quoteDerivation ht p a) (quoteDerivation ht p l) (quoteDerivation ht p r)
+  | _, _, _, _, .case (h := h) a l r =>
+      .case (h := h) (quoteDerivation ht p a) (quoteDerivation ht p l) (quoteDerivation ht p r)
   | _, _, _, _, .abort (h := h) a => .abort (h := h) (quoteDerivation ht p a)
   | _, _, _, _, .iter (h := hi) _ _ => (ht hi).elim
   | _, _, _, _, .par a b => par₂ (quoteDerivation ht p a) (quoteDerivation ht p b)
 termination_by structural _ _ _ _ d => d
 
-def quote (ht : t ≠ .iter) (p : Profile) (a : Expr t P Γ β A) : Term t p P Γ β A := quoteDerivation ht p a.typing
+def quote (ht : t ≠ .iter) (p : Profile) (a : Expr t P Γ β A) : Term t p P Γ β A :=
+  quoteDerivation ht p a.typing
 
 def cast (h : A = B) (a : Term t p P Γ β A) : Term t p P Γ β B := h ▸ a
 

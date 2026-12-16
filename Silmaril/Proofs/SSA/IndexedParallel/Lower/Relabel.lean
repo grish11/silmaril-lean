@@ -52,6 +52,10 @@ private theorem rename_relabel (σ : P ⟶ Q) (r : BoundCtx.Renaming β δ) (f :
 private theorem map_bv (σ : P ⟶ Q) (i : Fin n) (h : β.get i = A) :
     Expr.map σ ⟨.bv i, h ▸ .bv⟩ = (⟨.bv i, h ▸ .bv⟩ : Expr t Q Γ β A) := by cases h; rfl
 
+private def iter {h : t.HasIter} (a : Expr t P Γ β A)
+    (b : Expr t P Γ (.snoc β A) (CaseTypes.sum (Tier.iterHasCase h) B A)) : Expr t P Γ β B :=
+  ⟨_, .iter (h := h) a.typing b.typing⟩
+
 theorem map_rename (σ : P ⟶ Q) (r : BoundCtx.Renaming β δ) (e : Expr t P Γ β A) :
     (rename r e).map σ = rename r (e.map σ) := by
   rcases e with ⟨_, d⟩
@@ -69,7 +73,7 @@ theorem map_rename (σ : P ⟶ Q) (r : BoundCtx.Renaming β δ) (e : Expr t P Γ
   | inr _ ih => exact congrArg Expr.inr (ih r)
   | abort _ ih => exact congrArg Expr.abort (ih r)
   | case _ _ _ ih ik il => exact congr (congrArg₂ Expr.case (ih r) (ik (r.up _))) (il (r.up _))
-  | iter _ _ ih ik => exact congrArg₂ Expr.iter (ih r) (ik (r.up _))
+  | iter _ _ ih ik => exact congrArg₂ iter (ih r) (ik (r.up _))
 
 theorem map_gather (σ : P ⟶ Q) (X : Fin k → τ) (e : Branches t P Γ β X) :
     (gather X e).map σ = gather X (fun i => (e i).map σ) := by
