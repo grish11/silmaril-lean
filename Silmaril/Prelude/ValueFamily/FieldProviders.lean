@@ -27,7 +27,8 @@ instance : SlotMap F (orderedSlots F) where
   type_eq t := by simp [orderedSlots, fromFin, toFin, Ordered.from_to]
   label_eq t n h := by simp [orderedSlots, fromFin, toFin, Ordered.from_to, h]
 
-def fieldProvider [l : FieldLayouts abi F] [r : FieldTrees abi F ι] (t : Tag F) : CReflect.Provider (El F t) ι (.explicit abi) :=
+def fieldProvider [l : FieldLayouts abi F] [r : FieldTrees abi F ι] (t : Tag F) :
+    CReflect.Provider (El F t) ι (.explicit abi) :=
   @CReflect.Provider.explicit _ _ _ abi (l.atTag t) (r.atTag t)
 
 open CReflect (FieldProviders Profile Provider Slots)

@@ -13,6 +13,13 @@ variable {packed : Bool}
 
 instance : CReflect.StructLike (CStruct abi F packed) := ⟨orderedSlots F⟩
 
+instance : SlotMap F (CReflect.StructLike.fields (CStruct abi F packed)) :=
+  inferInstanceAs (SlotMap F (orderedSlots F))
+
+instance (v : (CReflect.shapeOf (CStruct abi F packed)).variants.Index) :
+    SlotMap F ((CReflect.shapeOf (CStruct abi F packed)).fields v) :=
+  inferInstanceAs (SlotMap F (orderedSlots F))
+
 variable [l : FieldLayouts abi F] [r : FieldTrees abi F ι]
 
 def members (j : Fin (Ordered.count F)) : LayoutTree.Tree ι :=
@@ -38,6 +45,10 @@ instance : HasLayoutTree (CStruct abi F packed) ι :=
 
 def group (packed : Bool := false) : CReflect.Group .struct (orderedSlots F) (tree abi F packed) :=
   ⟨packed, members abi F, rfl, fun _ => rfl⟩
+
+theorem group_placement (packed : Bool) :
+    (group abi F packed).placement = placement abi F packed :=
+  congrArg (CLayout.aggregate .struct packed) (funext (members_layout abi F))
 
 theorem group_member (t : Tag F) (packed : Bool) :
     (group abi F packed).member t = (fieldProvider abi F t).tree := by

@@ -8,7 +8,11 @@ public import Silmaril.Prelude.ValueFamily.Algebra.Defs
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A ι : Type} (abi : A) (F G : Type) [Family.{_,0,0} F] [Family.{_,0,0} G]
+variable {Fam Fam' : Type _} {A ι : Type} (abi : A) (F : Fam) (G : Fam')
+  [Family.{_,0,0} F] [Family.{_,0,0} G]
+
+instance : FieldLayouts abi Nil := ⟨fun t => nomatch t⟩
+instance (priority := low) : FieldTrees abi Nil ScalarABI.CScalar := ⟨fun t => nomatch t⟩
 
 instance [f : FieldLayouts abi F] [g : FieldLayouts abi G] : FieldLayouts abi (Pair F G) where
   atTag
