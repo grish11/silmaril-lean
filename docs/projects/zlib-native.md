@@ -105,22 +105,37 @@ Packing it would still leave addresses and native integer widths in place.
 
 ## Reproduce
 
-Use the repository's pinned Lean, Python 3.12 or later with matching
-libclang Python bindings, GCC and Clang on x86-64 Linux. On Debian the
-bindings are in `python3-clang`. Run from the repository root.
+Use the repository's pinned Lean, Bash, curl, Python 3.12 or later
+with matching libclang Python bindings, GCC and Clang on x86-64 Linux.
+On Debian the bindings are in `python3-clang`. Run the
+[suite](../../tests/zlib/check.sh) from the repository root.
 
 ```sh
-m=Silmaril.Formats.Compression.Zlib.Native
-lake --wfail build +$m.Checks +$m.Axioms
-lake env leanchecker --fresh $m.Checks
-for v in 1.4 1.3.1; do
-  curl -fL "https://github.com/madler/zlib/releases/download/v$v/zlib-$v.tar.gz" -o "/tmp/zlib-$v.tar.gz"
-  python3 tests/zlib/native.py "/tmp/zlib-$v.tar.gz"
-done
+tests/zlib/check.sh
 ```
 
-The [probe](../../tests/zlib/native.py) verifies each archive before
-extraction. It inventories file-scope types in all 15 root C translation
+The suite downloads both release archives over HTTPS, builds Checks and
+Axioms with warnings treated as errors, runs the two compiler comparisons
+and replays Checks in a fresh kernel. It exits nonzero on failure.
+
+| Environment variable | Behavior |
+|---|---|
+| `ZLIB_ARCHIVE_DIR` | If nonempty, read `zlib-1.4.tar.gz` and `zlib-1.3.1.tar.gz` from this directory without downloading or modifying either archive. A missing file fails the suite. |
+| `PYTHON` | Python executable with `clang.cindex` installed. Defaults to `python3`. |
+| `TMPDIR` | Temporary storage for downloaded archives, extracted sources and probes. Defaults to the system temporary directory. |
+| `PATH` | Supplies `lake`, system `gcc`, system `clang`, and `curl` for downloads. |
+
+Relative paths are resolved from the repository root. For a run without
+network access, provision the pinned Lake dependencies and both archives
+first. The suite cleans up its temporary files.
+
+```sh
+PYTHON=/usr/bin/python3 ZLIB_ARCHIVE_DIR=/path/to/archives tests/zlib/check.sh
+```
+
+The [probe](../../tests/zlib/native.py) checks the exact SHA-256 for each
+release filename before extracting the verified bytes. The same pins apply
+to local and downloaded inputs. It inventories file-scope types in all 15 root C translation
 units for 1.4 and in the public headers for 1.3.1. Libclang supplies the
 ordered declarations and recursively classifies by-value storage. GCC and
 Clang compile static assertions against the original sources for sizes,

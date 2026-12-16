@@ -247,11 +247,15 @@ def check(version, root):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Usage: python3 tests/zlib/native.py path/to/zlib-VERSION.tar.gz")
-    archive = Path(sys.argv[1]).read_bytes()
+    path = Path(sys.argv[1])
+    version = next((v for v in PINS if path.name == f"zlib-{v}.tar.gz"), None)
+    if version is None:
+        raise SystemExit(f"Unrecognized zlib archive name: {path.name}")
+    archive = path.read_bytes()
     digest = hashlib.sha256(archive).hexdigest()
-    if digest not in PINS.values():
-        raise SystemExit("Unrecognized zlib archive digest")
-    version = next(v for v in PINS if PINS[v] == digest)
+    if digest != PINS[version]:
+        raise SystemExit(f"{path.name}: expected SHA-256 {PINS[version]}, got {digest}")
+    print(f"{path.name}: verified SHA-256 {digest}", flush=True)
     with tempfile.TemporaryDirectory() as directory:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(directory, filter="data")
