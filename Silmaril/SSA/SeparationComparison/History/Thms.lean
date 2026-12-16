@@ -4,6 +4,7 @@ public import Silmaril.SSA.SeparationComparison.History.Defs
 import Silmaril.Proofs.SSA.SeparationComparison.History.Atomic
 import Silmaril.Proofs.SSA.SeparationComparison.History.Pair
 import Silmaril.Proofs.SSA.SeparationComparison.History.Paths
+import Silmaril.Proofs.SSA.SeparationComparison.History.Programs
 
 /-! Atomic invariant restoration on two cells of Neel Krishnaswami's
 release/acquire machine. See `NOTICES/KrishnaswamiSSA`. -/
@@ -11,6 +12,7 @@ release/acquire machine. See `NOTICES/KrishnaswamiSSA`. -/
 public section
 namespace SSA.SeparationComparison.History
 open Nom SepAlg Machine RA
+open scoped Pointwise
 
 variable {A V : Type} [DecidableEq A] [Infinite A] [Nominal A V]
   {D : Finset A} {τ x : A} {U : View A} {h : WStore A V} {P : V → Prop}
@@ -71,5 +73,30 @@ theorem pair_values (hn : τ ≠ ρ) (ht : τ ≠ x) (hr : ρ ≠ x) (m n : ℕ)
     (∃ w', (raW A (Val A)).Exits (pair τ ρ x (.num n)) w ∅ ((), b) w') ↔
       b = .num m ∨ b = .num n :=
   Proofs.pair_values hn ht hr m n frame b
+
+variable {X Y : Type} [Nominal A X] [Nominal A Y]
+  {c : Tree (raSig A V).R X} {d : Tree (raSig A V).R Y}
+
+/-- An arbitrary tree of permitted accesses keeps its view and restores the history at each step. -/
+theorem thread_safe (acts : Acts (Access τ x P) c) (sc : Supports (↑D : Set A) c)
+    (own : h ∈ Own τ U) :
+    (raW A V).Safe (Shared x P) D c h (fun _ => {q | q.2 ∈ Own τ U}) :=
+  Proofs.thread_safe acts sc own
+
+/-- Both programs may write, read and compare-and-swap the same location. -/
+theorem threads_safe (l : Acts (Access τ x P) c) (r : Acts (Access ρ x P) d)
+    (sc : Supports (↑D : Set A) c) (sd : Supports (↑D : Set A) d)
+    (hu : h ∈ Own τ U) (ht : k ∈ Own ρ T) (j : Join h k z) :
+    (raW A V).Safe (Shared x P) D (raWSched.inter c d) z
+      (fun _ => parPost A {q | q.2 ∈ Own τ U} {q | q.2 ∈ Own ρ T}) :=
+  Proofs.threads_safe l r sc sd hu ht j
+
+/-- A supported set of allowed values gives a framed partial triple with the invariant restored. -/
+theorem threads_triple {s : Finset A} (sp : Supports (↑s : Set A) {v | P v})
+    (l : Acts (Access τ x P) c) (r : Acts (Access ρ x P) d)
+    (sc : Supports (↑D : Set A) c) (sd : Supports (↑D : Set A) d) (U T : View A) :
+    (raW A V).Triple (raWSched.inter c d) (star (star (Own τ U) (Own ρ T)) (Shared x P))
+      (starPost (parPost A {q | q.2 ∈ Own τ U} {q | q.2 ∈ Own ρ T}) (Shared x P)) :=
+  Proofs.threads_triple sp l r sc sd U T
 
 end SSA.SeparationComparison.History

@@ -28,6 +28,18 @@ and meets an action-specific condition on the return and new view. -/
 def Post {B : Type} (τ : A) (U : View A) (R : B → View A → Prop) : Set (B × WStore A V) :=
   {p | ∃ U', p.2.1.val τ = some (.view U') ∧ (∀ y, U.ts y ≤ U'.ts y) ∧ R p.1 U'}
 
+/-- The thread still owns its view and has seen at least the indicated timestamps. -/
+def Own (τ : A) (U : View A) : Set (WStore A V) :=
+  {h | ∃ U', h.1.val τ = some (.view U') ∧ ∀ y, U.ts y ≤ U'.ts y}
+
+/-- Actions of a thread accessing one unlocked location. Writes and successful
+CAS may publish only permitted values. Choice can select either branch. -/
+inductive Access (τ x : A) (P : V → Prop) : (raSig A V).Act → Prop
+  | read : Access τ x P ⟨.read, (τ, x)⟩
+  | write {v} : P v → Access τ x P ⟨.write, (τ, x, v)⟩
+  | cas {test v} : P v → Access τ x P ⟨.cas, (τ, x, test, v)⟩
+  | choice : Access τ x P ⟨.ch, ()⟩
+
 variable [Infinite A]
 
 /-- Two unsynchronized threads use the same history. The left writes and
