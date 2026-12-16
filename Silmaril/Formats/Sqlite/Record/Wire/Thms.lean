@@ -3,6 +3,8 @@ module
 public import Silmaril.Formats.Sqlite.Record.Wire.Defs
 public import Silmaril.Formats.Sqlite.Snapshot.Thms
 public import Silmaril.Formats.Sqlite.Record.Layout.Thms
+import Silmaril.Proofs.Formats.Sqlite.Record.Wire.Header
+import Silmaril.Formats.Sqlite.Varint.Thms
 
 /-! Byte identity, sizes and checked subreads of persistent records. -/
 
@@ -19,11 +21,24 @@ theorem Column.readBoth_source (c : Column) :
 
 namespace Wire
 
+theorem serial?_iff (data : ByteArray) (t : SerialType) :
+    serial? data = some t ↔ ∃ code, Varint.readNat? (.ofByteArray data) 0 = some (code, data.size) ∧
+      persistent code ∧ serialType code = t := by
+  simp [serial?, bind, Option.bind_eq_some_iff, guard, and_assoc]
+  exact ⟨fun ⟨c, _, h, e, v, k⟩ => ⟨c, e ▸ h, v, k⟩, fun ⟨c, h, v, k⟩ => ⟨c, _, h, rfl, v, k⟩⟩
+
+theorem SerialSnapshot.size_bounds (s : SerialSnapshot) : 0 < s.data.size ∧ s.data.size ≤ 9 := by
+  obtain ⟨code, h, _⟩ := (serial?_iff _ _).1 s.accepted
+  exact Varint.readAux?_progress _ _ _ _ _ _ h
+
+theorem payload?_iff (code : Nat) (data : ByteArray) (v : RawValue) :
+    payload? code data = some v ↔ code < 2^64 ∧ data.size = (serialType code).width ∧
+      (Column.mk code (.ofByteArray data)).rawValue? = some v := by
+  simp [payload?, and_assoc]
+
 theorem PayloadSnapshot.size_eq {code : Nat} (s : PayloadSnapshot code) :
-    s.data.size = (serialType code).width := by
-  by_contra h
-  have e := s.accepted
-  simp [payload?, h] at e
+    s.data.size = (serialType code).width :=
+  ((payload?_iff _ _ _).mp s.accepted).2.1
 
 /-- Install locally when a fixed width is needed. The default measure uses the buffer size. -/
 @[instance_reducible] def payloadSized (code : Nat) : Blob.Sized (PayloadSnapshot code) :=
@@ -52,6 +67,19 @@ theorem readBoth_header : Blob.ReadBoth (Blob.segment ⟨0, s.value.headerSize�
     Nat.le_trans (Nat.le_of_eq (Nat.zero_add _)) (Nat.le.intro s.length_eq)
   rw [Blob.readBoth_segment_iff, Blob.segment?, ite_eq_left h]
   simp only [Span.stop, Nat.zero_add]; rfl
+
+theorem header_read : header? s.headerBytes = some (s.value.columns.toList.map Column.code) :=
+  Proofs.Formats.Sqlite.Record.Wire.header_read s.accepted
+
+/-- Reuse the parsed serial codes, keeping the exact header prefix without reparsing. -/
+@[expose] def header : HeaderSnapshot :=
+  ⟨s.headerBytes, s.value.columns.toList.map Column.code, s.header_read⟩
+
+theorem readBoth_headerSnapshot : Blob.ReadBoth (Blob.segment ⟨0, s.value.headerSize⟩) s s.header :=
+  (Blob.readBoth_segment_iff _ _ _).mpr ((Blob.readBoth_segment_iff _ s s.headerBytes).mp s.readBoth_header)
+
+theorem header_size : Blob.byteLength s.header = s.value.headerSize :=
+  Blob.segment?_size ((Blob.readBoth_segment_iff _ _ _).mp s.readBoth_headerSnapshot)
 
 variable {i : Nat} {c : Column} (atSlot : s.value.columns.toList[i]? = some c)
 include atSlot
