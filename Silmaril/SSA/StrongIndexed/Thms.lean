@@ -70,4 +70,22 @@ theorem directElgot_eq (N : ElgotModel V) : (directElgot N).toIndexedElgotFreyd 
 theorem labelElgot_eq (N : ElgotModel V) : (labelElgot N).toIndexedElgotFreyd = N.KL :=
   directElgot_eq N.dual
 
+/-- Use the indexed iterator of a strong Elgot monad on its underlying
+indexed Freyd category. -/
+def indexedIteration (L : StrongElgotMonad V) : IterOn L.toStrongMonad.toIndexedFreyd where
+  iter := L.toIndexedElgotFreyd.iter
+  reidx_iter := L.toIndexedElgotFreyd.reidx_iter
+  iter_fix := L.toIndexedElgotFreyd.iter_fix
+  iter_bind := L.toIndexedElgotFreyd.iter_bind
+  iter_codiag := L.toIndexedElgotFreyd.iter_codiag
+  iter_unif := L.toIndexedElgotFreyd.iter_unif
+
+/-- The two formulations of the iteration hypothesis are equivalent.
+Apply also to the dual model for the label fragment. -/
+theorem iteration_iff :
+    Nonempty (IterOn M.Kd) ↔ ∃ L : StrongElgotMonad V, L.toStrongMonad = direct M := by
+  refine ⟨fun ⟨it⟩ => ⟨withIteration M it, rfl⟩, ?_⟩
+  rintro ⟨L, h⟩
+  rw [← direct_eq M, ← h]; exact ⟨indexedIteration L⟩
+
 end Silmaril.SSA.StrongIndexed
