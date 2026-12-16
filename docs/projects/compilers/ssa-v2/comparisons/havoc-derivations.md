@@ -64,9 +64,27 @@ Use `Placement.before` versus `.after` for exchange and `.both` versus
 | [`empty_placement`](../../../../../Silmaril/SSA/HavocDerivations/Empty/Thms.lean) | Any primitive, even free, when `Q` entails emp. `erase_empty` generalizes the unused fresh name argument behind `DeterministicRule.exhale_choice` to arbitrary typed suffixes. |
 | `available_iff_emp` | A precise unit refill available next to **every** heap is exactly emp. Apply availability next to a member of `Q`. Precision identifies the two parts of the resulting split. Disjointness forces their domain to be empty. |
 
-No general derivability or independence conclusion for allocation,
-changing writes, scheduler choice or arbitrary multi-cell predicates
-at free follows from these proofs. The read proof uses the specified
+## Allocation
+
+[`alloc_commute` and `alloc_past`](../../../../../Silmaril/SSA/HavocDerivations/Allocation/Thms.lean)
+work when `Q` entails `ptAny l`. The suffix can use the returned
+name and both cells. The proof moves the two halves of the reset
+separately.
+
+1. `inhale_alloc` expands allocation into a fresh name and an
+   inhale, then exchanges the two inhales. This works for an
+   **arbitrary** heap predicate, even when it can block.
+2. `exhale_alloc` identifies removal of the restricted cell with
+   free, then commutes free with allocation. The original
+   `Std.ax.commute` supplies the latter step.
+3. Idempotence yields absorption. No step erases the fresh address
+   from the result or requires the release window to be invisible.
+
+## Limits
+
+No general derivability or independence conclusion for changing
+writes, scheduler choice or arbitrary multi-cell predicates at
+free and allocation follows from these proofs. The read proof uses the specified
 postcondition, which includes equality with the witness. The free
 proof needs no separate precision premise because the named-cell
 predicate determines the split.
@@ -85,6 +103,8 @@ import Silmaril.SSA.HavocDerivations.Thms
 #check SSA.HavocDerivations.read_any
 #check SSA.HavocDerivations.write_same
 #check SSA.HavocDerivations.empty_placement
+#check SSA.HavocDerivations.alloc_commute
+#check SSA.HavocDerivations.alloc_past
 ```
 
 The [client](../../../../../Silmaril/SSA/HavocDerivations/Tests.lean)

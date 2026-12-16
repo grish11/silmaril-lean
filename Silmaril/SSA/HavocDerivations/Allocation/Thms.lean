@@ -32,4 +32,28 @@ theorem inhale_alloc
       (.op SEOp.alloc w (.inhale .unit Q.wk.wk r.wk)) F) :=
   Proofs.inhale_alloc h
 
+/-- Removing a named cell commutes with allocating a fresh location.
+The assertion may restrict the old contents. -/
+theorem exhale_alloc (cell : Q.Entails (ptAny l))
+    (h : D (.reg .part L.wk r ((liftA T (pt (.var .z) w.wk)).star F.wk) ε)) :
+    D (.eqReg b L (.exhale .unit Q.wk (CTm.op SEOp.alloc w r).wk)
+      (.op SEOp.alloc w (.exhale .unit Q.wk.wk r.wk)) ((liftA T Q).star F)) :=
+  Proofs.exhale_alloc cell h
+
+/-- Commute-havoc for allocation when Q restricts a named cell.
+The suffix can use the fresh address, its contents and the restored
+cell. The concurrent frame may contain tokens or obligations. -/
+theorem alloc_commute (cell : Q.Entails (ptAny l))
+    (h : D (.reg .part L.wk r (input Q.wk ((spec SEOp.alloc).postAt w .unit) F.wk) ε)) :
+    D (.eqReg b L (CTm.havoc Q (.op SEOp.alloc w r))
+      (.op SEOp.alloc w (CTm.havoc Q.wk r)) ((liftA T Q).star F)) :=
+  Proofs.alloc_commute cell h
+
+/-- Havoc-past for allocation, with the same hypotheses as exchange. -/
+theorem alloc_past (cell : Q.Entails (ptAny l))
+    (h : D (.reg .part L.wk r (input Q.wk ((spec SEOp.alloc).postAt w .unit) F.wk) ε)) :
+    D (.eqReg b L (CTm.havoc Q (.op SEOp.alloc w (CTm.havoc Q.wk r)))
+      (.op SEOp.alloc w (CTm.havoc Q.wk r)) ((liftA T Q).star F)) :=
+  Proofs.alloc_past cell h
+
 end SSA.HavocDerivations

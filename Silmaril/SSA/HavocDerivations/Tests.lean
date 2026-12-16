@@ -82,4 +82,19 @@ example (p : Placement) (b : Bool) :
       (input Q (ptAny l) .top)) :=
   read_any p hd (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
 
+-- Return the allocated name. The reset can choose new contents at l.
+example (b : Bool) :
+    let r := response (𝔸 := ℕ) (Γ := Γ) (.base .loc)
+    let L : LTyR (thr ℕ).parts Γ (.arr (.base .loc)) := .arr _ .top Fx.one
+    let part := ptAny (𝔸 := ℕ) l
+    let pre := (liftA T part).star .top
+    let s := CTm.op SEOp.alloc w (CTm.havoc part.wk r)
+    D (.eqReg b L (CTm.havoc part (.op SEOp.alloc w r)) s pre) ∧
+      D (.eqReg b L (CTm.havoc part s) s pre) := by
+  constructor
+  · exact alloc_commute (entails_refl _) (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z)
+      (Fx.le_refl _) (fun _ _ _ => trivial))
+  · exact alloc_past (entails_refl _) (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z)
+      (Fx.le_refl _) (fun _ _ _ => trivial))
+
 end SSA.HavocDerivations.Client

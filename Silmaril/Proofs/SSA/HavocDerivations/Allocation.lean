@@ -115,4 +115,73 @@ theorem inhale_alloc
   have f := exchange_new (b := b) (L := L) (F := F) (Q := Q) (put_type h)
   exact c.transReg (f.symmReg.transReg (n.transReg a.symmReg))
 
+private theorem alloc_congr {s : CTm T (Loc :: Γ) k .reg}
+    (h : D (.eqReg b L.wk r s ((liftA T (pt (.var .z) w.wk)).star F.wk))) :
+    D (.eqReg b L (.op SEOp.alloc w r) (.op SEOp.alloc w s) F) := by
+  rw [← post] at h
+  have e := CDer.congOp (Sg := specs 𝔸) (L := L) (F := F) (f := SEOp.alloc) w .unit h
+  rwa [alloc_preAt, liftA_emp, emp_star] at e
+
+private theorem cell_wk (l : Tm sig .pure Γ Loc) :
+    (ptAny (𝔸 := 𝔸) l).wk (A := Loc) = ptAny l.wk := by
+  rw [Assn.wk_eq_ren, ← Assn.substS_ofRen, ptAny_substS, Tm.subst_ofRen]
+
+private theorem free_alloc
+    (h : D (.reg .part L.wk r ((liftA T (pt (.var .z) w.wk)).star F.wk) ε)) :
+    D (.eqReg b L (.op SEOp.free l (CTm.op SEOp.alloc w r).wk)
+      (.op SEOp.alloc w (.op SEOp.free l.wk r.wk)) ((liftA T (ptAny l)).star F)) := by
+  have first := free_type (l := l) ((alloc_type h).wk_reg closed .unit)
+  have t := free_type (l := (l.wk : Tm sig .pure (Loc :: Γ) Loc)) (h.wk_reg closed .unit)
+  rw [← cell_wk, star_left_comm] at t
+  have second := alloc_type (L := L) (w := w) (F := (liftA T (ptAny l)).star F) t
+  have a := Std.ax.commute (𝔸 := 𝔸) (L := L) (P := (liftA T (ptAny l)).star F)
+    SEOp.alloc SEOp.free w l .unit .unit r.wk (by
+      rw [alloc_preAt, free_preAt, emp_star]
+      exact fun _ _ ⟨p, u, hp, _, j⟩ => ⟨p, u, hp, trivial, j⟩)
+  rw [shift_wk] at a
+  exact (CDer.law' (.ax a) second first).symmReg
+
+/-- Removing a named cell commutes with allocating a fresh location.
+The assertion may restrict the old contents. -/
+theorem exhale_alloc (cell : Q.Entails (ptAny l))
+    (h : D (.reg .part L.wk r ((liftA T (pt (.var .z) w.wk)).star F.wk) ε)) :
+    D (.eqReg b L (.exhale .unit Q.wk (CTm.op SEOp.alloc w r).wk)
+      (.op SEOp.alloc w (.exhale .unit Q.wk.wk r.wk)) ((liftA T Q).star F)) := by
+  have hw : (Q.wk (A := Loc)).Entails (ptAny l.wk) := by
+    rw [← cell_wk]
+    exact fun γ => cell γ.1
+  have sub : ((liftA T Q).star F).Entails ((liftA T (ptAny l)).star F) := by
+    rintro γ _ ⟨p, u, ⟨hp, ht, ho⟩, hu, j⟩
+    exact ⟨p, u, ⟨cell γ hp, ht, ho⟩, hu, j⟩
+  have first := cell_eq (b := b) cell ((alloc_type h).wk_reg closed .unit)
+  have second := cell_eq (b := b) hw (h.wk_reg closed .unit)
+  rw [star_left_comm] at second
+  have e := alloc_congr (L := L) (w := w) (F := (liftA T Q).star F) second
+  exact first.symmReg.transReg (((free_alloc h).eqConseq sub).transReg e)
+
+/-- Commute-havoc for allocation when Q restricts a named cell.
+The suffix can use the fresh address, its contents and the restored
+cell. The concurrent frame may contain tokens or obligations. -/
+theorem alloc_commute (cell : Q.Entails (ptAny l))
+    (h : D (.reg .part L.wk r (input Q.wk ((spec SEOp.alloc).postAt w .unit) F.wk) ε)) :
+    D (.eqReg b L (CTm.havoc Q (.op SEOp.alloc w r))
+      (.op SEOp.alloc w (CTm.havoc Q.wk r)) ((liftA T Q).star F)) := by
+  rw [post] at h
+  have m := (inhale_alloc (b := b) h).wk_eqReg closed .unit
+  have e := CDer.congExhale (L := L) (F := F) (P := Q.wk) .unit (restrict_cell cell)
+    (m.eqConseq fun _ _ hx => hx.1)
+  have t := exhale_alloc (b := b) (L := L) (w := w) (F := F) cell (put_type h)
+  rw [reset, reset]
+  exact e.transReg t
+
+/-- Havoc-past for allocation, with the same hypotheses as exchange. -/
+theorem alloc_past (cell : Q.Entails (ptAny l))
+    (h : D (.reg .part L.wk r (input Q.wk ((spec SEOp.alloc).postAt w .unit) F.wk) ε)) :
+    D (.eqReg b L (CTm.havoc Q (.op SEOp.alloc w (CTm.havoc Q.wk r)))
+      (.op SEOp.alloc w (CTm.havoc Q.wk r)) ((liftA T Q).star F)) := by
+  have e := alloc_commute (b := b) cell h
+  rw [post, input_swap] at h
+  have o := alloc_type (L := L) (F := (liftA T Q).star F) (w := w) h
+  exact past_of_exchange (restrict_cell cell) o e
+
 end SSA.HavocDerivations.Proofs
