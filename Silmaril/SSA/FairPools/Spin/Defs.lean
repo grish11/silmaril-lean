@@ -111,5 +111,35 @@ def heldPool (root ℓ : A) (child : Option A) : State A PUnit :=
     (FMap.single ℓ (Word.fresh.hit .zero .zero)) (Memory.initial Heap.empty)
     (child.elim {root, ℓ} (fun a => {root, ℓ, a}))
 
+/-- The newest word is free. -/
+def OpenAt (c : State A X) (ℓ : A) : Prop :=
+  ∃ w, c.words.val ℓ = some w ∧ w.state = .free
+
+open Classical in
+/-- Give each id separate deadlines when it can advance and
+when it can only retry. -/
+def tag (root : A) (c : State A X) (i : Thr A) : Thr A × Bool :=
+  (i, decide (∃ B d, Takes root c i B d))
+
+open Classical in
+def offers (root : A) (c : State A X) : Finset (Thr A × Bool) :=
+  (c.pool.threads.filter (Eligible root c)).image (tag root c)
+
+/-- Retain deadlines across gaps in the eligibility of either tag. -/
+def Trace.tagged (p : Trace root X) : Prop :=
+  Scheduled .strong (fun k => offers root (p.state k)) (fun k => tag root (p.state k) (p.pick k))
+
+/-- One infinite contender. Each iteration releases and retakes the lock. -/
+def contender (ℓ : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
+  Tree.dagger (fun _ : PUnit =>
+    Tree.node ⟨.inr .release, ℓ⟩ fun _ =>
+      Tree.node ⟨.inr .acquire, ℓ⟩ fun _ => Tree.ret (.inr PUnit.unit)) PUnit.unit
+
+/-- The owner starts with the lock. The child wants it once. -/
+def contest (root ℓ a : A) : State A PUnit :=
+  let take : (thrSig A (RAModelBridge.Sig A)).Act := ⟨.inr .acquire, ℓ⟩
+  snap ((St.init (contender ℓ)).addThr a (Tree.op take))
+    (FMap.single ℓ (Word.fresh.hit .zero .zero)) (Memory.initial Heap.empty) {root, ℓ, a}
+
 end
 end SSA.FairPools.Spin

@@ -14,13 +14,14 @@ variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X]
   {root : A} {c : State A X} {i : Thr A} {ℓ : A} {w : Word A}
   {p : Trace root X} {t : ℕ} {m : Mode}
 
-theorem eligible_free (h : Waiting c i ℓ) (hw : c.words.val ℓ = some w)
-    (hf : w.state = .free) : Eligible root c i := by
+theorem ready {c : State A X} (h : Waiting c i ℓ) (ho : OpenAt c ℓ) :
+    ∃ B d, Takes root c i B d := by
   obtain ⟨κ, ht⟩ := h
-  refine .inl ⟨∅, _, _, _, _, _, .acquire ht hw (probe_true_iff.mpr ⟨hf, rfl, rfl⟩),
+  obtain ⟨w, hw, hf⟩ := ho
+  exact ⟨∅, _, _, _, _, _, .acquire ht hw (probe_true_iff.mpr ⟨hf, rfl, rfl⟩),
     Finset.disjoint_empty_left _, rfl⟩
 
-private theorem same_lock {a : A} {r : ℕ} (ht : Waiting c i ℓ) (hm : Miss c i a r) : a = ℓ := by
+theorem same_lock {a : A} {r : ℕ} (ht : Waiting c i ℓ) (hm : Miss c i a r) : a = ℓ := by
   obtain ⟨_, ht⟩ := ht
   obtain ⟨_, _, _, hu, _⟩ := hm
   exact eq_of_heq (ActSig.Act.mk.inj (Tree.node_act_inj (Option.some.inj (hu.symm.trans ht)))).2
@@ -31,7 +32,7 @@ theorem stable_win (hf : p.fair .weak) (hp : p.propagates)
     ∃ k, t ≤ k ∧ p.wins i ℓ k := by
   obtain ⟨u, hu⟩ := hp i ℓ w.past.tick ⟨t, fun k hk => ⟨w, hw k hk, le_rfl⟩⟩
   obtain ⟨k, hk, he⟩ := hf i (max t u) fun k hk =>
-    eligible_free (ht k (by omega)) (hw k (by omega)) ho
+    .inl (ready (ht k (by omega)) ⟨w, hw k (by omega), ho⟩)
   have htk : t ≤ k := by omega
   refine ⟨k, htk, ht k htk, he, ?_⟩
   cases h : p.miss k with

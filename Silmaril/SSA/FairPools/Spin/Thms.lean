@@ -4,6 +4,7 @@ public import Silmaril.SSA.FairPools.Spin.Defs
 import Silmaril.Proofs.SSA.FairPools.Spin.Labels
 import Silmaril.Proofs.SSA.FairPools.Spin.Progress
 import Silmaril.Proofs.SSA.FairPools.Spin.Examples
+import Silmaril.Proofs.SSA.FairPools.Spin.Offers
 
 /-!
 # Fairness and starvation in Neel Krishnaswami's concurrent SSA
@@ -99,6 +100,26 @@ theorem blocked (root ℓ : A) :
     BlockedSpin root c ∧ ¬ RAModelBridge.Diverges root c.decode ∧
       ∃ p : Trace root PUnit, (∀ k, p.state k = c) ∧ p.fair .strong ∧ p.latest :=
   Proofs.blocked root ℓ
+
+/-! ## Contention -/
+
+/-- Keeping separate deadlines for advances and blocked probes also serves each recurrent id. -/
+theorem Trace.tagged_fair (hs : p.tagged) : p.fair .strong :=
+  Proofs.tagged_fair hs
+
+/-- A recurrent opportunity to advance results in recurrent advancing turns. -/
+theorem Trace.tagged_advances (hs : p.tagged) (hl : p.latest)
+    (h : Often (fun k => ∃ B d, Takes root (p.state k) i B d)) :
+    Often (fun k => p.pick k = i ∧ p.miss k = none) :=
+  Proofs.tagged_advances hs hl h
+
+/-- With the two deadlines and newest probes a persistent waiter wins if the lock
+keeps opening. The waiting premise stops at the first win. -/
+theorem Trace.contended_win (hs : p.tagged) (hl : p.latest)
+    (ht : ∀ k, t ≤ k → (∀ j, t ≤ j → j < k → ¬ p.wins i ℓ j) → Waiting (p.state k) i ℓ)
+    (ho : Often fun k => Waiting (p.state k) i ℓ → OpenAt (p.state k) ℓ) :
+    ∃ k, t ≤ k ∧ p.wins i ℓ k :=
+  Proofs.contended_win hs hl ht ho
 
 end
 end SSA.FairPools.Spin
