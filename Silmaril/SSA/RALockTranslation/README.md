@@ -133,6 +133,57 @@ inequality for every raw choice of spelling. With b known, the
 guard can lend b as a free name. Thus `empty_known_insufficient`
 refutes transfer to §8.7 from K empty alone.
 
+### Agreement for whole threads
+
+[`plain`](Aware/Defs.lean) changes the signature of a §8.8 tree.
+It maps takes to §8.7 takes, gives to exhales and ordinary
+actions to the same heap actions. It preserves all replies.
+`plain_section` identifies the two section trees under this map.
+
+Suppose the original tree and the final reply/heap post Q have
+finite supports s and t. P can be arbitrary. The §8.8 pre
+`kn P` admits **all initial finite known sets K**. The post
+`knPost Q` forgets the final K.
+
+- [`plain_implies_tracked`](Forget/Thms.lean) transfers the §8.7
+  triple to §8.8 whenever the mapped actions satisfy the pinned
+  `TAct` discipline. In particular, ordinary allocation and
+  guards with unbounded hidden names can both occur.
+- `covered_iff` gives **both directions** when gives are
+  determinate and `Acts (coveredAct alloc D) c` holds. Choose
+  one row for the entire tree. `covered_section`, `Acts.bind`
+  and `Acts.dagger` construct action proofs.
+- [`covered_elim`](Aware/Thms.lean) needs just one successful
+  choice of K per initial heap p in P. The last column states
+  the requirement for this weaker premise.
+
+| Mode | Ordinary actions | Heaps k on every take of F | Sufficient K |
+| --- | --- | --- | --- |
+| `false`, D empty | All except allocation | Arbitrary | Contains s ∪ t ∪ supp p |
+| `true`, finite D | All | supp k ⊆ D ∪ supp F | Contains D |
+
+Heap support includes names stored **as values**. A bound on
+locations alone need not satisfy the second row. These are
+sufficient conditions. For a single bracketed heap body,
+`readings_iff` allows both allocation and unbounded hidden names.
+
+In the [proof of elimination](../../Proofs/SSA/RALockTranslation/Aware.lean)
+each framed §8.7 step moves to the private heap. Its reply and
+resulting heap must be reproducible in §8.8. In the first row,
+knowledge keeps up with the names used by the thread, and fresh
+take binders enter K. In the second row, D already covers hidden
+names. Allocation binders are chosen fresh for K and remain
+outside K. In the [other direction](../../Proofs/SSA/RALockTranslation/Forget.lean)
+a take projects to a take with no binder. An ordinary action
+projects with its original binder. Both proofs use stepwise safety
+and allow loops and transfers without a matching give or take.
+
+`covered_plan` transfers the all-K triple to an RA thread when
+`plain c` has a [plan](#branches-and-loops-across-transfers) and
+the exit reservation predicate has uniform finite support.
+For two clients apply `covered_all` to each and use `plan_parallel`.
+The balance requirements of the RA plan still apply.
+
 ## Recovering heap triples for guarded reads
 
 [Read](Read/Thms.lean) proves a converse for the critical section
@@ -478,9 +529,10 @@ certify that a thread owns the invariant.
 - A plan can choose among registered transfers at run time.
   It cannot create new lock families, return a lock without
   a reservation or use arbitrary ghost actions in a heap block.
-  It transfers §8.7 contracts. The all-K bridge to §8.8 is for
-  a single section. It does not cover knowledge-dependent posts
-  or equate known-name states.
+  It transfers §8.7 contracts. For §8.8 use the section rule or
+  the [whole-thread criteria](#agreement-for-whole-threads).
+  Knowledge-dependent posts and equality of known-name states
+  are outside these results.
 - The global state must split in the well-formed RA algebra. Disjoint
   keys alone do not make all views fit. A private view cannot share its
   key with a represented location. A held lock can block.
@@ -579,6 +631,25 @@ example (F : Fam ℕ Unit (Heap ℕ)) (hf : F.Determinate)
     (raLockM ℕ (Val ℕ) One).Triple (locked (El := One) (i := ()) (resource 0 F) 0 c 1)
       (pre 1 (SepAlg.star P (zeros ℕ))) (result (SepAlg.starPost Q (zeros ℕ))) :=
   (translate_retired 0 1 hf hs ht (untrack_section hf hs ht h)).triple
+
+#print axioms plain_implies_tracked
+#print axioms covered_iff
+#print axioms covered_plan
+
+-- The list can lend an arbitrary hidden name, even on the second take.
+example (Q : Set (Val ℕ × Heap ℕ)) (t : Finset ℕ) (ht : Nom.Supports (↑t : Set ℕ) Q) :
+    let c := trackedSection (LockNames.listFam (2 : ℕ)) (headRead 2)
+    let d := c.bind fun _ => c
+    (tracked ℕ).Triple d (Machine.kn {Heap.empty}) (Machine.knPost Q) ↔
+      (heapThreads ℕ).Triple (plain d) {Heap.empty} Q := by
+  let c := trackedSection (LockNames.listFam (2 : ℕ)) (headRead 2)
+  have hc : Machine.Acts (coveredAct false ∅) c :=
+    covered_section (LockNames.listFam_determinate 2)
+      (fun _ => Machine.Acts.op (by intro e; cases e)) (by simp)
+  have hs := supports_trackedSection (LockNames.listFam (2 : ℕ)) (supports_headRead 2)
+  have hd := Tree.supports_bind (d := fun _ => c) hs (fun π h _ => hs π h)
+  rw [Set.union_self] at hd
+  exact covered_iff (hc.bind (fun _ => hc)) hd ht
 
 #print axioms guarded_read_exit
 #print axioms guarded_read_fault

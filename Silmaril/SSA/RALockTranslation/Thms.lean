@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.RALockTranslation.Reacquire.Thms
 public import Silmaril.SSA.RALockTranslation.Poll.Thms
+public import Silmaril.SSA.RALockTranslation.Forget.Thms
 public import Silmaril.SSA.RALockTranslation.Delivery.Thms
 public import Silmaril.SSA.RALockTranslation.Read.Thms
 

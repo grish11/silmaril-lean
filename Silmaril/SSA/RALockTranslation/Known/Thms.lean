@@ -17,6 +17,14 @@ variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X]
   {F : Fam A Unit (Heap A)} {P : Set (Heap A)} {Q : Set (X × Heap A)}
   {c : Tree (heapSig A).R X} {s t D K : Finset A}
 
+/-- Project the representative actually chosen by the step, including
+its binder. Restriction equality cannot rename an old known name. -/
+theorem keep_project {O : Set (Res A (X × Heap A))}
+    {B : Finset A} {x : X} {w : Heap A} {k : Kn A}
+    (h : Res.mk B (x, w, k) ∈ keepSet O (Kn.some K)) :
+    Res.mk B (x, w) ∈ O ∧ k = Kn.some K :=
+  Proofs.keep_project h
+
 /-- Lift a triple for a whole heap tree to the §8.8 machine. -/
 theorem tracked_body (hs : Supports (↑s : Set A) c) (ht : Supports (↑t : Set A) Q)
     (tr : (heapMachine A).Triple c P Q) :
