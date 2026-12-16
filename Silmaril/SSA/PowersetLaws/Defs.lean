@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.SSA.AssertionIdeas.Defs
 public import Silmaril.SSA.AssertionPowerset.HeapTheory.Thms
 public import Silmaril.SSA.AssertionCompleteness.Thms
 
@@ -68,5 +69,9 @@ def jump : Reg integers.sig [intTy] Exit := .app .stoup .unit
 /-- Unconditional validity in one fixed interpretation, with unrestricted exits. -/
 def Valid (n : ℕ) : Prop :=
   integers.spec.Equivalent (search n) jump (fun _ _ => Set.univ) (fun _ _ => Set.univ)
+
+/-- The earlier relative equation uses the bare heaps satisfying the precondition. -/
+def BareValid (n : ℕ) : Prop :=
+  AssertionIdeas.Relative integers.spec (search n) jump (fun _ _ => Set.univ) (fun _ _ => Set.univ)
 
 end Silmaril.SSA.PowersetLaws

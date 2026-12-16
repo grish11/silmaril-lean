@@ -96,4 +96,19 @@ theorem valid_iff (n : ℕ) : Valid n ↔ ∀ i, ((Denumerable.ofNat Code n).eva
     rw [halts (h _)]
     exact ⟨triple_ret (fun _ => Set.univ) _, triple_ret (fun _ => Set.univ) _, fun _ _ _ _ _ => rfl⟩
 
+theorem valid_iff_bare (n : ℕ) : Valid n ↔ BareValid n := by
+  constructor
+  · intro h γ x
+    have e : integers.spec.run (search n) γ x = integers.spec.run jump γ x :=
+      funext fun w => (h γ x).2.2 w trivial SepAlg.emp w (SepAlg.join_emp _)
+    rw [e]
+    have ht : Set.univ ⊆ raw (integers.spec.run jump γ x) (fun _ => Set.univ) :=
+      fun _ _ => (Catastrophic.wp_pure _).mpr trivial
+    exact ⟨ht, ht, fun _ _ => rfl⟩
+  · intro h γ x
+    have e : integers.spec.run (search n) γ x = integers.spec.run jump γ x :=
+      funext fun w => (h γ x).agrees (Set.mem_univ w)
+    rw [e]
+    exact ⟨triple_ret (fun _ => Set.univ) _, triple_ret (fun _ => Set.univ) _, fun _ _ _ _ _ => rfl⟩
+
 end Silmaril.SSA.PowersetLaws.Proofs

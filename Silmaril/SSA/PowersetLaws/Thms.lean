@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.PowersetLaws.Defs
+public import Silmaril.SSA.PowersetLaws.Heap
 import Silmaril.Proofs.SSA.PowersetLaws.Search
 
 /-!
@@ -39,5 +40,14 @@ theorem pi2_hard (r : ℕ × ℕ → ℕ → Bool) (hr : Computable₂ r) :
     (fun x => ∀ n, ∃ k, r (x, n) k = true) ≤₀ Valid :=
   (AssertionCompleteness.always_pi2_hard r hr).trans
     ⟨Encodable.encode, Computable.encode, fun c => (valid_encode c).symm⟩
+
+/-- Bare and framed validity coincide here because both tests admit every
+initial heap and the other endpoint is a heap-preserving jump. -/
+theorem valid_iff_bare (n : ℕ) : Valid n ↔ BareValid n :=
+  Proofs.valid_iff_bare n
+
+theorem bare_pi2_hard (r : ℕ × ℕ → ℕ → Bool) (hr : Computable₂ r) :
+    (fun x => ∀ n, ∃ k, r (x, n) k = true) ≤₀ BareValid :=
+  (pi2_hard r hr).trans ⟨id, Computable.id, valid_iff_bare⟩
 
 end Silmaril.SSA.PowersetLaws
