@@ -28,6 +28,17 @@ theorem keep_bind (x : U) (c : Prog W V) (g : V → Prog W Z) :
     keep x (bind c g) = bind (keep x c) (fun p => keep p.1 (g p.2)) :=
   Proofs.keep_bind x c g
 
+theorem keep_natural {U' V' : Type} (f : U → U') (g : V → V') (x : U) (d : Prog W V) :
+    reindex (Prod.map f g) (keep x d) = keep (f x) (reindex g d) :=
+  Proofs.keep_natural f g x d
+
+theorem keep_unitor (d : Prog W V) : reindex Prod.snd (keep () d) = d :=
+  Proofs.keep_unitor d
+
+theorem keep_assoc (x : U) (y : V) (d : Prog W Z) :
+    reindex (fun p : (U × V) × Z => (p.1.1, (p.1.2, p.2))) (keep (x, y) d) = keep x (keep y d) :=
+  Proofs.keep_assoc x y d
+
 variable [SepAlg W]
 
 theorem wp_ret (P : U → Set W) (x : U) : P x ⊆ wp (ret x) P :=

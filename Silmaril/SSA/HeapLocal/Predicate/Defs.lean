@@ -21,6 +21,8 @@ def bind (c : Prog W U) (f : U → Prog W V) : Prog W V :=
 def keep (x : U) (d : Prog W V) : Prog W (U × V) :=
   fun w => {p | p.2.1 = x ∧ (p.1, p.2.2) ∈ d w}
 
+def reindex (f : U → V) (c : Prog W U) : Prog W V := bind c (ret ∘ f)
+
 def forward (c : Prog W U) (d : Prog W V) : Prog W (U × V) :=
   bind c (fun x => keep x d)
 

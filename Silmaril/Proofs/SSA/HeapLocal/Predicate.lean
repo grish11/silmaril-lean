@@ -30,6 +30,22 @@ theorem keep_bind (x : U) (c : Prog W V) (g : V → Prog W Z) :
   exact ⟨fun ⟨e, v, y, hc, hg⟩ => ⟨v, (x, y), ⟨rfl, hc⟩, e, hg⟩,
     fun ⟨v, p, ⟨e, hc⟩, d, hg⟩ => ⟨d.trans e, v, p.2, hc, hg⟩⟩
 
+theorem keep_natural {U' V' : Type} (f : U → U') (g : V → V') (x : U) (d : Prog W V) :
+    reindex (Prod.map f g) (keep x d) = keep (f x) (reindex g d) := by
+  ext w ⟨v, a, b⟩
+  simp [reindex, keep, bind, ret]
+  aesop
+
+theorem keep_unitor (d : Prog W V) : reindex Prod.snd (keep () d) = d := by
+  ext w ⟨h, y⟩
+  simp [reindex, bind, keep, ret]
+
+theorem keep_assoc (x : U) (y : V) (d : Prog W Z) :
+    reindex (fun p : (U × V) × Z => (p.1.1, (p.1.2, p.2))) (keep (x, y) d) = keep x (keep y d) := by
+  ext w ⟨h, a, b, z⟩
+  simp [reindex, bind, keep, ret]
+  aesop
+
 variable [SepAlg W]
 
 theorem wp_ret (P : U → Set W) (x : U) : P x ⊆ wp (ret x) P := by
