@@ -44,6 +44,7 @@ The new names below are relative to `Silmaril.SSA.AssertionIdeas`.
 | §§6.4–5, Target A | [`Abstract.targetA`, `term_model`](Abstract/Thms.lean), [`targetA_lab`, `targetA_at`](Embedding/Thms.lean) | Abstract completeness for the indexed calculus over a fixed pure category and assertion oracle. Includes arbitrary primitive equations and a concrete powerset instance. |
 | §6.6, Target B | [`Allocation.straight`, `original`, `distinguishes`, `incomplete`, `separates_B_D`](Allocation/Thms.lean) | A counterexample with genuine loop-free heap regions, without an abstract choice instruction. |
 | §6.7, Target C | [`Flow.schematic`, `typed_iff`, `not_derivable`, `heap_targetC`](Flow/Thms.lean) | One exact heap test separates schematic validity for freely varying unit actions from derivability by the four fix axioms and the §6.4 guard rules. |
+| §6.7, finite-state variant | [`Finite.bounded`, `check_iff`](Finite/Thms.lean), [`query_correct`, `compare_iff`, `equates_iff`](Finite/Source/Thms.lean) | Executable decision procedures for typed relative equality and untyped denotational equality in a given finite interpretation. Includes nested loops, faults and nondeterministic actions. |
 | §6.8, Target D | [`typed_iff_raw`, `targetD`, `heap_complete`](Language/Thms.lean) | Relative completeness with a full predicate oracle and the original unframed extensionality test. |
 | §7, direct theory | [`relative_iff_D`, `direct_iff_C`, `Direct.cps`, `direct_complete`](Direct/Thms.lean) | Preserve and reflect typed equations for arbitrary exit records. The stoup is the direct postcondition. A continuation needs to agree only at that postcondition. Relative completeness transfers via dispatch. |
 
@@ -186,6 +187,36 @@ whole state. It says nothing about completeness with freely interpreted
 tests, extra fixed-point or extensionality rules, nominal outcomes or
 trace semantics. C3 in the later machine calculus uses different
 observations and rules.
+
+### Finite interpretations
+
+For the last paragraph of §6.7, supply a
+[`Finite.Machine`](Finite/Source/Defs.lean) with finite base types,
+computable pure operations and a transition row for each effectful
+input. The heap type must be enumerable. A row maps each heap to
+`none` for a fault or `some xs` for a list of possible results and
+final heaps. An empty list represents no return. Tests can use
+singleton or empty rows. Heap and exit equality must be decidable.
+
+- `Machine.compare r t p q` checks the typed equation on all inputs
+  satisfying the Boolean precondition, with the given postcondition.
+- `Machine.equates r t` compares the original λ_lab denotations,
+  allowing the same fault on both sides.
+
+For any postcondition the sets of loop-header configurations passing
+the test decrease at each unfolding. Once two stages agree, their
+common set is an inductive invariant. There can be at most
+`Fintype.card (X × H)` strict decreases, counting header arguments
+and heaps. This bound works for every postcondition, so the bounded
+approximant already equals the entire loop denotation. The comparison
+checks safety and excludes individual outcomes in turn.
+
+These are exhaustive checks for **one** finite interpretation. They
+can repeat work at nested back edges. No efficiency or decidability
+claim for infinite heaps or quantification over arbitrary models is
+intended. The [executable examples](Finite/Checks.lean) use kernel
+reduction on the Target C regions, a self-loop and a fault that
+overrides another possible return.
 
 ## Related results
 
