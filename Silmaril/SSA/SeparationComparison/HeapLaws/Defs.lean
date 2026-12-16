@@ -32,4 +32,9 @@ noncomputable abbrev alloc (v : Val A) : Tree (heapSig A).R A :=
 noncomputable def allocWrite (b v : Val A) : Tree (heapSig A).R A :=
   (alloc b).bind fun x => (write x v).bind fun _ => Tree.ret x
 
+/-- Every readable message returns the advertised value and adds no information,
+including at keys absent from the owned histories. -/
+def ExactRead (x : A) (v : Val A) (U : RA.View A) (H : RA.Hist A (Val A)) : Prop :=
+  ∀ t b P, U.ts x ≤ t → H.msg t = some (b, P) → b = v ∧ ∀ y, P.ts y ≤ U.ts y
+
 end SSA.SeparationComparison.HeapLaws
