@@ -114,6 +114,42 @@ unless explicitly overridden. No byte codec is required. A payload-bearing type 
 no geometry from this attribute. A tagged union can use the projected
 tag as one member and describe its payload separately.
 
+## Reflecting stored discriminants
+
+Import [`Silmaril.Prelude.CEnum.Reflection.Shape`](../../Silmaril/Prelude/CEnum/Reflection/Shape.lean)
+to use `CReflect.shapeOf`, `CTypeLike` and `CTypeLikeIn` on stored tags
+and validated integers. The variant index type is the nominal tag.
+Each alternative has type `Unit` and zero fields. The enum binding
+uses the entire integer tree. `stored_treeOf` and `stored_treeIn`
+prove equality under the standard default and explicit C layout providers.
+Changing the selected tree can require a new certificate.
+
+Import [`Silmaril.Prelude.CEnum.Reflection.Pointer`](../../Silmaril/Prelude/CEnum/Reflection/Pointer.lean)
+for pointer metadata and its agreement with that tree. For example,
+
+```lean
+example : (CReflect.shapeOf Step.Tag).variants.toFin Step.Tag.row = (0 : Fin 2) := rfl
+example : PointerFree (CEnum.Closed (Step (TypedPtr UInt8))) := inferInstance
+example : PointerMeta.Full Step.Tag ScalarABI.CScalar := inferInstance
+#check_failure (inferInstance : HasPointerInfo (Step (TypedPtr UInt8)))
+```
+
+Only the integer is stored in a tag. Its pointer classification comes
+from the code. A missing classification remains `.unknown` even though
+all the alternatives have empty field lists. With the enum bridge's
+providers, `stored_full_iff` and `stored_fullIn_iff` characterize
+`PointerMeta.Full` and `PointerMeta.FullIn` by agreement of code metadata
+with the code tree. The shared metadata check can infer these certificates
+for the supported integers. Open words and bitflag collections inherit
+just the code metadata.
+
+The enum attribute assigns no storage or pointer classification to a
+payload source. A separate `@[c_union]` can describe the stored payload.
+`CEnum.variant x` leaves the union's `T.variant` declaration intact.
+Two independently declared tables require a proof of agreement.
+The [integration tests](../../Silmaril/Prelude/CEnum/Reflection/Tests.lean)
+check this for a tagged union with a pointer arm.
+
 ## Reusing a tagged union's table
 
 When a union already provides a variant index, code table and certified

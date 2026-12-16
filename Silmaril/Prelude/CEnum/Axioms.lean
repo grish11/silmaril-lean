@@ -2,6 +2,9 @@ module
 
 import all Silmaril.Prelude.CEnum.Examples
 import all Silmaril.Prelude.CEnum.Diagnostics
+import all Silmaril.Prelude.CEnum.Reflection.Tests
+import all Silmaril.Prelude.CEnum.Reflection.Pointer
+import all Silmaril.Prelude.CEnum.Reflection.Shape
 import all Silmaril.Prelude.CEnum.Equiv
 import all Silmaril.Prelude.CEnum.LayoutRepTests
 import all Silmaril.Prelude.CEnum.LayoutRep
@@ -42,7 +45,8 @@ run_cmd do
     `Silmaril.Prelude.CEnum.Thms, `Silmaril.Prelude.CEnum.Equiv, `Silmaril.Prelude.CEnum.Examples,
     `Silmaril.Prelude.CEnum.LayoutRep, `Silmaril.Prelude.CEnum.LayoutRepTests,
     `Silmaril.Prelude.CEnum.Reflection.Defs, `Silmaril.Prelude.CEnum.Reflection.Thms,
-    `Silmaril.Prelude.CEnum.Diagnostics]
+    `Silmaril.Prelude.CEnum.Reflection.Shape, `Silmaril.Prelude.CEnum.Reflection.Pointer,
+    `Silmaril.Prelude.CEnum.Reflection.Tests, `Silmaril.Prelude.CEnum.Diagnostics]
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut checked : Nat := 0
   for (name, _) in env.constants do
