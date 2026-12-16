@@ -42,6 +42,24 @@ theorem le_wp_iff :
   (total_iff_le_wp.symm.trans (total_iff F)).trans
     (forall_congr' fun _ => (SeparationInstitution.Native.runs_iff I.M .tot _ _ _).symm)
 
+section Return
+
+variable {γ : I.env (F.context i)} {h : W} {x : I.lab (F.exits o)} {D : Finset A}
+
+/-- At an immediate jump, substitute the computed exit value and keep the heap.
+Only the postcondition at this input needs finite support. -/
+theorem mem_wlp_ret (hr : (F.lower r).den γ = Tree.ret x)
+    (hq : Supports (↑D : Set A) (q γ)) :
+    h ∈ slice (wlp (logic F) r q) γ ↔ (x, h) ∈ q γ :=
+  Proofs.mem_wlp_ret F hr hq
+
+theorem mem_wp_ret (hr : (F.lower r).den γ = Tree.ret x)
+    (hq : Supports (↑D : Set A) (q γ)) :
+    h ∈ slice (wp (logic F) r q) γ ↔ (x, h) ∈ q γ :=
+  Proofs.mem_wp_ret F hr hq
+
+end Return
+
 theorem sound {Sg : Specs I} {E : EffAlg I}
     (he : I.mach.Equivariant) (hi : I.mach.NoInvent)
     (hw : NomSepAlg.W1 A W) (hw' : NomSepAlg.W2 A W) (hs : ∀ f, (Sg.sp f).Valid (Sg.fresh f))

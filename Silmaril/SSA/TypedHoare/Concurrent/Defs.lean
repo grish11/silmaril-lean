@@ -58,7 +58,7 @@ noncomputable abbrev model : Pointwise F.program where
 
 noncomputable abbrev logic := (model F).logic
 
-@[reducible] noncomputable instance : HasHoareLogic F.program F := ⟨logic F⟩
+@[reducible] noncomputable instance : HasHoareLogic (no_index F.program) F := ⟨logic F⟩
 
 /-- Use the source calculus without the two effect-transport rules.
 Closing a total proof additionally requires discharge at every exit. -/

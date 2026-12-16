@@ -42,7 +42,7 @@ noncomputable abbrev model : Pointwise F.program where
 
 noncomputable abbrev logic := (model F).logic
 
-@[reducible] noncomputable instance : HasHoareLogic F.program F := ⟨logic F⟩
+@[reducible] noncomputable instance : HasHoareLogic (no_index F.program) F := ⟨logic F⟩
 
 /-- A source derivation with its effect annotation and assertion syntax.
 The client may restrict the inputs. Preserve the exact exit predicate,
