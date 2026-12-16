@@ -70,14 +70,57 @@ lifts. The axiom schema absorbs substitution by composition.
 
 `on_wk` adds any variable when the derivation omits `replace`.
 The rule set must contain consequence and allow its equational form
-when it allows `congNew`. This proof does not establish arbitrary
-support-increasing weakening through `replace` or refute it.
+when it allows `congNew`.
 
 `weaken` expresses `on_wk` with the native weakening operations.
 `weaken_nameFree` allows all rules when the new variable carries no
 names. `fresh₂_not_preserved` isolates the obstruction to the direct
 induction. A supported value fresh for the old environment can itself
 be the new variable, invalidating the exit's freshness promise.
+
+### Counterexample to general weakening (§1.3)
+
+Import [`Silmaril.SSA.BaseStructure.Weakening.Thms`](../../../Silmaril/SSA/BaseStructure/Weakening/Thms.lean).
+This new counterexample refutes S2 for region equations in the pinned
+judgment with general valid specifications. It uses Krishnaswami’s
+standard machine, `HeapTypicality.effects` and the empty region axiom
+set. Only the allocation postcondition changes. The allocated cell
+may contain the argument or any pointer. Its address is still fresh.
+`Weakening.specs_valid` proves validity of all five contracts.
+
+The closed program generates a name, allocates a cell containing its
+pointer, reads the cell, frees it and returns the value. The contract
+guarantees a pointer, hence a name fresh for the empty environment.
+For each name the required value and empty output heap are unique.
+`Weakening.closed_equation` uses `replace` to equate this program,
+with a forwarding label, to the one-name specification statement.
+
+Add one unused location variable. `Weakening.open_equation_valid`
+proves semantic validity by Krishnaswami’s substitution theorem.
+`Weakening.open_equation_underivable` excludes **every** derivation
+of that same equation. The key is `Weakening.redirect_der`. In
+any derivation, replace each sequential allocation argument by the
+pointer to the added variable. This preserves the precondition and
+strengthens the imprecise postcondition. The induction leaves the
+two threads of a parallel composition intact. It covers all 123
+rules, including `replace` and the equality-based effect changes.
+
+The specification statement is unchanged. With the standard
+allocation contract, `Weakening.exact_left` shows that the modified
+program now returns the added name. `Weakening.separates` proves it
+cannot agree on the empty heap with the weakening of **any** closed
+region of this result type. The added name is in the support of an
+outcome. A closed region on the empty heap has no free names in
+any outcome. Soundness would require agreement.
+
+`Weakening.replace_needed` applies positive weakening to rule out
+any proof of the closed equation omitting `replace`. The example
+leaves open S2 for the unchanged `Std.specs` and for typings
+alone. It also leaves open whether the restriction on the inserted
+typing in S4 can be relaxed.
+
+Build with `lake build --wfail +Silmaril.SSA.BaseStructure.Weakening.Thms`
+and replay with `lake env leanchecker --fresh Silmaril.SSA.BaseStructure.Weakening.Thms`.
 
 ## Substitution for the stoup (§1.6, S4)
 
