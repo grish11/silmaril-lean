@@ -82,15 +82,74 @@ inductive Control (s : Cfg A S W F X) (t : A) (B : Finset A) : Flow A → Prop w
   | node {k v κ p f} : s.pool.val t = some (Tree.node ⟨.inr k, v⟩ κ, p) →
       nodeFlow s t B f k v → Control s t B f
 
+/-- Transfers between the actor and the table. Fork creates only a
+running entry here. A pool fork also splits off a child's part. -/
+def tableFlow (T : Tbl A W F) (i : Slot A) : Pool.Lbl A W F → Flow A
+  | .fork .. | .detach .. => .idle
+  | .stop a _ => if a ∈ T.th.dom then .send i (.ent a) else .idle
+  | .join a _ => .take i (.ent a)
+  | .acquire l _ | .destroy l _ => .take i (.lock l)
+  | .newlock l .. | .release l _ => .send i (.lock l)
+
 /-- The environment has a single aggregate part. Its node moves
 synchronize with the same table entries as thread moves. -/
 def envFlow (s : Cfg A S W F X) : MvLbl A W F X → Flow A
   | .quiet => .quiet
   | .cont t _ _ _ => .take .env (.out t)
-  | .node (.fork ..) | .node (.detach ..) => .idle
-  | .node (.stop a _) => if a ∈ s.th.dom then .send .env (.ent a) else .idle
-  | .node (.join a _) => .take .env (.ent a)
-  | .node (.acquire l _) | .node (.destroy l _) => .take .env (.lock l)
-  | .node (.newlock l ..) | .node (.release l _) => .send .env (.lock l)
+  | .node l => tableFlow s.toTbl .env l
+
+/-- An open RA thread step. Control uses the original table and token
+checks. A base action runs on the *actual* product with the other
+slots, and must leave that same frame behind. -/
+inductive Next (H : Over M U) (sem : F → Set (Part A W F)) (s : Cfg A S W F X)
+    (g : Part A W F) (t : A) (r : Store A U) :
+    Finset A → Finset A → Cfg A S W F X → Store A U → Prop where
+  | control {B N s' f r'} : Step M sem s g t B N s' → Control s t B f → Transfer f r r' →
+      Next H sem s g t r B N s' r'
+  | base {k : S.Kind} {v : S.Arg k}
+      {κ : (thrSigF A F S).R ⟨.inl k, v⟩ → Tree (thrSigF A F S).R X}
+      {p e z : Part A W F} {n m m' x : U} {B : Finset A} {b : S.Ret k} {V : RA.View A} :
+      s.pool.val t = some (Tree.node ⟨.inl k, v⟩ κ, p) →
+      BigJoin (s.part g) (s.slots.erase (.thr t)) e → Join p e z →
+      BigJoin (fun i => (r i).1) (s.slots.erase (.thr t)) n → Join (r (.thr t)).1 n m →
+      H.erase n = e.1 → H.erase m = z.1 →
+      H.MR.ActStep ⟨k, (v, (r (.thr t)).2)⟩ m B (b, V) m' → Join x n m' →
+      Next H sem s g t r B (supp z.1 ∪ supp (b, H.erase m'))
+        (s.setThr t (κ b) (H.erase x, p.2)) (Function.update r (.thr t) (x, V))
+
+/-- Public control, tables, environment state and *unerased* data. -/
+abbrev State (S : ActSig.{0}) (E : Pool.Env A W F X) (U : Type) :=
+  (Finset A × Cfg A S W F X × E.Q) × Store A U
+
+/-- Validity of all memory and view coordinates. -/
+def Valid (H : Over M U) (E : Pool.Env A W F X) (x : State S E U) : Prop :=
+  Aligned H x.1.1 (footprint x.1.2.1 (E.part x.1.2.2)) x.2
+
+/-- The same name accounting as `Pool.EStep`. Known names cover
+hidden memory and view support through `Valid`. -/
+inductive ThreadStep (H : Over M U) (sem : F → Set (Part A W F)) (E : Pool.Env A W F X) :
+    State S E U → State S E U → Prop where
+  | mk {D s q r z t B N s' r'} :
+      FitsAt sem s (E.part q) z → Next H sem s (E.part q) t r B N s' r' →
+      Disjoint B (D ∪ supp z.1) →
+      ThreadStep H sem E ((D, s, q), r) ((D ∪ N ∪ supp z.1, s', q), r')
+
+/-- The environment chooses a public move and may realize it with
+any matching current history transfer. -/
+inductive EnvStep (sem : F → Set (Part A W F)) (E : Pool.Env A W F X) :
+    State S E U → Bool → State S E U → Prop where
+  | mk {D s q r z B N l b s' q' r'} :
+      FitsAt sem s (E.part q) z → E.move q B N l b q' →
+      Move sem s (E.part q) l s' (E.part q') → Fits sem s' (E.part q') →
+      Disjoint B (D ∪ supp z.1) → Transfer (envFlow s l) r r' →
+      EnvStep sem E ((D, s, q), r) b ((D ∪ N ∪ supp z.1, s', q'), r')
+
+/-- Krishnaswami's four observations can now be evaluated on a
+system whose transitions run before erasure. -/
+def system (H : Over M U) (sem : F → Set (Part A W F)) (E : Pool.Env A W F X) :
+    Sys (State S E U) where
+  step x y := Valid H E x ∧ ThreadStep H sem E x y ∧ Valid H E y
+  move x b y := Valid H E x ∧ EnvStep sem E x b y ∧ Valid H E y
+  bot x := x.1.2.1.AtBot
 
 end SSA.RAV.OpenPool
