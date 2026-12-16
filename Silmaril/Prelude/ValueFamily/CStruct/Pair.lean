@@ -37,12 +37,12 @@ instance FieldTrees.pair [FieldLayouts abi F] [FieldLayouts abi G]
     | .inl t => f.atTag t
     | .inr t => g.atTag t
 
-/-- An empty side does not constrain the vocabulary selected by the other side. -/
-instance (priority := low) [FieldLayouts abi F] [FieldLayouts abi G]
+/-- Consult the nonempty side before the general pair instance can select a scalar fallback. -/
+instance (priority := default + 1) [FieldLayouts abi F] [FieldLayouts abi G]
     [EmptyTags F] [g : FieldTrees abi G ι] : FieldTrees abi (Pair F G) ι :=
   FieldTrees.pair abi F G (f := .empty abi F ι) (g := g)
 
-instance (priority := low) [FieldLayouts abi F] [FieldLayouts abi G]
+instance (priority := default + 1) [FieldLayouts abi F] [FieldLayouts abi G]
     [EmptyTags G] [f : FieldTrees abi F ι] : FieldTrees abi (Pair F G) ι :=
   FieldTrees.pair abi F G (f := f) (g := .empty abi G ι)
 

@@ -111,6 +111,11 @@ example : HasLayoutTree (CStruct abi (Pair Nil Nil)) Nat := by
   letI := FieldTrees.empty abi (Pair Nil Nil) Nat
   infer_instance
 
+/-- A scalar fallback on the nonempty side must not replace its local provider. -/
+example {ι : Type} [FieldTrees abi Number ι] (t : Tag Number) :
+    (fieldProvider abi (Pair (Pair Nil Nil) (Pair Number Nil)) (Sum.inr (Sum.inl t))).tree =
+      (fieldProvider abi Number t).tree := rfl
+
 example : ¬ EmptyTags Number := fun h => h.absurd (0 : Fin 1)
 
 example : True := by
