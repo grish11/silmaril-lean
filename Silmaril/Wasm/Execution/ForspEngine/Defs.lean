@@ -119,4 +119,15 @@ def Fault.code : Fault → Cell
   | .unbound => 1 | .missingQuote => 2 | .improperCode => 3 | .underflow => 4
   | .expectedSymbol => 5 | .expectedPair => 6 | .endOfInput => 7 | .foreign => 8
 
+/-- Physical extents only. Untrusted roots and child pointers require checks
+before dereference. Graph well-formedness is a separate semantic invariant. -/
+structure Live (b : Bounds) (im : Image) (pages : Nat) : Prop where
+  heap : (im (.hdr .len)).toNat < pages * 4096
+  data : (im (.hdr .sp)).toNat < pages * 4096
+  returns : 2 * (im (.hdr .rp)).toNat < pages * 4096
+  heapLimit : im (.hdr .len) ≤ b.limit
+  stackLimit : im (.hdr .sp) ≤ b.stack
+  frameLimit : im (.hdr .rp) ≤ b.frames
+  even : (im (.hdr .len)).toNat % 2 = 0
+
 end Silmaril.Wasm.Execution.ForspEngine
