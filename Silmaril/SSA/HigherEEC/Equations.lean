@@ -76,6 +76,15 @@ inductive Eqn : {X Y : Value S.Base} → Term K X Y → Term K X Y → Prop
       (h : Term K X (.hom R T)) : Eqn (.seq (.seq f g) h) (.seq f (.seq g h))
   | comp_seq {X Y P Q R} (s : Term K X Y) (f : Term K Y (.hom P Q)) (g : Term K Y (.hom Q R)) :
       Eqn (.comp s (.seq f g)) (.seq (.comp s f) (.comp s g))
+  | comp_linId {X Y P} (s : Term K X Y) : Eqn (.comp s (.linId (P := P))) .linId
+  | comp_fstC {X Y P Q} (s : Term K X Y) : Eqn (.comp s (.fstC (P := P) (Q := Q))) .fstC
+  | comp_sndC {X Y P Q} (s : Term K X Y) : Eqn (.comp s (.sndC (P := P) (Q := Q))) .sndC
+  | comp_inlC {X Y P Q} (s : Term K X Y) : Eqn (.comp s (.inlC (P := P) (Q := Q))) .inlC
+  | comp_inrC {X Y P Q} (s : Term K X Y) : Eqn (.comp s (.inrC (P := P) (Q := Q))) .inrC
+  | comp_cur {X Y A P Q} (s : Term K X Y) (f : Term K (.prod Y A) (.hom P Q)) :
+      Eqn (.comp s f.cur) ((s.extend A).comp f).cur
+  | comp_cocur {X Y A P Q} (s : Term K X Y) (f : Term K (.prod Y A) (.hom P Q)) :
+      Eqn (.comp s f.cocur) ((s.extend A).comp f).cocur
   | cur_beta {X A P Q} (f : Term K (.prod X A) (.hom P Q)) :
       Eqn (.seq (.comp .fst f.cur) (.comp .snd .ev)) f
   | cur_eta {X A P Q} (f : Term K X (.hom P (.pow A Q))) :
@@ -98,6 +107,13 @@ inductive Eqn : {X Y : Value S.Base} → Term K X Y → Term K X Y → Prop
   | casesC_eta {X P Q R} (f : Term K X (.hom (.sum P Q) R)) :
       Eqn (.casesC (.seq .inlC f) (.seq .inrC f)) f
   | empty {X Q} (f : Term K X (.hom .empty Q)) : Eqn f .empty
+  -- On single ports the pure lifts are expressible by coevaluation and evaluation.
+  | mapRet_one {X A B} (w : Term K (.prod X A) B) :
+      Eqn (.mapRet (.one A) (.one B) w) (.cocur (.comp w .inn))
+  | mapLab_one {X A B} (w : Term K (.prod X A) B) :
+      Eqn (.mapLab (.one A) (.one B) w) (.cur (.comp w .ev))
+  | mapRet_id {X} (p : Ports S.Base) : Eqn (.mapRet (X := X) p p .snd) .linId
+  | mapLab_id {X} (p : Ports S.Base) : Eqn (.mapLab (X := X) p p .snd) .linId
   -- Feedback over arbitrary trees of higher-order payloads.
   | iter_subst {X Y} (p q : Ports S.Base) (s : Term K X Y)
       (t : Term K Y (.hom p.returns (.sum q.returns p.returns))) :
