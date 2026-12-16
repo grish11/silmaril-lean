@@ -47,6 +47,7 @@ structure LoopMap (M : Machine 𝔸 S W) (D : Finset 𝔸) (c : X → Tree S.R (
       ∀ o, M.ExitsTo (f x) w o → o = Res.mk ∅ (y, v)
 
 end Silmaril.SSA.SpawnLaws
+
 namespace Silmaril.SSA.SpawnLaws
 
 open _root_.SSA Nom Ref
@@ -76,5 +77,9 @@ def finishTurn (q : (Y ⊕ X) × I.Th) : I.T (Y ⊕ (X × I.Th)) :=
 noncomputable def loopTurn (b : X → I.T ((Y ⊕ X) × I.Th)) (p : X × I.Th) :
     I.T (Y ⊕ (X × I.Th)) :=
   (I.sch.seqS (Tree.ret p) b).bind finishTurn
+
+/-- Spawn a child and immediately continue the loop. -/
+def spawnForever (child : STm I (.unit :: Γ) (.arr .unit)) : STm I Γ (.arr .unit) :=
+  .iter .unit (.spawn child (.lift (.app (.snd .stoup) .unit)))
 
 end Silmaril.SSA.SpawnLaws
