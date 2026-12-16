@@ -65,4 +65,45 @@ example : (layoutOf (CStruct sysv Nil)).size = 0 := by decide +kernel
 example : CReflect.CTypeLike (CStruct abi (Pair Nil fmt)) CScalar := inferInstance
 example : CReflect.CTypeLike (CStruct abi (Pair fmt Nil)) CScalar := inferInstance
 
+/-! ## Ordinary pair overrides outrank derived dictionaries -/
+
+private abbrev ByteUnit := Pair Format.byte Nil
+
+private abbrev leafTrees {K ι : Type} (F : K) [Family.{0,0,0} F]
+    [l : FieldLayouts sysv F] (id : ι) : FieldTrees sysv F ι :=
+  ⟨fun t => @HasLayoutTreeIn.mk _ sysv (El F t) ι (l.atTag t) (.leaf id (l.atTag t).layout) rfl⟩
+
+private def firstId? {ι : Type} : LayoutTree.Tree ι → Option ι
+  | .record _ _ (n + 1) fields =>
+    match (fields ⟨0, Nat.zero_lt_succ n⟩).ty with
+    | .leaf id => some id
+    | _ => none
+  | _ => none
+
+example : firstId? (treeOf (CStruct sysv ByteUnit)) = some CScalar.unsignedChar := rfl
+
+section
+private local instance : FieldTrees sysv ByteUnit String := leafTrees ByteUnit "field"
+example : HasLayoutTree (CStruct sysv ByteUnit) String := inferInstance
+example : HasLayoutTree (CStruct sysv (Pair Nil ByteUnit)) String := inferInstance
+example : firstId? (treeOf (CStruct sysv (Pair ByteUnit Nil))) = some "field" := rfl
+end
+
+section
+private local instance : FieldTrees sysv (Pair Nil Nil) String := FieldTrees.empty sysv (Pair Nil Nil) String
+example : HasLayoutTree (CStruct sysv (Pair Nil Nil)) String := inferInstance
+end
+
+section
+private local instance : FieldTrees sysv ByteUnit CScalar := leafTrees ByteUnit CScalar.signedChar
+example : firstId? (treeOf (CStruct sysv ByteUnit)) = some CScalar.signedChar := rfl
+example : firstId? (treeIn sysv (CStruct sysv (Pair Nil ByteUnit))) = some CScalar.signedChar := rfl
+end
+
+section
+private local instance : FieldTrees sysv (Pair Format.byte Format.byte) CScalar :=
+  leafTrees (Pair Format.byte Format.byte) CScalar.signedChar
+example : firstId? (treeOf (CStruct sysv (Pair Format.byte Format.byte))) = some CScalar.signedChar := rfl
+end
+
 end Silmaril.ValueFamily.CStruct.Descriptors

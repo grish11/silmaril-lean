@@ -142,6 +142,9 @@ proves there is no field on that side. A record made entirely of
 units defaults to `ScalarABI.CScalar`. To select a different vocabulary
 for such a record, use `letI := FieldTrees.empty abi (Pair Nil Nil) ι`.
 Two nonempty sides still need trees in the same vocabulary.
+An ordinary local `FieldTrees abi (Pair F G) ι` instance takes
+precedence over these derived providers, including when it changes
+only the leaf IDs within the same vocabulary.
 
 The [padding example](../../Silmaril/Prelude/ValueFamily/CStruct/Examples.lean)
 uses a header with a 32-bit number and an 8-bit flag, followed by a
