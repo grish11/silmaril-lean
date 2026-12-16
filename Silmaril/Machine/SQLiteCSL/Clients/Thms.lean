@@ -50,4 +50,40 @@ theorem guarded_scratch (l : Mutex.Lock Box) (n : BitVec 64) :
       (Mutex.ticket l t 0) (fun _ => Mutex.ticket l t 0) :=
   Proofs.Machine.SQLiteCSL.Clients.guarded_scratch l n
 
+theorem observed_run (l : Mutex.Lock Box) (n : BitVec 64) (r : Alloc.Ref) (u : Joint)
+    {a : Silmaril.Logic.Separation.FirstOrder.Store Box} (cell : a i = some b)
+    (run : observed l.key t b n r s u) :
+    let m := Mutex.critical l t (scratch l t i n)
+    ∃ z, m.Reaches (m.start,s,a) z ∧ m.exits z.1 () ∧ z.2.1 = u.2.1 ∧
+      z.2.2 = Function.update a i (some (stage n.toNat b (some r) u.1)) :=
+  Proofs.Machine.SQLiteCSL.Clients.observed_run l n r u cell run
+
+theorem observed_example :
+    let b : Box := ⟨Alloc.empty,none,none⟩
+    let r : Alloc.Ref := {base := 8, generation := 0}
+    ∃ u, observed 0 0 b 8 r SQLiteMutex.initial u ∧
+      u.1.bytes 8 = some 0 ∧ u.1.bytes 15 = some 0 ∧ u.2.1.slot 0 = .idle .fixed :=
+  Proofs.Machine.SQLiteCSL.Clients.observed_example 
+
+theorem observed_frame (l : Mutex.Lock Box) (n : BitVec 64) (r : Alloc.Ref) (u : Joint)
+    {a : Silmaril.Logic.Separation.FirstOrder.Store Box} {F : Set R.carrier}
+    (cell : a i = some b)
+    (start : a ∈ R.sep (R.sep (Mutex.ticket l t 0) F) (Mutex.bank l (owns i Box.ready) s))
+    (run : observed l.key t b n r s u) :
+    Function.update a i (some (stage n.toNat b (some r) u.1)) ∈
+      R.sep (R.sep (Mutex.ticket l t 0) F) (Mutex.bank l (owns i Box.ready) u.2.1) :=
+  Proofs.Machine.SQLiteCSL.Clients.observed_frame l n r u cell start run
+
+theorem append_points (a : Append) (hb : b.ready) (fast : a.fast b)
+    (l : Mutex.Lock Box) (L : Set R.carrier) (n : Nat) {q : Share} {old src : Nat → Option (BitVec 8)}
+    (split : h ∈ _root_.SSA.SepAlg.star
+      (Silmaril.SSA.RangeCSL.points whole a.dst.address old a.count)
+      (Silmaril.SSA.RangeCSL.points q a.source.address src a.count))
+    (j : Join h f w) (hv : Agrees w b.heap.bytes) :
+    (applyAt l.key t i (copy l.key t a.refs a.cmd)).Triple (Mutex.bank l L)
+      (R.sep (Mutex.ticket l t (n+1)) (owns i (· = b)))
+      (fun _ => R.sep (Mutex.ticket l t (n+1))
+        (owns i (fun u => Framed b a.cmd h f w u ∧ u.ready ∧ a.output b u))) :=
+  Proofs.Machine.SQLiteCSL.Clients.append_points a hb fast l L n split j hv
+
 end Silmaril.Machine.SQLiteCSL.Clients

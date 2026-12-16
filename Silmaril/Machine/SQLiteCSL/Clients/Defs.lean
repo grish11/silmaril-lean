@@ -50,4 +50,32 @@ def Initialized (n : BitVec 64) (b : Box) : Prop :=
   b.ready ∧ ∀ r, b.reply = some r → b.ptr = some r ∧
     ∀ j < n.toNat, b.heap.bytes (r.address+j) = some 0
 
+/-- One typed alphabet for accesses, allocator calls, mutexes and bulk calls. -/
+abbrev alphabet := Extension.sum (Extension.sum (Extension.sum Alloc.memory Alloc.api)
+  SQLiteMutex.api) (ResourceMix.bulkAPI Bulk.Mask.all)
+abbrev Event := ((Alloc.Record Alloc.memory Nat ⊕ Alloc.Event Nat) ⊕ SQLiteMutex.Event Nat) ⊕
+  ResourceMix.bulkEvent Nat
+
+abbrev machine (key : Nat) : Extension.Model alphabet Nat Event :=
+  ResourceMix.joint.obj (ResourceMix.stack (ResourceMix.sqlite key) Bulk.Mask.all
+    (ResourceMix.bulkHandler Bulk.Mask.all (Mixed.guard key)))
+
+/-- The success path, observing both outer synchronization edges.
+Each packet contains the actual command, typed reply and event. -/
+def word (key t : Nat) (p : Alloc.Ptr) (n : BitVec 64) (r : Alloc.Ref) :
+    List (ResourceMix.Institution.Letter alphabet Nat Event) :=
+  let enter := SQLiteMutex.Op.enter (some key)
+  let leave := SQLiteMutex.Op.leave (some key)
+  let alloc := Alloc.Op.realloc64 p n
+  let refs := ResourceMix.Tickets.mk (some r) none
+  let c := fill r n
+  [ .call t (.inl (.inr enter)) () (.inl (.inr ⟨t,enter,(),some (.lock key)⟩)),
+    .call t (.inl (.inl (.inr alloc))) (.ok (some r)) (.inl (.inl (.inr (t,⟨alloc,.ok (some r)⟩)))),
+    .call t (.inr (refs,⟨c,rfl⟩)) (.ok r.address) (.inr (refs,t,c,.ok r.address)),
+    .call t (.inl (.inr leave)) () (.inl (.inr ⟨t,leave,(),some (.unlock key)⟩)) ]
+
+abbrev observed (key t : Nat) (b : Box) (n : BitVec 64) (r : Alloc.Ref) (s : State) (u : Joint) :=
+  ResourceMix.Dialect.runs (machine key)
+    (ResourceMix.Dialect.compile (Γ := []) (word key t b.ptr n r)) PUnit.unit (b.heap,s,()) u
+
 end Silmaril.Machine.SQLiteCSL.Clients
