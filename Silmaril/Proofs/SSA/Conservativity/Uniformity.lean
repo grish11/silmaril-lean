@@ -44,7 +44,6 @@ theorem machine :
     simp only [Std.supp_punit, Finset.union_empty]
   · exact fun _ _ _ _ _ _ _ _ _ _ => ⟨.unit, trivial⟩
 
-
 theorem valid (f : sig.EOp) : (specs.sp f).Valid (specs.fresh f) := by
   intro x y u _ g w hj
   refine ⟨_, rfl, Set.nonempty_iff_ne_empty.mp ⟨_, Or.inl rfl⟩, ?_⟩
@@ -58,6 +57,10 @@ theorem effects : Nonempty (CEffAlg threads) := ⟨Conservativity.Proofs.effects
 
 theorem equal_lab : LEqv one two :=
   .app_congr (LEqv.fix_dead .top body (.snd (.snd .stoup))).symm (.refl _)
+
+theorem jumps (E : CEffAlg threads) :
+    CDerOn specs E noAx Choice.jumpRules ((plainEq threads Choice.computed Choice.literal).judg false) :=
+  Conservativity.Proofs.jumps specs E noAx (by intro γ; simp [Model.val, model])
 
 theorem typed (E : CEffAlg threads) :
     ∃ ε, CDer specs E noAx (.reg .part .top (one.emb threads) .top ε) ∧

@@ -454,6 +454,15 @@ theorem sequential :
     Der specs (Sequential.coarse model) (Sequential.judgement (Sequential.coarse model) one two) :=
   Sequential.lift free (Sequential.coarse_grades model) equal_lab
 
+/-- Neither theory contains the other on closed real regions in a single fixed model. -/
+theorem incomparable (E : CEffAlg threads) :
+    (¬ ∀ {l} (u v : Reg Choice.sig [] l), LEqv u v →
+      CEq specs E noAx false (plainEq threads u v)) ∧
+    (¬ ∀ {l} (u v : Reg Choice.sig [] l), CEq specs E noAx false (plainEq threads u v) →
+      LEqv u v) :=
+  ⟨fun h => separate E (h one two equal_lab),
+    fun h => Choice.separate (h _ _ (Proofs.jumps E).toCDer)⟩
+
 end Uniformity
 
 end SSA.Conservativity
