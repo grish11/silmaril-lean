@@ -1,0 +1,86 @@
+module
+
+public import Silmaril.SSA.FairPools.Thms
+public import Silmaril.SSA.RAModelBridge.Spin.Thms
+
+/-!
+# Observing threads and message choices in Neel Krishnaswami's lock model
+
+New definitions for stage 9 of *ssa-v2*, fork plan §§4, 7.
+-/
+
+@[expose] public section
+
+namespace SSA.FairPools.Spin
+open Nom RAModelBridge RAModelBridge.Spin
+noncomputable section
+
+variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X]
+
+/-- Record the id in the constructor of a Stage 8 turn. An unlabelled
+transition may have several such witnesses with the same endpoints. -/
+inductive By {root : A} {ws : FMap A (Word A)} {s : Scheduler A X} {m : Memory A}
+    (i : Thr A) : {B : Finset A} → {s' : Scheduler A X} → {m' : Memory A} →
+    {ws' : FMap A (Word A)} → Turn root ws s m B s' m' ws' → Prop
+  | base {k v κ B b m'} (ht ha hd) :
+      By i (.base (i := i) (k := k) (v := v) (κ := κ) (B := B) (b := b) (m' := m') ht ha hd)
+  | fork {κ a} (ht hd hf) : By i (.fork (i := i) (κ := κ) (a := a) ht hd hf)
+  | join {a κ} (ht hr) : By i (.join (i := i) (κ := κ) (a := a) ht hr)
+  | detach {a κ} (ht hr) : By i (.detach (i := i) (κ := κ) (a := a) ht hr)
+  | newlock {κ ℓ} (ht hd hf) : By i (.newlock (i := i) (κ := κ) (ℓ := ℓ) ht hd hf)
+  | acquire {ℓ κ w U} (ht hw hp) : By i (.acquire (i := i) (κ := κ) (ℓ := ℓ) (w := w) (U := U) ht hw hp)
+  | release {ℓ κ w k} (ht hw hp) : By i (.release (i := i) (κ := κ) (ℓ := ℓ) (w := w) (k := k) ht hw hp)
+  | destroy {ℓ κ w} (ht hw hf) : By i (.destroy (i := i) (κ := κ) (ℓ := ℓ) (w := w) ht hw hf)
+
+/-- A turn of the given thread including the exact fresh names. -/
+def Takes (root : A) (c : State A X) (i : Thr A) (B : Finset A) (d : State A X) : Prop :=
+  ∃ s m ws, ∃ h : Turn root c.words c.pool c.mem B s m ws,
+    By i h ∧ Disjoint B c.known ∧ d = snap s ws m (c.known ∪ B)
+
+/-- The witness for a failed CAS from `probe_false_iff`, including the
+timestamp of the held message. Its scratch view is discarded. -/
+def Miss (c : State A X) (i : Thr A) (ℓ : A) (r : ℕ) : Prop :=
+  ∃ κ w V, c.pool.tree i = some (Tree.node ⟨.inr .acquire, ℓ⟩ κ) ∧
+    c.words.val ℓ = some w ∧ (w.hist (c.mem.view (.inr ℓ))).msg r = some (true, V)
+
+/-- A spinner is schedulable even when the abstract acquire is blocked. -/
+def Eligible (root : A) (c : State A X) (i : Thr A) : Prop :=
+  (∃ B d, Takes root c i B d) ∨ ∃ ℓ r, Miss c i ℓ r
+
+/-- `none` labels an advancing turn. A failed CAS records its word and
+the observed timestamp, allocates nothing and leaves the state unchanged. -/
+def Tick (root : A) (c : State A X) (i : Thr A) (B : Finset A) (d : State A X) :
+    Option (A × ℕ) → Prop
+  | none => Takes root c i B d
+  | some (ℓ, r) => B = ∅ ∧ d = c ∧ Miss c i ℓ r
+
+/-- An infinite execution with observable choices. -/
+structure Trace (root : A) (X : Type) [Nominal A X] where
+  state : ℕ → State A X
+  pick : ℕ → Thr A
+  names : ℕ → Finset A
+  miss : ℕ → Option (A × ℕ)
+  tick : ∀ k, Tick root (state k) (pick k) (names k) (state (k+1)) (miss k)
+
+variable {root : A}
+
+def Trace.fair (p : Trace root X) (m : Mode) : Prop :=
+  m.fair (fun k => Eligible root (p.state k)) p.pick
+
+/-- If the word stays at or above a timestamp, a thread can only
+observe smaller timestamps finitely often. Successful probes already
+take the newest message. No silent propagation step is needed. -/
+def Trace.propagates (p : Trace root X) : Prop :=
+  ∀ i ℓ b, (∃ t, ∀ k, t ≤ k → ∃ w, (p.state k).words.val ℓ = some w ∧ b ≤ w.past.tick) →
+    ∃ t, ∀ k r, t ≤ k → p.pick k = i → p.miss k = some (ℓ,r) → b ≤ r
+
+/-- The stronger policy of always probing the newest message. -/
+def Trace.latest (p : Trace root X) : Prop :=
+  ∀ k ℓ r w, p.miss k = some (ℓ,r) → (p.state k).words.val ℓ = some w → r = w.past.tick
+
+/-- An acquire can spin, but the abstract pool has no advancing turn. -/
+def BlockedSpin (root : A) (c : State A X) : Prop :=
+  Retry root c ∧ ¬ ∃ B d, Advance root c B d
+
+end
+end SSA.FairPools.Spin
