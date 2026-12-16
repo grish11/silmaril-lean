@@ -31,7 +31,7 @@ private theorem precise (x : Tm sig .pure Γ (.base .loc)) :
   rw [fam_ptAny_wk]
   exact ptAnyF_determinate _
 
-private theorem restrict_cell (h : Q.Entails (ptAny x)) :
+theorem restrict_cell (h : Q.Entails (ptAny x)) :
     ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate :=
   fun γ _ _ _ _ _ _ _ j j' hq hq' => precise x γ j j' (h γ hq) (h γ hq')
 
@@ -42,7 +42,7 @@ private theorem exhale_type (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determina
     (.conseq .part h fun _ _ hx => hx.1)
   exact .subEffectReg .part e (Fx.le_none _)
 
-private theorem free_type (h : D (.reg .part L.wk r F.wk ε)) :
+theorem free_type (h : D (.reg .part L.wk r F.wk ε)) :
     D (.reg .part L (.op SEOp.free l r) ((liftA T (ptAny l)).star F) Fx.none) := by
   have post : (liftA T ((spec SEOp.free).postAt l .unit)).star F.wk = F.wk := by
     rw [free_postAt, liftA_emp, star_comm, star_emp]
@@ -57,6 +57,19 @@ private theorem free_eq (h : D (.reg .part L.wk r F.wk ε)) :
       ((liftA T (ptAny l)).star F)) :=
   .law' (.ax (.freeExhale l r)) (free_type h) (exhale_type (precise l) h)
 
+-- A precise removal of a restriction of one cell can be implemented by free.
+theorem cell_eq (cell : Q.Entails (ptAny x)) (body : D (.reg .part L.wk r F.wk ε)) :
+    D (.eqReg b L (.op SEOp.free x r) (.exhale .unit Q.wk r) ((liftA T Q).star F)) := by
+  have hd := restrict_cell cell
+  have all := precise (𝔸 := 𝔸) x
+  have sub : ((liftA T Q).star F).Entails ((liftA T (ptAny x)).star F) := by
+    rintro γ _ ⟨p, u, ⟨hp, ht, ho⟩, hu, j⟩
+    exact ⟨p, u, ⟨cell γ hp, ht, ho⟩, hu, j⟩
+  have first := (free_eq (l := x) (b := b) body).eqConseq sub
+  have w := CDer.law' (b := b) (.exhaleWeaken (P := Q.wk) (P' := (ptAny x).wk) .unit r (fun γ => cell γ.1) all)
+    (.conseq .part (exhale_type all body) sub) (exhale_type hd body)
+  exact first.transReg w
+
 -- The body ignores the exhale's unit argument. This is the only
 -- restriction needed to apply the pinned havoc-free axiom.
 private theorem cancel {s : CTm T Γ k .reg} (cell : Q.Entails (ptAny x))
@@ -69,35 +82,29 @@ private theorem cancel {s : CTm T Γ k .reg} (cell : Q.Entails (ptAny x))
   have o := free_type (l := x) body
   have a := CDer.law' (b := b) (.ax (Std.ax.havocFree x s)) (UpTo.typing closed all o) o
   have ig := (UpTo.ignores_weaken closed all cell o a.symmReg).symmReg
-  have sub : ((liftA T Q).star F).Entails ((liftA T (ptAny x)).star F) := by
-    rintro γ _ ⟨p, u, ⟨hp, ht, ho⟩, hu, j⟩
-    exact ⟨p, u, ⟨cell γ hp, ht, ho⟩, hu, j⟩
-  have first := (free_eq (l := x) (b := b) body).eqConseq sub
-  have w := CDer.law' (b := b) (.exhaleWeaken (P := Q.wk) (P' := (ptAny x).wk) .unit s.wk (fun γ => cell γ.1) all)
-    (.conseq .part (exhale_type all body) sub) (exhale_type hd body)
-  have e := first.transReg w
+  have e := cell_eq (b := b) cell body
   exact (UpTo.congruence closed hd e.symmReg).transReg (ig.transReg e)
 
-private theorem weaken_pred (P : Assn (model 𝔸) Γ) :
-    (P.wk (A := .unit)).ren (Ren.wk (A := .unit)).lift = P.wk.wk := by
+theorem lift_pred {A B : sig.Ty} (P : Assn (model 𝔸) Γ) :
+    (P.wk (A := A)).ren (Ren.wk (A := B)).lift = (P.wk (A := B)).wk := by
   rw [← Assn.substS_ofRen, ← Subst.lift_ofRen, Assn.substS_wk, Assn.substS_ofRen, ← Assn.wk_eq_ren]
 
-private theorem weaken_term (s : CTm T Γ k .reg) :
-    (s.wk (A := .unit)).ren (Ren.wk (A := .unit)).lift = s.wk.wk := by
+theorem lift_wk {A B : sig.Ty} (s : CTm T Γ k .reg) :
+    (s.wk (A := A)).ren (Ren.wk (A := B)).lift = (s.wk (A := B)).wk := by
   rw [← CTm.subst_ofRen, ← Subst.lift_ofRen, CTm.subst_wk, ← CTm.wk_eq_subst]
 
-private theorem shift (s : CTm T (.unit :: Γ) k .reg) :
-    (s.wk (A := .unit)).ren Ren.swap = s.ren Ren.wk.lift := by
+theorem shift_wk {A B : sig.Ty} (s : CTm T (A :: Γ) k .reg) :
+    (s.wk (A := B)).ren Ren.swap = s.ren Ren.wk.lift := by
   rw [CTm.wk, CTm.ren_ren]
   congr 1
-  funext A y
+  funext C y
   cases y <;> rfl
 
-private theorem reset (s : CTm T Γ k .reg) :
+theorem reset (s : CTm T Γ k .reg) :
     CTm.havoc Q s = .exhale .unit Q.wk (CTm.inhale .unit Q.wk s.wk).wk := by
   change CTm.havoc Q s = .exhale .unit Q.wk
     (.inhale .unit (Q.wk.ren Ren.wk.lift) (s.wk.ren Ren.wk.lift))
-  rw [weaken_pred, weaken_term]
+  rw [lift_pred, lift_wk]
   rfl
 
 private theorem swap (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
@@ -114,7 +121,7 @@ private theorem swap (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
   rw [eq] at a e
   have law := CLaw.exhaleExhale (𝓔 := eff 𝔸) (Ax := ax 𝔸) (Ty := D) (b := b) (L := L)
     (R := input Q (ptAny l) F) (s.wk (A := .unit)) (precise l) hd
-  rw [weaken_pred Q, shift] at law
+  rw [lift_pred Q, shift_wk] at law
   exact e.transReg (.law' law a t)
 
 /-- If the reset describes a single cell at a named address, a second
