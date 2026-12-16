@@ -267,9 +267,30 @@ private def reflectFields (r : Record) : MetaM Expr := do
   pointerChildren r ms fields
   return ms
 
+/-- Every constructor argument must be available. An erased invariant may
+restrict admissible values, in which case we retain just the projections. -/
+private def fieldProduct (r : Record) (tag : Name) (tags : Array Expr)
+    (family inst proj : Expr) : MetaM Unit := do
+  let ctor := getStructureCtor (← getEnv) r.name
+  if ctor.numFields != tags.size then return
+  let ctor := mkAppN (mkConst ctor.name r.type.getAppFn.constLevels!) r.params
+  let tuple ← mkAppOptM ``ValueFamily.Tuple #[some family, some inst]
+  let assemble ← withLocalDeclD `xs tuple fun xs =>
+    mkLambdaFVars #[xs] (mkAppN ctor (tags.map (mkApp xs)))
+  let inverse ← withLocalDeclD `xs tuple fun xs =>
+    withLocalDeclD `t (mkConst tag) fun t => do
+      let get := mkProj ``ValueFamily.Intersection 0 proj
+      let motive ← mkLambdaFVars #[t] (← mkEq (mkApp2 get t (mkApp assemble xs)) (mkApp xs t))
+      let cases ← tags.mapM fun v => mkEqRefl (mkApp xs v)
+      mkLambdaFVars #[xs, t] (mkAppN (mkConst (mkCasesOnName tag) [0]) (#[motive, t] ++ cases))
+  let eta ← withLocalDeclD `x r.type fun x => do mkLambdaFVars #[x] (← mkEqRefl x)
+  let product ← mkAppOptM ``ValueFamily.Product.mk
+    #[some r.type, some family, some inst, some proj, some assemble, some inverse, some eta]
+  discard <| emit r `instFieldProduct product true
+
 /-- Field tags identify positions across specializations. The family key retains
 the original parameters, including those on which the field types depend. -/
-private def fieldTags (r : Record) (suffix : Name) : MetaM Unit := do
+private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := do
   let tag := r.name ++ suffix
   let key := r.name ++ `FieldFamily
   for name in [tag, key] do
@@ -283,7 +304,7 @@ private def fieldTags (r : Record) (suffix : Name) : MetaM Unit := do
   addDecl (.inductDecl [] ind.numParams [{ name := key, type := keyType, ctors := [] }] false)
   addDecl (.inductDecl [] 0 [{ name := tag, type := mkSort 1, ctors }] false)
   mkCasesOn tag
-  compileDecls #[tag]
+  compileDecls #[key, tag]
   mkRecOn tag
   mkCtorIdx tag
   mkCtorElim tag
@@ -295,9 +316,31 @@ private def fieldTags (r : Record) (suffix : Name) : MetaM Unit := do
     let indices := r.fields.map fun f => mkConst (r.name ++ `field ++ f.name)
     let motive := mkLambda `t .default ty fin
     mkLambdaFVars #[t] (mkAppN (mkConst (mkCasesOnName tag) [1]) (#[motive, t] ++ indices))
-  discard <| emit base `fieldIndex toFin
-  let fromFin ← mkAppM ``List.get #[← mkListLit ty tags]
-  discard <| emit base `fieldAt fromFin (bodyType? := some (← mkArrow fin ty))
+  let index ← emit base `fieldIndex toFin
+  let list ← mkListLit ty tags
+  let atIndex ← emit base `fieldAt (← mkAppM ``List.get #[list]) (bodyType? := some (← mkArrow fin ty))
+  let left ← withLocalDeclD `t ty fun t => do
+    let motive ← mkLambdaFVars #[t] (← mkEq (mkApp atIndex (mkApp index t)) t)
+    let cases ← tags.toArray.mapM mkEqRefl
+    mkLambdaFVars #[t] (mkAppN (mkConst (mkCasesOnName tag) [0]) (#[motive, t] ++ cases))
+  let left ← emit base `fieldAt_index left
+  let range ← mkAppM ``List.range #[mkNatLit tags.length]
+  let right ← mkAppM ``ReflectedField.index_get #[list, index, ← mkEqRefl range]
+  let rightType ← withLocalDeclD `i fin fun i => do
+    mkForallFVars #[i] (← mkEq (mkApp index (mkApp atIndex i)) i)
+  let right ← emit base `fieldIndex_at right (bodyType? := some rightType)
+
+  let family := mkAppN (mkConst key) r.params
+  let args := #[family, ms, index]
+  let all := args ++ #[atIndex, left, right]
+  let inst ← mkAppM ``ReflectedField.family args
+  discard <| emit r `instFieldFamily inst true
+  setReducibilityStatus (r.name ++ `instFieldFamily) .reducible
+  discard <| emit r `instFieldLabels (← mkAppM ``ReflectedField.labels args) true
+  discard <| emit r `instFieldOrder (← mkAppM ``ReflectedField.order all) true
+  discard <| emit r `instFieldSlotMap (← mkAppM ``ReflectedField.slotMap all) true
+  let proj ← emit r `instIntersection (← mkAppM ``ReflectedField.intersection args) true
+  fieldProduct r tag tags.toArray family inst proj
 
 private def withMatches (r : Record) (abi : Expr) (types : List Expr)
     (k : Record → MetaM Unit) : MetaM Unit := do
@@ -563,7 +606,7 @@ private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKi
       discard <| emit { r with params := #[] } (`field ++ r.fields[i].name) (toExpr i)
     if c then
       let ms ← reflectFields r
-      fieldTags r (opts.tags?.getD `FieldTag)
+      fieldTags r ms (opts.tags?.getD `FieldTag)
       require r (r.fields.toList.map fun f => (f, mkAppM ``CLayout.HasType #[f.type])) fun r => do
         let layouts ← cRecord r opts.packed profile ms
         if ← hasCCodecs r then deriveBytes r (some layouts) opts profile
