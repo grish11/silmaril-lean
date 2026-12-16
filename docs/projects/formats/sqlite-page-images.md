@@ -111,6 +111,25 @@ between `WireBytes n read` and `{s : Snapshot read // s.data.size = n}`.
 reader. `snapshot_read_iff` identifies successful reads, and
 `sources_image` witnesses the original bytes among the possible sources.
 
+`Local.payloadAt?` selects a page and cell, checks the declared payload
+size against a byte budget, and follows links using the same file and
+geometry. `payloadAt?_iff` gives the exact reader conditions and
+`payloadAt?_bounded` bounds the materialized payload. The budget excludes
+the cost of parsing the page. A table interior cell has no payload.
+
+```lean
+module
+import Silmaril.Formats.Sqlite.BTree.Wire.Blob.Overflow
+import Silmaril.Formats.Sqlite.Record.Row.Thms
+
+open Silmaril.Formats.Sqlite
+
+def rowAt? (i : File.Image.Checked) (page index budget : Nat) :
+    Option (Snapshot (Record.Row.values? i.image.header.encoding)) := do
+  let full ← BTree.Wire.Local.payloadAt? i.image page index budget
+  Snapshot.readFrom? (Record.Row.values? i.image.header.encoding) full
+```
+
 The [integration test](../../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/RowChecks.lean)
 reads rowid 5 from page 11. Its 39-byte local payload continues on pages
 9 and 10. The resulting 986 bytes give a `Record.Wire.RecordSnapshot`
@@ -120,6 +139,8 @@ stored NULL for the INTEGER PRIMARY KEY and 982 characters of text.
 The rowid lives in the cell. The test re-reads the retained spelling,
 compares the entire row, the visible column bytes and the original record,
 and rejects the framed cell, its local prefix and a one-byte truncation.
+An interior index cell instead stores rowid 9 inside its 488-byte
+record. The reader skips the child pointer and follows one overflow link.
 
 On Linux x86-64, regenerate the stock overflow fixtures in an empty
 temporary directory, compare them with the checked-in bytes, then run

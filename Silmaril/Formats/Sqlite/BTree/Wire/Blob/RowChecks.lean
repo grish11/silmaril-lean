@@ -23,6 +23,8 @@ example (p : Integrity.Overflow.Payload) (r : Record.Wire.RecordSnapshot) :
 
 private meta def db := include_bytes "../../../Integrity/Overflow/data/overflow-table.db"
 
+private meta def digits := String.intercalate "," ((List.range' 1 1500).map toString)
+
 -- Row 5 on page 11 spills through pages 9 and 10. Check the SQL fixture's
 -- text independently, then re-read the retained bytes instead of re-encoding.
 private meta def row5 : Option Bool := do
@@ -30,13 +32,13 @@ private meta def row5 : Option Bool := do
   let p ← Local.readImage? i.image 11
   let c ← p.cell? 0
   let part ← c.view.payload?
-  let full ← part.readOverflow? (.ofBytes i.image.source) (Tree.overflowGeometry i.image) p.view.page
+  let full ← Local.payloadAt? i.image 11 0 986
+  guard (Local.payloadAt? i.image 11 0 985).isNone
   guard (c.view.rowid? == some 5 && full.pages == [9,10])
   guard (Blob.byteLength part == 39 && Blob.byteLength full == 986)
   let recd ← Snapshot.readFrom? Record.Wire.record? full
   let rowReader := Record.Row.values? i.image.header.encoding
   let row ← Snapshot.readFrom? rowReader recd
-  let digits := String.intercalate "," ((List.range' 1 1500).map toString)
   let text := (digits.take 982).toString
   let col ← recd.value.columns[1]?
   guard (row.value == [.null, .text text] && Blob.bytes col == text.toUTF8)
@@ -50,5 +52,23 @@ private meta def row5 : Option Bool := do
     (Snapshot.read? rowReader (recd.data.extract 0 985)).isNone
 
 #guard row5 == some true
+
+private meta def indexed := include_bytes "../../../Integrity/Overflow/data/overflow-index.db"
+
+-- The first interior index cell stores the rowid inside the record.
+-- Its child pointer and the overflow link are outside the record.
+private meta def indexKey : Option Bool := do
+  let i ← File.Image.Checked.decode? indexed
+  let p ← Local.readImage? i.image 3
+  let c ← p.cell? 0
+  guard (p.view.kind == .indexInterior && c.view.leftChild? == some 25 && c.view.rowid?.isNone)
+  let full ← Local.payloadAt? i.image 3 0 488
+  let row ← Snapshot.readFrom? (Record.Row.values? i.image.header.encoding) full
+  let text := "09:" ++ (digits.take 480).toString
+  return row.value == [.text text, .integer 9] && Blob.byteLength full == 488 &&
+    full.pages.length == 1 && Blob.bytes row == Blob.bytes full &&
+    (Local.payloadAt? i.image 3 2 488).isNone && (Local.payloadAt? i.image 2 0 488).isNone
+
+#guard indexKey == some true
 
 end Silmaril.Formats.Sqlite.BTree.Wire

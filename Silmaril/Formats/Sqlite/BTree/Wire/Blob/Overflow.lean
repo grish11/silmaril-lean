@@ -47,4 +47,31 @@ theorem readBoth (p : OverflowPage i n r) :
     ((Blob.readBoth_segment_iff _ i p.page).mp (File.Image.page?_readBoth p.located))
 
 end OverflowPage
+
+/-- Assemble a cell payload using the page and overflow geometry of the
+same file. Check the declared size before following links. -/
+def Local.payloadAt? (i : File.Image) (n index maxBytes : Nat) :
+    Option Integrity.Overflow.Payload := do
+  let p ← readImage? i n
+  let c ← p.cell? index
+  let v ← c.view.payload?
+  if v.length ≤ maxBytes then
+    v.readOverflow? (.ofBytes i.source) (Tree.overflowGeometry i) p.view.page
+  else none
+
+theorem Local.payloadAt?_iff (i : File.Image) (n index budget : Nat)
+    (full : Integrity.Overflow.Payload) :
+    payloadAt? i n index budget = some full ↔
+      ∃ p, readImage? i n = some p ∧ ∃ c, p.cell? index = some c ∧
+        ∃ v, c.view.payload? = some v ∧ v.length ≤ budget ∧
+          v.readOverflow? (.ofBytes i.source) (Tree.overflowGeometry i) p.view.page = some full := by
+  simp [payloadAt?, Option.bind_eq_some_iff, ite_eq_iff]
+
+theorem Local.payloadAt?_bounded {i : File.Image} {n index budget : Nat}
+    {full : Integrity.Overflow.Payload} (h : payloadAt? i n index budget = some full) :
+    Blob.byteLength full ≤ budget := by
+  obtain ⟨p, _, _, _, v, _, fits, read⟩ := (payloadAt?_iff _ _ _ _ _).mp h
+  have usable : 480 ≤ i.header.usableSize := p.layout.1.1.usable
+  exact (v.assembled_size (by change 0 < i.header.usableSize - 4; omega) read).le.trans fits
+
 end Silmaril.Formats.Sqlite.BTree.Wire
