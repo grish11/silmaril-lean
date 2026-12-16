@@ -194,3 +194,23 @@ structure Clash where
 
 attribute [c_struct tags=Keys] Clash
 example : Clash.fieldIndex .FieldTag = Clash.field.FieldTag := rfl
+
+/-- error: choose only one c_tag or c_anonymous -/
+#guard_msgs in
+@[c_struct c_anonymous packed c_tag="conflict"]
+structure BothNames where
+  key : UInt8
+
+/-- error: empty c_typedef -/
+#guard_msgs in
+@[c_struct tags=Columns c_typedef=""]
+structure EmptyAlias where
+  key : UInt8
+
+/-- error: duplicate c_typedef -/
+#guard_msgs in
+@[c_struct c_typedef="One" c_anonymous c_typedef="Two"]
+structure TwoAliases where
+  key : UInt8
+
+#check_failure TwoAliases.FieldTag

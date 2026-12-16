@@ -30,13 +30,26 @@ example (T : Type) : Named (Box.FieldFamily T) := Box.fieldsNamed
 example : Intersection Sealed Sealed.FieldFamily := inferInstance
 #check_failure (inferInstance : Product Sealed Sealed.FieldFamily)
 
-@[c_struct tags=Columns packed]
+@[c_struct c_typedef="Span" tags=Columns packed c_tag="span"]
 structure Span (T : Type) where
   first : T
   «last.value» : T
   valid : first = first
 
 abbrev F (T : Type) := Span.FieldFamily T
+
+example (T : Type) : cNameOf (F T) = .struct (.named "span") (some "Span") := rfl
+example (T : Type) : CName.Agrees (Span T) (F T) := inferInstance
+#check_failure (inferInstance : HasCName (Box UInt8))
+#check_failure (inferInstance : HasCName (Box.FieldFamily UInt8))
+
+@[c_struct layout=Target.win64 c_anonymous c_typedef="Mode"]
+structure Mode where
+  bits : UInt32
+
+example : cNameOf Mode.FieldFamily = .struct .anonymous (some "Mode") := rfl
+example : cNameOf Sealed = .struct .unknown (some "OpaqueCode") := rfl
+example : CName.Agrees Sealed Sealed.FieldFamily := inferInstance
 
 example (T : Type) : Struct (Span T) (F T) := inferInstance
 example (T : Type) : Ordered.count (F T) = 2 := rfl

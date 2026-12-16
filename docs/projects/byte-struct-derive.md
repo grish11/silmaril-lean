@@ -148,6 +148,13 @@ Use `tags=Columns` to choose `Box.Columns.item` as the tag name.
 declaration-order bijection. `fieldsNamed` proves every tag has a label.
 A `NameRef` can additionally certify unique lookup by a specific string.
 
+C source names are optional. For example,
+`@[c_struct c_tag="box" c_typedef="Box"]` associates the C tag and typedef
+with both the carrier and its descriptor. `CName.Agrees` proves the two
+declarations equal. Use `c_anonymous` for an explicitly anonymous record.
+A typedef alone leaves the tag unknown. Omitting all three options leaves
+`HasCName` open for later declarations.
+
 `Intersection` projects any field. `ProjectFieldTo` also resolves when the
 caller supplies the concrete result type. For nested projections, supply
 the inner carrier as `project (T := Box UInt32) …` if Lean cannot infer

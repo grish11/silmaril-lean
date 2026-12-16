@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Thms
+public import Silmaril.Prelude.CName.Derive
 public meta import Lean.Elab.SyntheticMVars
 public meta import Lean.Meta.Instances
 public meta import Lean.Meta.Constructions
@@ -18,7 +19,8 @@ open Lean Meta Elab
 namespace Silmaril.ByteStruct.Derive
 
 syntax fieldTagName := &"tags" "=" ident
-syntax byteStructOption := &"packed" <|> &"dynamic" <|> (&"layout" "=" term:max) <|> fieldTagName
+syntax byteStructOption :=
+  &"packed" <|> &"dynamic" <|> (&"layout" "=" term:max) <|> fieldTagName <|> cNameOption
 syntax (name := bytestruct) "bytestruct" (ppSpace byteStructOption)* : attr
 syntax (name := c_struct) "c_struct" (ppSpace byteStructOption)* : attr
 
@@ -27,9 +29,11 @@ private structure Options where
   packed : Bool := false
   layout? : Option Term := none
   tags? : Option Name := none
+  cName? : Option CName.Decl := none
 
 private def options (stx : Syntax) : CoreM Options := do
   let mut opts : Options := {}
+  let mut names := #[]
   for arg in stx[1].getArgs do
     match arg with
     | `(byteStructOption| dynamic) =>
@@ -44,8 +48,9 @@ private def options (stx : Syntax) : CoreM Options := do
     | `(byteStructOption| layout = $layout:term) =>
       if opts.layout?.isSome then throwErrorAt arg "duplicate layout option"
       opts := { opts with layout? := some layout }
+    | `(byteStructOption| $opt:cNameOption) => names := names.push opt.raw
     | _ => throwErrorAt arg "invalid byte structure option"
-  return opts
+  return { opts with cName? := ← CName.Derive.parse names false }
 
 private structure Field where
   name : Name
@@ -305,10 +310,22 @@ private def fieldProduct (r : Record) (tag : Name) (tags : Array Expr)
     #[none, some r.type, some family, some inst, some proj, some assemble, some inverse, some eta]
   discard <| emit r `instFieldProduct product true
 
+private def emitCName (r : Record) (family : Expr) (decl : CName.Decl) : MetaM Unit := do
+  if (← synthInstance? (← mkAppM ``HasCName #[r.type])).isSome then
+    throwError "'{privateToUserName r.name}' already has a HasCName"
+  let name := toExpr decl
+  let valueName ← mkAppOptM ``HasCName.mk #[none, some r.type, some name]
+  let keyName ← mkAppOptM ``HasCName.mk #[none, some family, some name]
+  let v ← emit r `instCName valueName true
+  let k ← emit r `instFieldCName keyName true
+  let law ← mkAppOptM ``CName.Agrees.mk
+    #[some r.type, none, some family, some v, some k, some (← mkEqRefl name)]
+  discard <| emit r `instFieldCNameAgrees law true
+
 /-- Field tags identify positions across specializations. The family key retains
 the original parameters, including those on which the field types depend. -/
-private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := do
-  let tag := r.name ++ suffix
+private def fieldTags (r : Record) (ms : Expr) (opts : Options) : MetaM Unit := do
+  let tag := r.name ++ opts.tags?.getD `FieldTag
   let key := r.name ++ `FieldFamily
   for name in [tag, key] do
     if (← getEnv).contains name then
@@ -353,6 +370,7 @@ private def fieldTags (r : Record) (ms : Expr) (suffix : Name) : MetaM Unit := d
 
   discard <| emit base `instFieldTagDecEq (← mkAppM ``ReflectedField.tagDecEq #[index, atIndex, left]) true
   let family := mkAppN (mkConst key) r.params
+  if let some decl := opts.cName? then emitCName r family decl
   let args := #[ms, index]
   let all := args ++ #[atIndex, left, right]
   discard <| emit r `instFieldFamily (← mkAppM ``ReflectedField.fieldFamily args) true
@@ -619,6 +637,7 @@ private def hasCCodecs (r : Record) : MetaM Bool := do
 private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKind) : CoreM Unit := do
   unless kind == .global do throwError "byte structure attributes must be global"
   let opts ← options stx
+  if !c && opts.cName?.isSome then throwError "C names require c_struct"
   if !c && opts.tags?.isSome then throwError "tags requires c_struct"
   if c && opts.dynamic then throwError "C records require fixed-width fields"
   MetaM.run' <| Term.TermElabM.run' <| withRecord name c fun r => do
@@ -634,7 +653,7 @@ private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKi
       discard <| emit { r with params := #[] } (`field ++ r.fields[i].name) (toExpr i)
     if c then
       let ms ← reflectFields r
-      fieldTags r ms (opts.tags?.getD `FieldTag)
+      fieldTags r ms opts
       require r (r.fields.toList.map fun f => (f, mkAppM ``CLayout.HasType #[f.type])) fun r => do
         let layouts ← cRecord r opts.packed profile ms
         if ← hasCCodecs r then deriveBytes r (some layouts) opts profile

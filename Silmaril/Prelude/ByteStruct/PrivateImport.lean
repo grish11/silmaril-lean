@@ -29,7 +29,7 @@ structure Late (T : Type) where
   o : Future
   t : T
 
-@[c_struct]
+@[c_struct c_typedef="OpaqueCode"]
 structure Sealed where
   private mk ::
   item : UInt8
