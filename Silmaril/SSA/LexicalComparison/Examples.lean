@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.LexicalComparison.Thms
-public import Silmaril.SSA.Krishnaswami.Lex.Sem.Thms
 
 /-! Public clients of the comparison with Neel Krishnaswami's `notes/ssa.md` §§2.4–2.7. -/
 
@@ -28,5 +27,26 @@ theorem twoLabels_depths :
     iterDepths (twoLabels S).tr.D 0 = [0, 0] ∧
     iterDepths (lower (twoLabels S)) 0 = [0] :=
   ⟨rfl, by rfl', lower_depths _ twoLabels_paper 0⟩
+
+/-- Pure record combinators need pure inputs. In particular, projecting
+a local block from a recursive record need not be syntactically pure. -/
+theorem projection_not_pure {A : S.Ty} (W : Blocks S Γ [] [A]) :
+    ¬ (LTm.proj .z (LTm.whFix (K := []) [A] fun _ x => (W x).tr)).Pure := by
+  intro h
+  cases h with | snd hf => cases hf
+
+/-- A nested entry skips an inner block. The block mentions the first
+free label. Avoidance of that label must still fail. -/
+def hiddenJump (S : Sig) : Rgn S [] [.unit, .unit] :=
+  .wh [.unit] (.br (.s (.s .z)) .unit) (Rgn.Blocks.one (.br (.s .z) (.var .z)))
+
+theorem hiddenJump_rejected : ¬ Targets (hiddenJump S) (Ren.appR [.unit] (K := [.unit])) := by
+  intro h
+  obtain ⟨x, e⟩ := h.2 .z
+  cases x <;> cases e
+
+/-- (E3) into structured iteration code. No reflection premise. -/
+example {r s : Rgn S Γ L} (h : RegionEq r s) : Eqv (lower r) (lower s) :=
+  inherited_iff_lower.mp h.sound
 
 end SSA.LexicalComparison.Examples
