@@ -2,6 +2,8 @@ module
 
 public import Silmaril.SSA.Krishnaswami.Conc.MetaRen.Thms
 public import Silmaril.SSA.Krishnaswami.Conc.Eq.Thms
+public import Silmaril.SSA.ContextsComparison.Calculus.Defs
+import Silmaril.Proofs.SSA.ContextsComparison.Calculus.Branch
 import Silmaril.Proofs.SSA.ContextsComparison.Calculus.Labels
 
 /-! # Derivations in Neel Krishnaswami’s pinned concurrent calculus -/
@@ -12,6 +14,29 @@ namespace SSA.ContextsComparison.Calculus
 
 open Nom Ref SepAlg
 open scoped ProdAlg
+
+section Branch
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Model 𝔸 S W} {T : ThrModel I} {Sg : Specs I} {𝓔 : CEffAlg T} {Ax : CAx T}
+  {Γ : Ctx S} {l k m : S.LTy} {L : LTyR T.parts Γ l} {b : Bool}
+  {A B : S.Ty} {P : CAssn T Γ} {ε : 𝓔.E Γ}
+
+local notation "D" => CDer Sg 𝓔 Ax
+
+variable (cl : CLaw.SubstClosed 𝓔 Ax)
+include cl
+
+/-- A forced left branch needs only the live arm's ordinary case
+typing. The other arm is arbitrary. -/
+theorem branch {v : Tm S .pure Γ (.sum A B)} {u : Tm S .pure Γ A}
+    {r : CTm T (A :: Γ) l .reg} (s : CTm T (B :: Γ) l .reg)
+    (eq : ∀ γ, (P.sat γ).Nonempty → I.val v γ = .inl (I.val u γ))
+    (live : D (.reg .part L.wk r (P.wk.and (Assn.inlTop v)) (𝓔.wk ε))) :
+    D (.eqReg b L (.case v r s) (r.subst₁ u) P) :=
+  Proofs.branch cl s eq live
+
+end Branch
 
 section Labels
 
