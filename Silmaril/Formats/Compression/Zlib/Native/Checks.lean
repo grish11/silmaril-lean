@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Compression.Zlib.Native.Thms
+import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Checks
 import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Thms
 meta import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Defs
 
@@ -31,11 +32,6 @@ example : pointerInfo (Vector internal_state 1) = .unknown := rfl
 
 namespace V1_4.Linux64
 
-example : PointerWidth target UInt64 := inferInstance
-example : PointerIn target z_streamp := inferInstance
-example : PointerIn target gz_statep := inferInstance
-example : PointerIn target compress_func := inferInstance
-example : PointerMeta.FullIn target inflate_state ScalarABI.CScalar := inferInstance
 example : PointerMeta.Full ct_data ScalarABI.CScalar := inferInstance
 example : PointerMeta.Full gzFile_s ScalarABI.CScalar := inferInstance
 example {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
