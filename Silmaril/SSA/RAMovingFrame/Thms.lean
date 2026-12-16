@@ -6,6 +6,7 @@ import Silmaril.Proofs.SSA.RAMovingFrame.Read
 import Silmaril.Proofs.SSA.RAMovingFrame.Moving
 import Silmaril.Proofs.SSA.RAMovingFrame.Iteration
 import Silmaril.Proofs.SSA.RAMovingFrame.Readback
+import Silmaril.Proofs.SSA.RAMovingFrame.Pool
 import Silmaril.Proofs.SSA.RAMovingFrame.Allocate
 import Silmaril.Proofs.SSA.RAMovingFrame.Down
 import Silmaril.Proofs.SSA.RAMovingFrame.Nominal
@@ -670,5 +671,36 @@ theorem named_total (ok : F emp) (hc : Tree.FinSupp A c)
     (hq : Supports (↑t : Set A) Q) (tr : (raW A V).TripleTotal d P Q) :
     (raW A V).TripleTotal c P (upLogs true Q) :=
   logRefAt_total (fun h p => named_fixed hc (safe h p) (ref h p) ok (join_emp h)) hq tr
+
+/-! ## Parallel executions on separately owned parts -/
+
+/-- Interleave the same local thread with either program. Only the initial
+whole store needs log refinement. Each thread is safe on its own part. -/
+theorem logRefAt_inter {t : Tree (raSig A V).R Y} {w : WStore A V}
+    (ref : LogRefAt shift c d w) (left : ¬ (raW A V).Faults c h)
+    (right : ¬ (raW A V).Faults d h) (other : ¬ (raW A V).Faults t k)
+    (j : Join h k w) (kn : Known D c t w) (kn' : Known D d t w) :
+    LogRefAt shift (raWSched.inter c t) (raWSched.inter d t) w :=
+  Proofs.SSA.RAMovingFrame.logRefAt_inter ref left right other j kn kn'
+
+/-- Match both results in the original two-thread pool up to the chosen
+log order, and preserve may-divergence. There is no fault-top alternative. -/
+theorem logRefAt_pool {t : Tree (raSig A V).R Y} {w : WStore A V}
+    (ref : LogRefAt shift c d w) (left : ¬ (raW A V).Faults c h)
+    (right : ¬ (raW A V).Faults d h) (other : ¬ (raW A V).Faults t k)
+    (j : Join h k w) (kn : Known D c t w) (kn' : Known D d t w) :
+    (∀ o, (raW A V).PExitsTo D c t w o → ∃ p, (raW A V).PExitsTo D d t w p ∧ LogOrder shift o p) ∧
+      ((raW A V).PDiv D c t w → (raW A V).PDiv D d t w) :=
+  Proofs.SSA.RAMovingFrame.logRefAt_pool ref left right other j kn kn'
+
+/-- A moving comparison suffices if the initial partner is an allowed frame.
+The partner may later take any steps of its own safe RA program. -/
+theorem named_pool {t : Tree (raSig A V).R Y} {w : WStore A V}
+    (ref : NamedReplay F s c d h) (left : ¬ (raW A V).Faults c h)
+    (right : ¬ (raW A V).Faults d h) (other : ¬ (raW A V).Faults t k)
+    (ok : F k) (j : Join h k w) (kn : Known D c t w) (kn' : Known D d t w) :
+    (∀ o, (raW A V).PExitsTo D c t w o → ∃ p, (raW A V).PExitsTo D d t w p ∧ LogOrder true o p) ∧
+      ((raW A V).PDiv D c t w → (raW A V).PDiv D d t w) :=
+  logRefAt_pool (named_fixed ⟨D, kn.s₁⟩ left ref ok j) left right other j kn kn'
 
 end Silmaril.SSA.RAMovingFrame
