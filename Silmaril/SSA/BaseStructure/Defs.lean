@@ -485,21 +485,42 @@ inductive RegBeta {l : S.LTy} : RTm I Γ l .reg → RTm I Γ l .reg → Prop
   | slet {k : S.LTy} (t : RTm I Γ l (.lab k)) (r : RTm I Γ k .reg) :
       RegBeta (.slet t r) (r.ssubst t)
 
-/-- Label root contractions. Loop unfolding is asserted only in partial mode. -/
-inductive LabBeta {l k : S.LTy} : Mode → RTm I Γ l (.lab k) → RTm I Γ l (.lab k) → Prop
-  | fst {m : Mode} {k' : S.LTy} (t : RTm I Γ l (.lab k)) (s : RTm I Γ l (.lab k')) :
-      LabBeta m (.fst (.pair t s)) t
-  | snd {m : Mode} {k' : S.LTy} (t : RTm I Γ l (.lab k')) (s : RTm I Γ l (.lab k)) :
-      LabBeta m (.snd (.pair t s)) s
-  | slet {m : Mode} {k' : S.LTy} (t : RTm I Γ l (.lab k')) (s : RTm I Γ k' (.lab k)) :
-      LabBeta m (.slet t s) (s.ssubst t)
+/-- Label root contractions. Loop unfolding is included in both modes. -/
+inductive LabBeta {l k : S.LTy} : RTm I Γ l (.lab k) → RTm I Γ l (.lab k) → Prop
+  | fst {k' : S.LTy} (t : RTm I Γ l (.lab k)) (s : RTm I Γ l (.lab k')) :
+      LabBeta (.fst (.pair t s)) t
+  | snd {k' : S.LTy} (t : RTm I Γ l (.lab k')) (s : RTm I Γ l (.lab k)) :
+      LabBeta (.snd (.pair t s)) s
+  | slet {k' : S.LTy} (t : RTm I Γ l (.lab k')) (s : RTm I Γ k' (.lab k)) :
+      LabBeta (.slet t s) (s.ssubst t)
   | fix {k' : S.LTy} (s : RTm I Γ l (.lab k')) (t : RTm I Γ (.prod k' k) (.lab k)) :
-      LabBeta .part (.fix s t) (t.ssubst (.pair s (.fix s t)))
+      LabBeta (.fix s t) (t.ssubst (.pair s (.fix s t)))
 
 /-- Bounds for eliminating existential variables and combining alternatives at ⇒-β. -/
 structure ArrowBounds (𝓔 : EffAlg I) : Prop where
   join {Γ : Ctx S} (a b : 𝓔.E Γ) : 𝓔.fx (𝓔.join a b) = (𝓔.fx a).both (𝓔.fx b)
   bound {Γ : Ctx S} {A : S.Ty} (P : Assn I (A :: Γ)) (ε : 𝓔.E (A :: Γ)) :
     ∃ ε' : 𝓔.E Γ, 𝓔.le P ε (𝓔.wk ε') ∧ (𝓔.fx ε').le (𝓔.fx ε)
+
+/-- An existentially closed action contract together with its typed continuation.
+The parameters of a leaf include the specification's ghost and a separating frame. -/
+inductive OpInstance (Sg : Specs I) (𝓔 : EffAlg I) (μ : Mode) (f : S.EOp) :
+    {Γ : Ctx S} → {l : S.LTy} → LTyR I Γ l → Tm S .pure Γ (S.esrc f) →
+    RTm I (S.etrg f :: Γ) l .reg → Assn I Γ → Prop
+  | plain {Γ : Ctx S} {l : S.LTy} {L : LTyR I Γ l} {v : Tm S .pure Γ (S.esrc f)}
+      {r : RTm I (S.etrg f :: Γ) l .reg} {ε : 𝓔.E Γ} (e : Tm S .pure Γ (Sg.sp f).G)
+      (F : Assn I Γ) :
+      On Sg 𝓔 Regular (.reg μ L.wk r (((Sg.sp f).postAt v e).star F.wk) (𝓔.wk ε)) →
+      OpInstance Sg 𝓔 μ f L v r (((Sg.sp f).preAt v e).star F)
+  | fresh {Γ : Ctx S} {l : S.LTy} {L : LTyR I Γ l} {v : Tm S .pure Γ (S.esrc f)}
+      {r : RTm I (S.etrg f :: Γ) l .reg} {ε : 𝓔.E Γ} (e : Tm S .pure Γ (Sg.sp f).G)
+      (F : Assn I Γ) :
+      Sg.fresh f →
+      On Sg 𝓔 Regular (.reg μ L.wk r ((((Sg.sp f).postAt v e).star F.wk).and Assn.fresh) (𝓔.wk ε)) →
+      OpInstance Sg 𝓔 μ f L v r (((Sg.sp f).preAt v e).star F)
+  | ex {Γ : Ctx S} {l : S.LTy} {L : LTyR I Γ l} {v : Tm S .pure Γ (S.esrc f)}
+      {r : RTm I (S.etrg f :: Γ) l .reg} {A : S.Ty} {Q : Assn I (A :: Γ)} :
+      OpInstance Sg 𝓔 μ f L.wk v.wk (r.ren Ren.wk.lift) Q →
+      OpInstance Sg 𝓔 μ f L v r Q.ex
 
 end SSA.BaseStructure

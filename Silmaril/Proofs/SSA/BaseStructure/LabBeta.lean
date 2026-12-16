@@ -72,25 +72,15 @@ theorem pair_typing (s : Structural 𝓔) {k' : S.LTy} {t : RTm I Γ l (.lab k)}
     On Sg 𝓔 Regular (.lab μ L t M) ∧ On Sg 𝓔 Regular (.lab μ L u M') :=
   gen_pair regular_rules (regular_gen s h)
 
-theorem labBeta_wk {t u : RTm I Γ l (.lab k)} (h : LabBeta μ t u) (A : S.Ty) :
-    LabBeta μ (t.wk (A := A)) u.wk := by
+theorem labBeta_wk {t u : RTm I Γ l (.lab k)} (h : LabBeta t u) (A : S.Ty) :
+    LabBeta (t.wk (A := A)) u.wk := by
   cases h with
   | fst => exact .fst _ _
   | snd => exact .snd _ _
   | slet => rw [ssubst_wk]; exact .slet _ _
   | fix => rw [ssubst_wk]; exact .fix _ _
 
-private theorem unfold_fix (s : Structural 𝓔) {k' : S.LTy} {K : LTyR I Γ k'}
-    {t : RTm I Γ l (.lab k')} {u : RTm I Γ (.prod k' k) (.lab k)}
-    (ht : On Sg 𝓔 Regular (.lab .part L t K))
-    (hu : On Sg 𝓔 Regular (.lab .part (.prod K M) u M)) :
-    Der Sg 𝓔 (.lab .part L (u.ssubst (.pair t (.fix t u))) M) := by
-  have hp : On Sg 𝓔 Regular (.lab .part L (.pair t (.fix t u)) (.prod K M)) :=
-    .pair (by unfold Regular; decide) ht (.fix (by unfold Regular; decide) ht hu)
-  exact ssubst_lab s.values s.frame s.sequencing s.represents (regular_scoped hu)
-    (Mode.Below.refl _) (regular_insert hp trivial)
-
-theorem labBeta_step (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta μ t u)
+theorem labBeta_step (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta t u)
     {c : Rule} (hc : c.isStr = false) {μ₀ : Mode} (hm : Mode.Below μ μ₀)
     (h : Step Sg 𝓔 (On Sg 𝓔 Regular) c (.lab μ₀ L t M)) : Der Sg 𝓔 (.lab μ L u M) := by
   cases b with
@@ -105,15 +95,22 @@ theorem labBeta_step (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabB
     exact toMode_lab (ssubst_lab s.values s.frame s.sequencing s.represents (regular_scoped hu)
       (Mode.Below.refl _) (regular_insert ht trivial)) hm
   | fix t u =>
-    rcases fix_inv hc h with ⟨_, K, ht, hu⟩ | ⟨_, O, K, M₀, ρ, hρ, _, rfl, ht, hu⟩
-    · exact unfold_fix s ht hu
-    · have hb : On Sg 𝓔 Regular (.lab .part (.prod K M₀.ex) u M₀.ex) :=
-        .exLab (regular_rules _ rfl) (.narrowLab (regular_rules _ rfl)
-          (.forgetLab (regular_rules _ rfl) hu) (.prod (SubD.refl _) (SubD.ex_wk_lower ρ hρ M₀)))
-      exact unfold_fix s (.forgetLab (regular_rules _ rfl) ht) hb
+    rcases fix_inv hc h with ⟨rfl, K, ht, hu⟩ | ⟨rfl, O, K, M₀, ρ, hρ, hwf, rfl, ht, hu⟩
+    · have hp : On Sg 𝓔 Regular (.lab .part L (.pair t (.fix t u)) (.prod K M)) :=
+        .pair (by unfold Regular; decide) ht (.fix (by unfold Regular; decide) ht hu)
+      exact toMode_lab (ssubst_lab s.values s.frame s.sequencing s.represents (regular_scoped hu)
+        (Mode.Below.refl _) (regular_insert hp trivial)) hm
+    · -- Close the variant in the body. The original loop already has that existential type.
+      have hb : On Sg 𝓔 Regular (.lab .tot (.prod K M₀.ex) u M₀.ex) :=
+        .exLab (regular_rules _ rfl) (.narrowLab (regular_rules _ rfl) hu
+          (.prod (SubD.refl _) (SubD.ex_wk_lower ρ hρ M₀)))
+      have hp : On Sg 𝓔 Regular (.lab .tot L (.pair t (.fix t u)) (.prod K M₀.ex)) :=
+        .pair (by unfold Regular; decide) ht (.fixTotal (by unfold Regular; decide) ρ hρ hwf ht hu)
+      exact toMode_lab (ssubst_lab s.values s.frame s.sequencing s.represents (regular_scoped hb)
+        (Mode.Below.refl _) (regular_insert hp trivial)) hm
 
 /-- Label β preserves the type through intersections, existential closure and subtyping. -/
-theorem lab_beta (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta μ t u)
+theorem lab_beta (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta t u)
     (h : On Sg 𝓔 Regular (.lab μ L t M)) : Der Sg 𝓔 (.lab μ L u M) := by
   have gen : GenLab Sg Regular (On Sg 𝓔 Regular) μ L t M := regular_gen s h
   clear h
@@ -124,7 +121,7 @@ theorem lab_beta (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta 
   | ex _ hM ih => exact .subLab (.exLab (ih (labBeta_wk b _))) hM
 
 /-- Each corresponding base equation needs only the typing of its left side. -/
-theorem lab_beta_eq (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta .part t u)
+theorem lab_beta_eq (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta t u)
     (h : On Sg 𝓔 Regular (.lab .part L t M)) : Der Sg 𝓔 (.eqLab L t u M) := by
   have hu := lab_beta s b h
   cases b with
@@ -133,4 +130,11 @@ theorem lab_beta_eq (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBe
   | slet => exact .stoupBetaLab (toDer h) hu
   | fix => exact .fixBeta (toDer h) hu
 
+/-- In the pinned judgment one unfolding preserves totality without transitivity
+of the variant order. This strengthens §1.8 for the restricted derivations. -/
+theorem fix_beta_total (s : Structural 𝓔) {k' : S.LTy}
+    {t : RTm I Γ l (.lab k')} {u : RTm I Γ (.prod k' k) (.lab k)}
+    (h : On Sg 𝓔 Regular (.lab .tot L (.fix t u) M)) :
+    Der Sg 𝓔 (.lab .tot L (u.ssubst (.pair t (.fix t u))) M) :=
+  lab_beta s (.fix t u) h
 end SSA.BaseStructure.Proofs

@@ -139,10 +139,10 @@ theorem op_inv (hc : c.isStr = false) {f : S.EOp} {v : Tm S .pure Γ (S.esrc f)}
     {r : RTm I (S.etrg f :: Γ) l .reg} {P : Assn I Γ} {ε : 𝓔.E Γ}
     (h : Step Sg 𝓔 X c (.reg μ L (.op f v r) P ε)) :
     ∃ (e : Tm S .pure Γ (Sg.sp f).G) (F : Assn I Γ) (ε₀ : 𝓔.E Γ),
-      P = (((Sg.sp f).preAt v e)).star F ∧ ε = 𝓔.seq (𝓔.act f v) ε₀ ∧
-      (X (.reg μ L.wk r ((((Sg.sp f).postAt v e)).star F.wk) (𝓔.wk ε₀)) ∨
+      P = ((Sg.sp f).preAt v e).star F ∧ ε = 𝓔.seq (𝓔.act f v) ε₀ ∧
+      (X (.reg μ L.wk r (((Sg.sp f).postAt v e).star F.wk) (𝓔.wk ε₀)) ∨
         (Sg.fresh f ∧ X (.reg μ L.wk r
-          (((((Sg.sp f).postAt v e)).star F.wk).and Assn.fresh) (𝓔.wk ε₀)))) := by
+          ((((Sg.sp f).postAt v e).star F.wk).and Assn.fresh) (𝓔.wk ε₀)))) := by
   cases h with
   | op v e h => exact ⟨e, _, _, rfl, rfl, .inl h⟩
   | opFresh v e hf h => exact ⟨e, _, _, rfl, rfl, .inr ⟨hf, h⟩⟩

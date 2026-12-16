@@ -16,6 +16,7 @@ import Silmaril.Proofs.SSA.BaseStructure.Inv
 import Silmaril.Proofs.SSA.BaseStructure.RegBeta
 import Silmaril.Proofs.SSA.BaseStructure.LabBeta
 import Silmaril.Proofs.SSA.BaseStructure.Arrow
+import Silmaril.Proofs.SSA.BaseStructure.Action
 
 /-!
 # Base structural metatheory
@@ -646,10 +647,10 @@ theorem op_inv (hc : c.isStr = false) {f : S.EOp} {v : Tm S .pure Γ (S.esrc f)}
     {r : RTm I (S.etrg f :: Γ) l .reg} {P : Assn I Γ} {ε : 𝓔.E Γ}
     (h : Step Sg 𝓔 X c (.reg μ L (.op f v r) P ε)) :
     ∃ (e : Tm S .pure Γ (Sg.sp f).G) (F : Assn I Γ) (ε₀ : 𝓔.E Γ),
-      P = (((Sg.sp f).preAt v e)).star F ∧ ε = 𝓔.seq (𝓔.act f v) ε₀ ∧
-      (X (.reg μ L.wk r ((((Sg.sp f).postAt v e)).star F.wk) (𝓔.wk ε₀)) ∨
+      P = ((Sg.sp f).preAt v e).star F ∧ ε = 𝓔.seq (𝓔.act f v) ε₀ ∧
+      (X (.reg μ L.wk r (((Sg.sp f).postAt v e).star F.wk) (𝓔.wk ε₀)) ∨
         (Sg.fresh f ∧ X (.reg μ L.wk r
-          (((((Sg.sp f).postAt v e)).star F.wk).and Assn.fresh) (𝓔.wk ε₀)))) :=
+          ((((Sg.sp f).postAt v e).star F.wk).and Assn.fresh) (𝓔.wk ε₀)))) :=
   Proofs.op_inv hc h
 
 /-! ## Region β contractions -/
@@ -737,24 +738,32 @@ theorem pair_typing (s : Structural 𝓔) {k' : S.LTy} {t : RTm I Γ l (.lab k)}
     On Sg 𝓔 Regular (.lab μ L t M) ∧ On Sg 𝓔 Regular (.lab μ L u M') :=
   Proofs.pair_typing s h
 
-theorem labBeta_wk {t u : RTm I Γ l (.lab k)} (h : LabBeta μ t u) (A : S.Ty) :
-    LabBeta μ (t.wk (A := A)) u.wk :=
+theorem labBeta_wk {t u : RTm I Γ l (.lab k)} (h : LabBeta t u) (A : S.Ty) :
+    LabBeta (t.wk (A := A)) u.wk :=
   Proofs.labBeta_wk h A
 
-theorem labBeta_step (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta μ t u)
+theorem labBeta_step (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta t u)
     {c : Rule} (hc : c.isStr = false) {μ₀ : Mode} (hm : Mode.Below μ μ₀)
     (h : Step Sg 𝓔 (On Sg 𝓔 Regular) c (.lab μ₀ L t M)) : Der Sg 𝓔 (.lab μ L u M) :=
   Proofs.labBeta_step s b hc hm h
 
 /-- Label β preserves the type through intersections, existential closure and subtyping. -/
-theorem lab_beta (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta μ t u)
+theorem lab_beta (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta t u)
     (h : On Sg 𝓔 Regular (.lab μ L t M)) : Der Sg 𝓔 (.lab μ L u M) :=
   Proofs.lab_beta s b h
 
 /-- Each corresponding base equation needs only the typing of its left side. -/
-theorem lab_beta_eq (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta .part t u)
+theorem lab_beta_eq (s : Structural 𝓔) {t u : RTm I Γ l (.lab k)} (b : LabBeta t u)
     (h : On Sg 𝓔 Regular (.lab .part L t M)) : Der Sg 𝓔 (.eqLab L t u M) :=
   Proofs.lab_beta_eq s b h
+
+/-- In the pinned judgment one unfolding preserves totality without transitivity
+of the variant order. This strengthens §1.8 for the restricted derivations. -/
+theorem fix_beta_total (s : Structural 𝓔) {k' : S.LTy}
+    {t : RTm I Γ l (.lab k')} {u : RTm I Γ (.prod k' k) (.lab k)}
+    (h : On Sg 𝓔 Regular (.lab .tot L (.fix t u) M)) :
+    Der Sg 𝓔 (.lab .tot L (u.ssubst (.pair t (.fix t u))) M) :=
+  Proofs.fix_beta_total s h
 
 /-! ## Function β and effect bounds -/
 
@@ -780,5 +789,17 @@ theorem arr_beta_eq (s : Structural 𝓔) (z : ArrowBounds 𝓔)
     (h : On Sg 𝓔 Regular (.reg .part L (.app (.lam r) v) P ε)) :
     Der Sg 𝓔 (.eqReg L (.app (.lam r) v) (r.subst₁ v) P) :=
   Proofs.arr_beta_eq s z h
+
+/-! ## Finite disjunction for action generation -/
+
+variable {μ : Mode} {l : S.LTy} {L : LTyR I Γ l} {P : Assn I Γ} {ε : 𝓔.E Γ}
+
+/-- The finite disjunction in §1.7. The empty list covers only impossible states. -/
+theorem op_generation (g : EffectSubst 𝓔) (o : OrderLaws 𝓔) (fr : FrameLaw 𝓔)
+    (a : ThenLaws 𝓔) (rep : Represents 𝓔) {f : S.EOp} {v : Tm S .pure Γ (S.esrc f)}
+    {r : RTm I (S.etrg f :: Γ) l .reg} (h : On Sg 𝓔 Regular (.reg μ L (.op f v r) P ε)) :
+    ∃ qs : List (Assn I Γ), (∀ Q ∈ qs, OpInstance Sg 𝓔 μ f L v r Q) ∧
+      (∀ γ w, w ∈ P.sat γ → ∃ Q ∈ qs, w ∈ Q.sat γ) :=
+  Proofs.op_generation g o fr a rep h
 
 end SSA.BaseStructure
