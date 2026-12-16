@@ -27,4 +27,14 @@ abbrev SlotMap.tag (i : s.Index) : Tag F := fromFin F ((s.toFin i).cast m.count_
 @[simp] theorem SlotMap.index_tag (i : s.Index) : index F s (tag F s i) = i := by
   simp [index, tag, fromFin, toFin, Ordered.to_from, s.from_to]
 
+theorem SlotMap.tag_type (i : s.Index) : El F (tag F s i) = s.type i :=
+  (m.type_eq _).trans (congrArg s.type (index_tag F s i))
+
+/-- Transport the given dictionaries, without a new instance search. -/
+def SlotMap.atSlot {H : Type → Sort _} (data : ∀ t, H (El F t)) (i : s.Index) : H (s.type i) :=
+  tag_type F s i ▸ data (tag F s i)
+
+def SlotMap.atTag {H : Type → Sort _} (data : ∀ i, H (s.type i)) (t : Tag F) : H (El F t) :=
+  (m.type_eq t).symm ▸ data (index F s t)
+
 end Silmaril.ValueFamily
