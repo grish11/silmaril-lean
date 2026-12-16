@@ -74,7 +74,6 @@ def forms (P : FmlIn T Γ) (c d : CTm T Γ (.arr .unit) .reg) : List (CTm T Γ (
 abbrev closedOut (r : CTm T Γ (.arr .unit) .reg) :=
   (model ℤ).Mt.withSched.out (run (St.init (Tree.forget (r.den arg)))) full.1
 
-
 end
 
 end Silmaril.SSA.ThreadLaws.Nontermination
