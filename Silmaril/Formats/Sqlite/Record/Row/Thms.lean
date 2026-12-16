@@ -16,6 +16,12 @@ theorem RawValue.toResult_blob? (enc : SQLite.Relational.TextEncoding) (v : RawV
   cases v <;> try rfl
   simp only [toResult, SQLite.Relational.SqlValue.ofRealBits]; split <;> rfl
 
+theorem RawValue.result_text {enc : SQLite.Relational.TextEncoding} {v : RawValue}
+    {t : SQLite.Relational.Text} (h : v.toResult enc = .text t) : t.encoding = enc := by
+  cases v <;> simp only [toResult, SQLite.Relational.SqlValue.ofRealBits] at h
+  all_goals (try split at h) <;> cases h
+  rfl
+
 namespace Row
 
 variable (enc : File.TextEncoding) (s : Wire.RecordSnapshot)
@@ -41,6 +47,17 @@ theorem reads_result (encoding : SQLite.Relational.TextEncoding) (xs : List SQLi
     Sources.Reads (result? encoding) s xs ↔
       (s.value.rawValues?.map fun vs => vs.toList.map (RawValue.toResult encoding)) = some xs := by
   rw [Sources.reads_iff, show Blob.bytes s = s.data from rfl, result?, raw?_data]
+
+/-- All TEXT entries in one result spelling use the selected encoding. -/
+theorem Result.text_encoding {e : SQLite.Relational.TextEncoding} {r : Result e} {b : Blob}
+    {t : SQLite.Relational.Text} (h : Blob.IsImage r b) (mem : .text t ∈ r.value) : t.encoding = e := by
+  obtain ⟨xs, _, eq⟩ := Option.map_eq_some_iff.mp (show result? e b.out = some r.value from h)
+  obtain ⟨_, _, hv⟩ := List.mem_map.mp (eq.symm ▸ mem)
+  exact RawValue.result_text hv
+
+theorem Result.noImage_of_text {e : SQLite.Relational.TextEncoding} {r : Result e}
+    {t : SQLite.Relational.Text} (mem : .text t ∈ r.value) (ne : t.encoding ≠ e) : Blob.NoImage r :=
+  ⟨fun _ h => ne (text_encoding h mem)⟩
 
 end Row
 end Silmaril.Formats.Sqlite.Record

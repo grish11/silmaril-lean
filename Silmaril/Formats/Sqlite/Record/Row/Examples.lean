@@ -60,6 +60,9 @@ example : ¬ Nonempty (Blob.DynSized (Row.Result .utf8)) := by
 example : Sources.Reads (Row.result? .utf8) zeroRow [.integer 0] :=
   Sources.reads_sources zeroRow ⟨⟨_, hshort⟩⟩
 
+example : Blob.NoImage (⟨[.text ⟨.utf16be, .empty⟩]⟩ : Row.Result .utf8) :=
+  Row.Result.noImage_of_text (t := ⟨.utf16be, .empty⟩) (by simp) (by decide)
+
 example : ¬ Valid Wire.RecordSnapshot (Blob.ofBytes ⟨#[2, 10]⟩) := by
   rw [Snapshot.valid_iff]
   decide +kernel
