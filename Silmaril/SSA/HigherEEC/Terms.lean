@@ -55,6 +55,10 @@ inductive Term {S : Sig} (K : Constants S) : Value S.Base → Value S.Base → T
   | inlC {X P Q} : Term K X (.hom P (.sum P Q))
   | inrC {X P Q} : Term K X (.hom Q (.sum P Q))
   | empty {X Q} : Term K X (.hom .empty Q)
+  | mapRet {X} (p q : Ports S.Base) :
+      Term K (.prod X p.payload) q.payload → Term K X (.hom p.returns q.returns)
+  | mapLab {X} (p q : Ports S.Base) :
+      Term K (.prod X p.payload) q.payload → Term K X (.hom q.labels p.labels)
   | iter {X} (p q : Ports S.Base) :
       Term K X (.hom p.returns (.sum q.returns p.returns)) → Term K X (.hom p.returns q.returns)
   | fix {X} (p q : Ports S.Base) :
