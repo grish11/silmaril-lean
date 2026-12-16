@@ -92,16 +92,18 @@ private theorem unbounded (h : ∀ n, ∃ c, Run (replay xs) a 0 c n) : Forever 
       obtain ⟨rfl, rfl⟩ := Step.deterministic deterministic step other
       exact ⟨_, _, by omega, tail⟩
 
+theorem productive_of_reaches (h : ∀ n, ∃ c, Run (replay xs) a 0 c n) : Productive xs a := by
+  obtain ⟨c, m, hc, hm, path⟩ := unbounded h
+  refine ⟨c, m, hc, hm, path, ?_⟩
+  intro n
+  obtain ⟨_, run⟩ := h n
+  obtain ⟨l, _, hit⟩ := along run path 0 hc hm
+  exact ⟨l, hit⟩
+
 theorem productive_iff : (∀ n, Consumes xs env r n) ↔ Productive xs (startRegion env r.expand) := by
   simp only [consumes_iff]
   constructor
-  · intro h
-    obtain ⟨c, m, hc, hm, path⟩ := unbounded h
-    refine ⟨c, m, hc, hm, path, ?_⟩
-    intro n
-    obtain ⟨_, run⟩ := h n
-    obtain ⟨l, _, hit⟩ := along run path 0 hc hm
-    exact ⟨l, hit⟩
+  · exact productive_of_reaches
   · rintro ⟨c, m, hc, hm, path, hits⟩ n
     have reach (l : Nat) : Run (replay xs) (c 0) (m 0) (c l) (m l) := by
       induction l with
