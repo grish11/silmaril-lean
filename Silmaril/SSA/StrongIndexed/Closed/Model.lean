@@ -9,7 +9,7 @@ import Silmaril.Proofs.SSA.StrongIndexed.Closed.Contexts
 
 The computation objects are Mathlib Eilenberg–Moore algebras. Composition
 is contextual composition transported through the equalizer representation.
-The two ordinary colimit assumptions are used for copowers and sums.
+Ordinary coequalizers supply both copowers and sums.
 -/
 
 @[expose] public section
@@ -38,7 +38,8 @@ noncomputable def ordinary (f : P ⟶ Q) : 𝟙_ V ⟶ hom P Q :=
   simp [ordinary, decode_comp]
 
 variable [Distributive V] (T) [HasCoequalizers T.toMonad.Algebra]
-  [HasBinaryCoproducts T.toMonad.Algebra]
+
+attribute [local instance] binaryCoproducts
 
 /-- One-sided algebra model with free unit and terminal answer. -/
 @[implicit_reducible] noncomputable def model : Model V where

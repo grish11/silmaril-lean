@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.StrongIndexed.Closed.Copowers
 public import Mathlib.CategoryTheory.Monad.Limits
+import Silmaril.Proofs.SSA.StrongIndexed.Closed.Coproducts
 
 /-! # Contextual products and coproducts of algebras -/
 
@@ -39,7 +40,18 @@ def init (Γ : V) (Q : T.toMonad.Algebra) : Arr Γ (T.toMonad.free.obj Distribut
 theorem init_ext (f g : Arr Γ (T.toMonad.free.obj Distributive.zero) Q) : f = g :=
   (generators ..).injective (Distributive.abort_ext _ _)
 
+/-- Joint free generators, modulo the relations of the two summands. -/
+theorem binaryCoproducts (T : StrongMonad V) [HasCoequalizers T.toMonad.Algebra] :
+    HasBinaryCoproducts T.toMonad.Algebra :=
+  Proofs.binaryCoproducts T
+
 end Initial
+
+/-- One sufficient condition on the base and the underlying endofunctor. -/
+theorem coequalizersOfPreserves (T : StrongMonad V) [HasCoequalizers V]
+    [PreservesColimitsOfShape WalkingParallelPair T.toFunctor] :
+    HasCoequalizers T.toMonad.Algebra :=
+  ⟨fun D => Monad.forget_creates_colimits_of_monad_preserves D⟩
 
 section Products
 

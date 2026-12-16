@@ -21,7 +21,7 @@ theorem action_assoc (P : T.toMonad.Algebra) :
     ← Functor.map_comp_assoc T.toFunctor (unitIso P).inv, Iso.inv_hom_id,
     T.map_id, Category.id_comp]
 
-variable [Distributive V] [HasCoequalizers T.toMonad.Algebra] [HasBinaryCoproducts T.toMonad.Algebra]
+variable [Distributive V] [HasCoequalizers T.toMonad.Algebra]
 
 theorem evaluate_hom (w : Γ ⟶ hom P Q) :
     evaluate (model T) w ≫ (unitIso Q).hom = Γ ◁ (unitIso P).hom ≫ (decode P Q Γ w).val := by

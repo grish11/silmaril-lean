@@ -9,7 +9,7 @@ import Silmaril.Proofs.SSA.StrongIndexed.Closed.Comparison
 
 New solution of Neel Krishnaswami's *ssa-v2*, `notes/proofs.md` §8.10
 and §10 item 1 under ordinary categorical hypotheses. The algebra
-category needs binary coproducts and coequalizers. Enrichment and the
+category needs coequalizers. Enrichment and the
 contextual universal properties are constructed here.
 -/
 
@@ -27,7 +27,7 @@ variable {V : Type (max u v)} [Category.{v} V] [CartesianMonoidalCategory V]
 
 section Algebras
 
-variable (T : StrongMonad V) [HasCoequalizers T.toMonad.Algebra] [HasBinaryCoproducts T.toMonad.Algebra]
+variable (T : StrongMonad V) [HasCoequalizers T.toMonad.Algebra]
 
 /-- Transport the given operations along the free generator isomorphism. -/
 noncomputable def actions : Actions (model T) T where
@@ -53,7 +53,7 @@ noncomputable def freeIso (A : V) : T.toMonad.free.obj A ≅ copower A (one T) :
 
 end Algebras
 
-variable (L : StrongElgotMonad V) [HasCoequalizers L.toMonad.Algebra] [HasBinaryCoproducts L.toMonad.Algebra]
+variable (L : StrongElgotMonad V) [HasCoequalizers L.toMonad.Algebra]
 
 /-- The algebra category paired with its dual, with both induced iterators. -/
 noncomputable abbrev elgotModel := realize L (actions L.toStrongMonad) (hasFree L.toStrongMonad)
