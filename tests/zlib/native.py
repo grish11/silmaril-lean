@@ -102,7 +102,7 @@ def alternate_profiles(index, root, lean):
 def check(version, root):
     public_only = version == "1.3.1"
     scope = PUBLIC if public_only else PRIVATE
-    lean = [f"module\nimport {scope}.Defs\nmeta import {scope}.Defs\nnamespace {scope}"]
+    lean = [f"module\nimport {scope}.Defs\nimport Silmaril.Prelude.PointerMeta.Full\nmeta import {scope}.Defs\nnamespace {scope}"]
     if not public_only:
         lean.extend([f'#guard ZLIB_VERSION == "{version}"',
                      f'#guard archiveSha256 == "{PINS[version]}"',
@@ -131,6 +131,9 @@ def check(version, root):
                 lean.append(f"example : PointerDefault {name} := inferInstance")
 
         def reflected(name):
+            lean.append(f"example : PointerMeta.Full {name} ScalarABI.CScalar := by decide +kernel")
+            lean.append(f"example : PointerMeta.FullIn ScalarABI.Target.x86_64SysV "
+                        f"{name} ScalarABI.CScalar := by decide +kernel")
             lean.append(f"example : CReflect.CTypeLike {name} ScalarABI.CScalar := inferInstance")
             lean.append(f"example : CReflect.CTypeLikeIn ScalarABI.Target.x86_64SysV "
                         f"{name} ScalarABI.CScalar := inferInstance")

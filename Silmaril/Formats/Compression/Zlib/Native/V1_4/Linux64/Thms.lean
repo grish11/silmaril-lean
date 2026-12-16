@@ -28,4 +28,10 @@ theorem inflate_direct :
     (PointerMeta.fields inflate_state (0 : Fin 1)).direct.map Fin.val = [0, 10, 16, 22, 23, 30] :=
   by decide +kernel
 
+theorem deflate_metadata : PointerMeta.Full deflate_state ScalarABI.CScalar := by decide +kernel
+
+theorem inflate_metadata : PointerMeta.Full inflate_state ScalarABI.CScalar := by decide +kernel
+
+theorem gz_metadata : PointerMeta.Full gz_state ScalarABI.CScalar := by decide +kernel
+
 end Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64

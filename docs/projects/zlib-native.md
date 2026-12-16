@@ -60,6 +60,9 @@ The private header caches the derived pointer classification of `ct_data`
 so that looking up the three tree arrays in `deflate_state` stays within
 the default instance-search limit. The `ct_data_free` theorem checks the
 result. The pointer lists in the private Thms header are also kernel-checked.
+The `stream_metadata`, `deflate_metadata`, `inflate_metadata` and
+`gz_metadata` theorems certify agreement with the corresponding default
+typed layout down to each field.
 
 All 43 typedefs are included, counting aliases for records and enums.
 In addition to the public `zlib.h` declarations, `zconf.h` supplies the
@@ -123,7 +126,9 @@ ordered declarations and recursively classifies by-value storage. GCC and
 Clang compile static assertions against the original sources for sizes,
 alignments, offsets, compatible types and enum codes. The generated Lean
 consumer compares the same inventory with typed fields, geometry, names,
-codes and pointer metadata. These compiler comparisons are regression
+codes and pointer metadata. It also checks `CTypeLike`, `CTypeLikeIn`,
+`PointerMeta.Full` and `PointerMeta.FullIn` for every struct, union and
+enum in the inventory. These compiler comparisons are regression
 checks. Kernel-checked claims live in the two Thms headers. Axioms audits
 the imported native declarations, including generated instances.
 

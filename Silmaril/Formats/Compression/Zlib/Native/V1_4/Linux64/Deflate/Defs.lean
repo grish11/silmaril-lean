@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Compression.Zlib.Native.Defs
-public import Silmaril.Prelude.CEnum.Thms
+public import Silmaril.Prelude.CEnum.Reflection.Pointer
 public import Silmaril.Prelude.CUnion.Thms
 import Silmaril.Prelude.ByteStruct.Derive
 import Silmaril.Prelude.CEnum.Derive

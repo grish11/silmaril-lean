@@ -2,7 +2,6 @@ module
 
 import Silmaril.Formats.Compression.Zlib.Native.Thms
 import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Thms
-import Silmaril.Prelude.PointerMeta.Full
 meta import Silmaril.Formats.Compression.Zlib.Native.V1_4.Linux64.Defs
 
 namespace Silmaril.Formats.Compression.Zlib.Native
@@ -31,6 +30,7 @@ namespace V1_4.Linux64
 
 example : PointerMeta.Full ct_data ScalarABI.CScalar := ⟨by decide +kernel⟩
 example : PointerMeta.Full gzFile_s ScalarABI.CScalar := ⟨by decide +kernel⟩
+example : PointerFree inflate_mode := inferInstance
 example : HasConjLayoutTree gz_state ScalarABI.CScalar := inferInstance
 #check_failure (inferInstance : HasConjLayoutTree deflate_state ScalarABI.CScalar)
 
