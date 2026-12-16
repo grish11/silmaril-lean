@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Datatypes
-
 import Silmaril.Proofs.SSA.IndexedParallel.Datatypes
 import Silmaril.Proofs.SSA.IndexedParallel.Sequential
 

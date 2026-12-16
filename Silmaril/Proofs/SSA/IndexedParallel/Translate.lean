@@ -117,6 +117,10 @@ theorem quote_map (p : Profile) (σ : P ⟶ Q) (a : Expr P Γ β A) :
   | iter _ _ ih ik => exact congrArg₂ Term.iter ih ik
   | par _ _ ih ik => exact (congrArg₂ Term.par₂ ih ik).trans (map_par₂ σ _ _).symm
 
+theorem expand_slot (X : Fin k → τ) (i : Fin k) :
+    (Term.slot (p := p) (P := P) (Γ := Γ) β X i).expand = field β X i := by
+  simp only [Term.slot, Term.expand, expand_cast, field]
+
 theorem indexed_not_injective (P : InstrSig τ ε) (Γ : Ctx ν τ) (β : BoundCtx τ n) :
     ¬ Function.Injective (Term.expand : Term .indexed P Γ β unit → Expr P Γ β unit) := by
   intro h

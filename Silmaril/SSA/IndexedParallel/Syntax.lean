@@ -109,11 +109,15 @@ def quote (p : Profile) (a : Expr P Γ β A) : Term p P Γ β A := quoteDerivati
 
 def cast (h : A = B) (a : Term p P Γ β A) : Term p P Γ β B := h ▸ a
 
+/-- Access a bound field by its branch position in the flat scope. -/
+def slot (β : BoundCtx τ n) (X : Fin k → τ) (i : Fin k) : Term p P Γ (scope β X).2 (X i) :=
+  let j := fieldRef β X i
+  cast j.2 (.bv j.1)
+
 /-- Read field i of an evaluated tuple. The other fields are still computed. -/
 def get (s : Spelling p k) (X : Fin k → τ) (i : Fin k) (a : Term p P Γ β (result X)) :
     Term p P Γ β (X i) :=
-  let j := fieldRef β X i
-  .letTuple s X a (cast j.2 (.bv j.1))
+  .letTuple s X a (slot β X i)
 
 def relabelOp (σ : P ⟶ Q) (f : P.Instr) (a : Term p Q Γ β (instrSrc f)) :
     Term p Q Γ β (instrTrg f) :=

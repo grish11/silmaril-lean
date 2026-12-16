@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.IndexedParallel.Syntax
-
 public import Silmaril.SSA.IndexedParallel.Semantics
 
 /-! # Direct evaluation on the indexed syntax -/
