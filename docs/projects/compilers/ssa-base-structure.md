@@ -101,3 +101,44 @@ binders. `typing_noReplace` discharges this restriction for typings
 without equality-based effect changes. The inserted label may use
 `roInv`. We make no claim about cutting through `roInv` on the active
 stoup.
+
+## Generation (§1.7, S6)
+
+`Regular` excludes exactly `roInv`, `eqEffectReg` and `eqEffectLab`.
+`regular_iff_gen` characterizes its derivations. `generation` also
+accepts smaller rule sets containing the structural block. The proof
+eliminates frame and sequencing, then collects consequence, narrowing,
+mode change and sub-effect at the leaves. `OrderLaws` gives reflexivity,
+transitivity, restriction to stronger preconditions and the least effect.
+
+`GenReg` is a finite tree of disjunctions, existential quantifiers and
+bottom. Its leaves give an actual nonstructural `Step` with derivable
+premises, the mode and stoup comparisons, the precondition entailment
+and the effect bound. `GenLab` uses intersection and existential
+closure. An equation in `Gen` only exposes its final inference.
+`op_inv` recovers the ghost, frame and continuation effect, including
+the additional freshness hypothesis allowed by `opFresh`.
+`fix_inv` separates the partial and well-founded total premises.
+
+## Root β rules (§1.8, S7)
+
+`Structural` collects the preceding hypotheses and the two join
+inclusions. `heap_structural` and `heap_arrowBounds` prove the
+assumptions for the pinned heap table. Starting from a `Regular` typing,
+the following give ordinary `Ref.Der` typings and equations.
+
+| Rule | Preservation | Equation from the left typing alone |
+| --- | --- | --- |
+| let, product, both injections, region stoup-let | `reg_beta` keeps the effect | `reg_beta_eq` |
+| pair projections, label stoup-let, partial fix unfolding | `lab_beta` keeps the label type | `lab_beta_eq` |
+| jump to a lambda | `arr_beta` retains all requested predicates | `arr_beta_eq` |
+
+The jump compares meanings, so `arr_beta_exact` also asks that the
+comparison imply sub-effect at the current precondition. `ArrowBounds`
+supplies conjunction at a join and a weakened upper bound preserving
+predicates when hiding a variable. The heap table compares meanings
+directly. The fix proof uses the existential closure of the variant
+to obtain a partial loop invariant even for a total introduction.
+It makes no claim of totality for the unfolded term. These are root
+contractions, not unrestricted contextual rewriting or the other
+equality schemas mentioned in §8.3.
