@@ -107,3 +107,33 @@ than this comparison. The numerical machine has no Dvir–Kammar–Lahav
 segment structure. Their *A Denotational Approach to Release/Acquire
 Concurrency* (ESOP 2024) motivates the question in §9.5. These proofs
 do not identify the two semantics or establish their Absorb rule.
+
+## Program refinement and separation triples
+
+`Replay c h d k` requires reachable faults and may-divergence to transfer
+and each exit to have a matching run with identical result and private
+names. The embedding of the final implementation log into the specification
+log may depend on the run. This comparison is stronger about private
+names and faulting specifications than a fault-top order on nominal
+outcomes. `tracks_replay` applies to any common continuation and
+`replay_trans` composes the witnesses.
+
+`expand_step` and `eliminate_write` validate replacing two consecutive
+writes by the second, before any finitely supported continuation. Their
+premises are `AtLast` at the written key and the payload support condition
+above. `atLast_nonempty` constructs a well-formed example for any two
+different keys. `eliminate_not_exact` proves that with the same current
+location, even with no continuation and even with equal payloads,
+the shorter program **never** refines the longer one under `RefAt`.
+The writer can advance by one in the former, whereas it always advances
+by at least two in the latter.
+
+`replay_triple` and `replay_total` turn replay on each owned part
+into partial or total triples over **all** compatible frames. Both
+postconditions must have finite support. The implementation postcondition
+must include all stores tracking a specification post-state with the same
+result. Use `tracks_sc` for a current-heap postcondition. No visibility
+condition is needed on those fixed frames because the proof projects a
+safe implementation run to the owned part, applies the specification
+triple in the empty frame and keeps the original implementation frame.
+There is no inference that arbitrary cuts fit every new frame.

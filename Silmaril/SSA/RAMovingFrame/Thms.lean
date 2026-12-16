@@ -4,6 +4,9 @@ public import Silmaril.SSA.RAMovingFrame.Defs
 import Silmaril.Proofs.SSA.RAMovingFrame.Frozen
 import Silmaril.Proofs.SSA.RAMovingFrame.Nominal
 import Silmaril.Proofs.SSA.RAMovingFrame.Fixed
+import Silmaril.Proofs.SSA.RAMovingFrame.Boundary
+import Silmaril.Proofs.SSA.RAMovingFrame.Triple
+import Silmaril.Proofs.SSA.RAMovingFrame.Write
 import Silmaril.Proofs.SSA.RAMovingFrame.Along
 import Silmaril.Proofs.SSA.RAMovingFrame.Replay
 import Silmaril.Proofs.SSA.RAMovingFrame.Frames
@@ -225,5 +228,65 @@ theorem tracks_infs (vis : ∀ q, Visible C (E.frame q).val) (e : Tracks C h.val
     (safe : ¬ (raW A V).Faults c h) (inf : (raW A V).AInfs E D c h q) :
     (raW A V).AInfs E D c k q :=
   Proofs.SSA.RAMovingFrame.tracks_infs vis e safe inf
+
+/-! ## Eliminating an overwritten write -/
+
+variable {v b : V}
+
+/-- Store simulation gives representative-level program refinement. -/
+theorem tracks_replay {C : Clock A} (e : Tracks C h.val k.val) : Replay c h c k :=
+  Proofs.SSA.RAMovingFrame.tracks_replay e
+
+/-- Even when each run needs a different embedding, replays compose. -/
+theorem replay_trans {f : Tree (raSig A V).R X} (r : Replay c h d k) (s : Replay d k f l) :
+    Replay c h f l :=
+  Proofs.SSA.RAMovingFrame.replay_trans r s
+
+/-- The writer may insert a deleted write just before its retained message.
+Frames referring only to the original history are visible to this clock. -/
+theorem expand_step (hc : Tree.FinSupp A c) (cur : AtLast h.val τ x)
+    (names : supp (𝔸 := A) b ⊆ insert x (supp v))
+    (st : (raW A V).Step (storeThen τ x v c) h B d k) :
+    B = ∅ ∧ d = c ∧ ∃ n k₁ k₂,
+      (raW A V).Step (storeThen τ x b (storeThen τ x v c)) h ∅ (storeThen τ x v c) k₁ ∧
+      (raW A V).Step (storeThen τ x v c) k₁ ∅ c k₂ ∧ Tracks (gap x n) k.val k₂.val ∧
+      ∀ g, SeesOld x h.val g → Visible (gap x n) g :=
+  Proofs.SSA.RAMovingFrame.expand_step hc cur names st
+
+/-- Eliminate an overwritten write before any supported continuation, including a loop. -/
+theorem eliminate_write (hc : Tree.FinSupp A c) (cur : AtLast h.val τ x)
+    (names : supp (𝔸 := A) b ⊆ insert x (supp v)) :
+    Replay (storeThen τ x v c) h (storeThen τ x b (storeThen τ x v c)) h :=
+  Proofs.SSA.RAMovingFrame.eliminate_write hc cur names
+
+omit [Infinite A] in
+/-- Distinct keys suffice for a well-formed current singleton with arbitrary nominal payload. -/
+theorem atLast_nonempty (τ x : A) (ne : τ ≠ x) (v : V) :
+    ∃ h : WStore A V, AtLast h.val τ x :=
+  Proofs.SSA.RAMovingFrame.atLast_nonempty τ x ne v
+
+/-- Exact-store refinement fails even on a current history. A one-write run
+advances the view by one, whereas every two-write exit advances it by at least two. -/
+theorem eliminate_not_exact (cur : AtLast h.val τ x) (b v : V) :
+    ¬ (raW A V).RefAt (storeThen τ x v (Tree.ret ()))
+      (storeThen τ x b (storeThen τ x v (Tree.ret ()))) h :=
+  Proofs.SSA.RAMovingFrame.eliminate_not_exact cur b v
+
+variable {P : Set (WStore A V)} {Q R : Set (X × WStore A V)} {s t : Finset A}
+
+/-- Transport a separation triple from replays on owned parts. The postcondition
+may abstract the log. No visibility restriction on the external fixed frame. -/
+theorem replay_triple (r : ∀ h ∈ P, Replay c h d h)
+    (hq : Supports (↑s : Set A) Q) (hr : Supports (↑t : Set A) R)
+    (post : ∀ C z l m, Tracks C l.val m.val → (z, m) ∈ Q → (z, l) ∈ R)
+    (spec : (raW A V).Triple d P Q) : (raW A V).Triple c P R :=
+  Proofs.SSA.RAMovingFrame.replay_triple r hq hr post spec
+
+/-- Local replay also transports total correctness, including non-divergence. -/
+theorem replay_total (r : ∀ h ∈ P, Replay c h d h)
+    (hq : Supports (↑s : Set A) Q) (hr : Supports (↑t : Set A) R)
+    (post : ∀ C z l m, Tracks C l.val m.val → (z, m) ∈ Q → (z, l) ∈ R)
+    (spec : (raW A V).TripleTotal d P Q) : (raW A V).TripleTotal c P R :=
+  Proofs.SSA.RAMovingFrame.replay_total r hq hr post spec
 
 end Silmaril.SSA.RAMovingFrame
