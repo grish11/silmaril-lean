@@ -18,3 +18,8 @@ example : (Header.check? { source with pageSize := 2^32 - 1 }).isSome := by deci
 example : True := by
   fail_if_success have : HasLayout Header := inferInstance
   trivial
+
+example : PointerFree Header.Checked := inferInstance
+example : PointerMeta.Full Header.Checked ScalarABI.CScalar := inferInstance
+example (abi : ScalarABI.Target) : PointerMeta.FullIn abi Header.Checked ScalarABI.CScalar :=
+  inferInstance

@@ -49,13 +49,41 @@ example (h : Formats.Sqlite.File.Header.Raw.Validated) : Vector UInt8 20 :=
 example : PointerFree Formats.Sqlite.File.Header.Raw := Formats.Sqlite.File.Header.Raw.pointerFree
 ```
 
+## Width-checked entries
+
+The following optional topics use the same `Reflect.Defs`, `Reflect.Thms`
+and `Reflect.Pointers` imports.
+
+| Topic | Checked record | Fields | Size | Alignment on x86-64 System V / i386 System V / Win64 |
+| --- | --- | ---: | ---: | --- |
+| `Silmaril.Elf.CAbi.EntryHeader` | `Checked .program` | 8 | 56 | 8 / 4 / 8 |
+| `Silmaril.Elf.CAbi.EntryHeader` | `Checked .sectionHeader` | 10 | 64 | 8 / 4 / 8 |
+| `Silmaril.Formats.Sqlite.Wal.Header` | `Checked` | 8 | 32 | 1 / 1 / 1 |
+
+The source types have semantic shapes only. `EntryHeader.check?` uses
+each existing ELF64 field slice to check the range of the corresponding
+`Nat`. `Checked.value_eq` proves that every typed projection recovers
+the original number. No flags or type codes are reinterpreted.
+
+The [WAL](https://www.sqlite.org/fileformat.html#wal_file_format) source
+has seven fields, including a natural page size and a checksum pair.
+`Header.check?` checks the page size against the unsigned 32-bit range.
+The checked view splits the checksum into two words and uses packed
+placement. `Checked.read_eq` relates every projection to the existing
+big-endian reader, independently of the checksum input order.
+
+Both checks retain the original record in `raw`. Their `check?_iff`
+theorems concern representability only. Table extents, address validity,
+WAL length and checksum admission remain separate obligations.
+
 ## Independent checks
 
 On x86-64 Linux with GCC, Clang, `elf.h` and Python's `sqlite3`, run
 `tests/formats/header-reflection/check.sh /path/to/libsqlite3.so`.
 The script builds the Lean checks with warnings fatal, audits transitive
 axioms, creates an ELF32 object and a SQLite database with 65536-byte
-pages, then reads the main headers. Both compilers check C11 assertions
+pages, and reads the database and WAL headers. It also reads the main ELF
+headers and one ELF64 entry of each kind. Both compilers check C11 assertions
 generated from the Lean layouts against the system header. The script
 accepts a local library. For reproducible input, use the [pinned
 libsqlite3.so fixture](elf-header-images.md). These external observations

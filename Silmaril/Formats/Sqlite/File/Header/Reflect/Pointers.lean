@@ -19,18 +19,11 @@ instance : PointerMeta.Children Validated where
 theorem pointerFree : PointerFree Raw := by decide +kernel
 theorem Validated.pointerFree : PointerFree Validated := by decide +kernel
 
-open ScalarABI (CScalar Target)
+instance fullIn (abi : ScalarABI.Target) : PointerMeta.FullIn abi Raw ScalarABI.CScalar := by
+  cases abi <;> decide +kernel
 
-instance (abi : Target) : PointerMeta.FullIn abi Raw CScalar where
-  agrees := by cases abi <;> decide +kernel
-
-instance : PointerMeta.Full Raw CScalar :=
-  ⟨PointerMeta.FullIn.agrees (abi := Target.x86_64SysV) (T := Raw)⟩
-
-instance (abi : Target) : PointerMeta.FullIn abi Validated CScalar where
-  agrees := by cases abi <;> decide +kernel
-
-instance : PointerMeta.Full Validated CScalar :=
-  ⟨PointerMeta.FullIn.agrees (abi := Target.x86_64SysV) (T := Validated)⟩
+instance Validated.fullIn (abi : ScalarABI.Target) :
+    PointerMeta.FullIn abi Validated ScalarABI.CScalar := by
+  cases abi <;> decide +kernel
 
 end Silmaril.Formats.Sqlite.File.Header.Raw

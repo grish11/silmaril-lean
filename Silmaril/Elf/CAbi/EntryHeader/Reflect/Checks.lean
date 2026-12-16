@@ -22,3 +22,13 @@ example : True := by
   fail_if_success have : HasLayout Program.Elf64_Phdr := inferInstance
   fail_if_success have : HasLayout Section.Elf64_Shdr := inferInstance
   trivial
+
+example : PointerFree (Checked .program) := inferInstance
+example : PointerMeta.Full (Checked .program) ScalarABI.CScalar := inferInstance
+example (abi : ScalarABI.Target) : PointerMeta.FullIn abi (Checked .program) ScalarABI.CScalar :=
+  inferInstance
+
+example : PointerFree (Checked .sectionHeader) := inferInstance
+example : PointerMeta.Full (Checked .sectionHeader) ScalarABI.CScalar := inferInstance
+example (abi : ScalarABI.Target) : PointerMeta.FullIn abi (Checked .sectionHeader) ScalarABI.CScalar :=
+  inferInstance

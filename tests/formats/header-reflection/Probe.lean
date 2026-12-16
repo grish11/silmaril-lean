@@ -5,7 +5,12 @@ meta import Silmaril.Elf.CAbi.Header.Reflect.Thms
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Thms
 meta import Silmaril.Formats.Sqlite.File.Header.Reflect.Thms
 
-/-! Read the main headers only. Print C11 assertions for the local <elf.h>. -/
+import Silmaril.Elf.CAbi.EntryHeader.Reflect.Thms
+meta import Silmaril.Elf.CAbi.EntryHeader.Reflect.Thms
+import Silmaril.Formats.Sqlite.Wal.Header.Reflect.Thms
+meta import Silmaril.Formats.Sqlite.Wal.Header.Reflect.Thms
+
+/-! Read header bytes only. Print C11 assertions for the local <elf.h>. -/
 
 open Silmaril Elf.CAbi.Header
 
@@ -50,18 +55,51 @@ private def checkDatabase (path : String) : IO Unit := do
       h.raw.value .userVersion == 0x01020304 do
     throw (IO.userError "SQLite test database values differ")
 
-private def emit (name : String) (l : CLayout.Layout 14) : IO Unit := do
+open Elf.CAbi EntryHeader in
+private def checkEntry (k : Kind) (path : String) : IO Unit := do
+  let b ← prefixBytes path k.record.defaultLayout.size
+  let bytes := b.data.toList.map UInt8.toBitVec
+  let raw : Option k.Source := match k with
+    | .program => Program.readRawList bytes 0
+    | .sectionHeader => Section.readRawList bytes 0
+  let some h := raw.bind (check? k) | throw (IO.userError "cannot decode ELF table entry")
+  for i in List.finRange k.fields.count do
+    let f := k.fields.fromFin i
+    let p := (CReflect.bindingOf (Checked k)).field (0 : Fin 1) f
+    let n := Word.toNat (k.wide f) (h.getField f)
+    unless readLE b p.offset p.node.layout.size == some n do
+      throw (IO.userError s!"ELF slot mismatch at {k.fields.name f}")
+
+open Formats.Sqlite.Wal in
+private def checkWal (path : String) : IO Unit := do
+  let b ← prefixBytes path 32
+  let some h := (Header.read b).check? | throw (IO.userError "WAL page size overflow")
+  unless headerOk b h.raw && h.getField .pageSize == 65536 do
+    throw (IO.userError "SQLite test WAL header mismatch")
+  for w in Header.Word.all do
+    let p := (CReflect.bindingOf Header.Checked).field (0 : Fin 1) w
+    unless h.getField w == be32 b p.offset do throw (IO.userError "WAL word mismatch")
+
+private def emit (name : String) (slots : CReflect.Slots) (l : CLayout.Layout slots.count) :
+    IO Unit := do
   IO.println s!"_Static_assert(sizeof({name}) == {l.size}, \"size\");"
   IO.println s!"_Static_assert(_Alignof({name}) == {l.alignment}, \"alignment\");"
-  for f in Field.all do
-    let s := (l.row f.position).span
-    IO.println s!"_Static_assert(offsetof({name}, {f.label}) == {s.start}, \"offset\");"
-    IO.println s!"_Static_assert(sizeof((({name} *)0)->{f.label}) == {s.length}, \"width\");"
+  for i in List.finRange slots.count do
+    let label := slots.name (slots.fromFin i)
+    let s := (l.row i).span
+    IO.println s!"_Static_assert(offsetof({name}, {label}) == {s.start}, \"offset\");"
+    IO.println s!"_Static_assert(sizeof((({name} *)0)->{label}) == {s.length}, \"width\");"
 
+open Elf.CAbi.EntryHeader in
 public def main (args : List String) : IO Unit := do
-  let [obj, lib, db] := args | throw (IO.userError "expected ELF32 object, ELF64 library, database")
-  checkElf obj lib
-  checkDatabase db
+  let [lib, dir] := args | throw (IO.userError "expected library and fixture directory")
+  checkElf (dir ++ "/rel.o") lib
+  checkDatabase (dir ++ "/db")
+  checkEntry .program (dir ++ "/ph")
+  checkEntry .sectionHeader (dir ++ "/sh")
+  checkWal (dir ++ "/wal")
   IO.println "#include <stddef.h>\n#include <elf.h>"
-  emit "Elf32_Ehdr" (Field.record UInt32).defaultLayout
-  emit "Elf64_Ehdr" (Field.record UInt64).defaultLayout
+  emit "Elf32_Ehdr" (Field.slots UInt32) (Field.record UInt32).defaultLayout
+  emit "Elf64_Ehdr" (Field.slots UInt64) (Field.record UInt64).defaultLayout
+  emit "Elf64_Phdr" Kind.program.slots Kind.program.record.defaultLayout
+  emit "Elf64_Shdr" Kind.sectionHeader.slots Kind.sectionHeader.record.defaultLayout

@@ -24,3 +24,13 @@ example : PointerMeta.direct Raw (0 : Fin 1) = [] ∧ PointerMeta.indirect Raw (
     PointerMeta.unknown Raw (0 : Fin 1) = [] := by decide +kernel
 example : PointerMeta.either Raw.Validated (0 : Fin 1) = [] ∧ PointerMeta.unknown Raw.Validated (0 : Fin 1) = [] :=
   by decide +kernel
+
+example : PointerFree Raw := inferInstance
+example : PointerMeta.Full Raw ScalarABI.CScalar := inferInstance
+example (abi : ScalarABI.Target) : PointerMeta.FullIn abi Raw ScalarABI.CScalar :=
+  inferInstance
+
+example : PointerFree Raw.Validated := inferInstance
+example : PointerMeta.Full Raw.Validated ScalarABI.CScalar := inferInstance
+example (abi : ScalarABI.Target) : PointerMeta.FullIn abi Raw.Validated ScalarABI.CScalar :=
+  inferInstance

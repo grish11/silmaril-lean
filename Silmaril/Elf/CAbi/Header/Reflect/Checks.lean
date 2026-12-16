@@ -39,3 +39,13 @@ example : PointerMeta.either Elf32_Ehdr (0 : Fin 1) = [] ∧ PointerMeta.unknown
 example : True := by
   fail_if_success have : Pointer ((StructLike.fields Elf64_Ehdr).type .e_entry) := inferInstance
   trivial
+
+example : PointerFree Elf32_Ehdr := inferInstance
+example : PointerMeta.Full Elf32_Ehdr ScalarABI.CScalar := inferInstance
+example (abi : ScalarABI.Target) : PointerMeta.FullIn abi Elf32_Ehdr ScalarABI.CScalar :=
+  inferInstance
+
+example : PointerFree Elf64_Ehdr := inferInstance
+example : PointerMeta.Full Elf64_Ehdr ScalarABI.CScalar := inferInstance
+example (abi : ScalarABI.Target) : PointerMeta.FullIn abi Elf64_Ehdr ScalarABI.CScalar :=
+  inferInstance
