@@ -75,8 +75,44 @@ The owner must be eligible throughout the wait (weak) or recurrently
 if the wait persists (strong). A persistent obligation would stabilize
 at a minimum rank with one owner, contradicting fairness. These are
 trace lemmas. Program proofs must establish the rank and eligibility
-conditions, including transfers at fork. There is no new separation
-logic for ghost obligations.
+conditions, including transfers at fork. The semantic CSL rules below
+work directly with the source resource-annotated steps.
+
+## Obligations in concurrent separation logic
+
+Import [`Silmaril.SSA.FairPools.CSL.Thms`](../../Silmaril/SSA/FairPools/CSL/Thms.lean).
+These new rules in `SSA.FairPools.CSL` address the proposed transfer
+of obligations at fork (§4.2). They use Krishnaswami’s
+`lean/SSA/Thread/PoolParts.lean`, `PoolSafe.lean` and
+`PoolClosed.lean`. The originals supply the separation algebra,
+resource-annotated thread steps, safety predicate `Machine.SafeD`,
+table agreement and preservation of `Pool.Good`.
+
+A `Duty M sem G n t c p` commits thread `t`, at continuation `c`
+with part `p`, to making goal `G` true. Check the duty beside **every**
+compatible environment in a good pool. A pending duty needs an
+eligible owner. An owner step must establish the goal or leave a
+smaller duty with a live thread. `Duty.live` excludes bottom, return
+and stop. The natural rank bounds owner turns and transfers. It
+does not bound time spent waiting for a turn.
+
+| Rule | What it establishes |
+| --- | --- |
+| `Execution.good` | Goodness is required initially and preserved at every turn, with separately recorded fresh and learnt names. |
+| `Owed.step`, `Owed.ready`, `Owed.eventual` | Competitors preserve the owner’s tree and part. A finite execution cannot run out of moves with a pending duty. Weak fairness of legal ghost steps forces eventual discharge. |
+| `Duty.base` | A framed machine action must admit a fresh result. Every possible split of the resulting state establishes the goal or leaves a duty in the continuation. |
+| `Duty.release` | Safety provides the held share and invariant resource. Agreement with the table makes release possible. Every release publishes the resource. |
+| `Duty.fork`, `Execution.fork_release` | Transfer the duty on the precise child part. For an immediate child release, identify both scheduled turns, the fresh id, the split of the parent part and the published resource. |
+| `Execution.acquire_strong` | Whenever the waiter still occupies its slot, require publication or a duty to publish. Strong fairness then gives acquisition despite contention. |
+| `Execution.acquire_weak` | One initial publication or duty suffices if other turns preserve publication once it occurs while this thread waits. |
+
+`Execution.acquired` records the old share, exact invariant resource,
+held share, resulting part and continuation. These are semantic
+judgments for closed, resource-annotated executions beside a fixed
+frame. Their fairness premise concerns admissible `Pool.Step` turns.
+They do not change the syntax of assertions or imply that arbitrary
+physical CAS fairness gives fairness of these turns. There is no
+completeness claim for unbounded or cyclic dependencies.
 
 ## CAS and propagation
 
@@ -163,4 +199,7 @@ lake env leanchecker --fresh Silmaril.SSA.FairPools.Thms
 lake build --wfail +Silmaril.SSA.FairPools.Spin.Thms
 make check CHECK_TARGETS=+Silmaril.SSA.FairPools.Spin.Thms
 lake env leanchecker --fresh Silmaril.SSA.FairPools.Spin.Thms
+lake build --wfail +Silmaril.SSA.FairPools.CSL.Thms
+make check CHECK_TARGETS=+Silmaril.SSA.FairPools.CSL.Thms
+lake env leanchecker --fresh Silmaril.SSA.FairPools.CSL.Thms
 ```
