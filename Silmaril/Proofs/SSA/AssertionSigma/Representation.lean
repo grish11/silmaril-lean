@@ -77,6 +77,8 @@ theorem graph_inter (f : X → Option Y) : PreservesInter B (may (graph f)) := b
   · rintro ⟨⟨y, h, u⟩, z, g, w⟩
     exact ⟨y, h, u, Option.some.inj (g.symm.trans h) ▸ w⟩
 
+section Topology
+
 variable [TopologicalSpace Y]
 
 theorem hull_opens (K : Set Y) : hull (opens Y) K = closure K := by
@@ -179,5 +181,68 @@ theorem powerset_partial_representation {Z : Type*} {G : Set Z → Set X} :
   have e : opens Z = Set.univ := Set.eq_univ_of_forall fun Q => isOpen_discrete Q
   rw [← e, partial_representation]
   exact ⟨fun ⟨f, h⟩ => ⟨f, h, fun _ g => partial_unique g h⟩, fun ⟨f, h, _⟩ => ⟨f, h⟩⟩
+
+/-- The domain is open and the partial function is continuous there:
+the inverse image of every open is already open in X. -/
+theorem open_partial_representation [TopologicalSpace X] [QuasiSober Y] [T0Space Y]
+    (h : ∀ U, IsOpen U → IsOpen (F U)) (j : PreservesUnions (opens Y) F)
+    (m : PreservesInter (opens Y) F) :
+    ∃! f : X → Option Y, Represents (opens Y) F (graph f) ∧
+      Observable (opens X) (opens Y) (graph f) := by
+  obtain ⟨f, e⟩ := partial_representation.mp ⟨j, m⟩
+  exact ⟨f, ⟨e, fun U u => (e U u) ▸ h U u⟩, fun _ a => partial_unique a.1 e⟩
+
+end Topology
+
+/-! The demonic reading on unrestricted sets. -/
+
+private theorem finite_basis (top : F Set.univ = Set.univ)
+    (meet : PreservesInter Set.univ F) (d : PreservesDirected F) (x : X) :
+    ∃ K : Set Y, K.Finite ∧ ∀ Q, x ∈ F Q ↔ K ⊆ Q := by
+  classical
+  let S := {K : Set Y | K.Finite}
+  have all : ⋃₀ S = Set.univ := Set.eq_univ_of_forall fun y => ⟨{y}, Set.finite_singleton _, rfl⟩
+  have dir : DirectedOn (· ⊆ ·) S :=
+    fun U u W w => ⟨U ∪ W, Set.Finite.union u w, Set.subset_union_left, Set.subset_union_right⟩
+  have hx : x ∈ ⋃₀ (F '' S) := by rw [← d S ⟨∅, Set.finite_empty⟩ dir, all, top]; trivial
+  obtain ⟨_, ⟨U, fin, rfl⟩, accept⟩ := hx
+  have ex : ∃ n, ∃ K : Set Y, K.Finite ∧ K.ncard = n ∧ x ∈ F K :=
+    ⟨_, U, fin, rfl, accept⟩
+  obtain ⟨K, fk, n, k⟩ := Nat.find_spec ex
+  refine ⟨K, fk, fun Q => ?_⟩
+  have law := meet K trivial Q trivial
+  constructor
+  · intro q
+    have t : x ∈ F (K ∩ Q) := law.symm ▸ (show x ∈ F K ∩ F Q from ⟨k, q⟩)
+    have min : K.ncard ≤ (K ∩ Q).ncard :=
+      n.le.trans (Nat.find_min' ex ⟨K ∩ Q, fk.inter_of_left _, rfl, t⟩)
+    rw [← Set.eq_of_subset_of_ncard_le Set.inter_subset_left min fk]
+    exact Set.inter_subset_right
+  · intro q
+    rw [Set.inter_eq_left.mpr q] at law
+    exact (law ▸ k).2
+
+/-- On powersets, preserving finite meets (including top) and directed
+joins characterizes demonic liberal choice among finitely many outcomes. -/
+theorem demonic_finite :
+    F Set.univ = Set.univ ∧ PreservesInter Set.univ F ∧ PreservesDirected F ↔
+      ∃ r : X → Set Y, (∀ x, (r x).Finite) ∧ F = liberal r := by
+  constructor
+  · rintro ⟨t, m, d⟩
+    choose r fin spec using finite_basis t m d
+    exact ⟨r, fin, funext fun Q => Set.ext fun x => spec x Q⟩
+  · rintro ⟨r, fin, rfl⟩
+    refine ⟨Set.eq_univ_of_forall fun _ => Set.subset_univ _, ?_, ?_⟩
+    · intro U _ W _
+      ext x
+      exact Set.subset_inter_iff
+    · intro S s d
+      ext x
+      constructor
+      · intro h
+        obtain ⟨U, u, a⟩ := d.exists_mem_subset_of_finite_of_subset_sUnion s (fin x) h
+        exact ⟨_, ⟨U, u, rfl⟩, a⟩
+      · rintro ⟨_, ⟨U, u, rfl⟩, a⟩
+        exact Set.Subset.trans a (Set.subset_sUnion_of_mem u)
 
 end Silmaril.SSA.AssertionSigma.Proofs

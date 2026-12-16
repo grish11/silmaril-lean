@@ -2,6 +2,8 @@ module
 
 public import Silmaril.SSA.AssertionSigma.Order.Thms
 public import Mathlib.Topology.Sober
+public import Mathlib.Data.Set.Card
+public import Mathlib.Data.Set.Finite.Lattice
 
 /-! # Representation on observable continuations (*SSA v2*, `lab-sigma.md` §4.2) -/
 
@@ -33,5 +35,9 @@ def kernel (B : Tests Y) (F : Set Y → Set X) (x : X) : Set Y :=
 
 /-- Observable truth in the topological model. -/
 def opens (Y : Type*) [TopologicalSpace Y] : Tests Y := {Q | IsOpen Q}
+
+/-- Demonic continuity on unrestricted postconditions. Directed families are nonempty. -/
+def PreservesDirected (F : Set Y → Set X) : Prop :=
+  ∀ S : Set (Set Y), S.Nonempty → DirectedOn (· ⊆ ·) S → F (⋃₀ S) = ⋃₀ (F '' S)
 
 end Silmaril.SSA.AssertionSigma

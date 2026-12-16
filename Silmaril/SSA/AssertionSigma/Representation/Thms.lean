@@ -35,6 +35,8 @@ theorem powerset_representation :
 theorem graph_inter (f : X → Option Y) : PreservesInter B (may (graph f)) :=
   Proofs.graph_inter f
 
+section Topology
+
 variable [TopologicalSpace Y]
 
 theorem hull_opens (K : Set Y) : hull (opens Y) K = closure K :=
@@ -72,5 +74,25 @@ theorem powerset_partial_representation {Z : Type*} {G : Set Z → Set X} :
     PreservesUnions Set.univ G ∧ PreservesInter Set.univ G ↔
       ∃! f : X → Option Z, Represents Set.univ G (graph f) :=
   Proofs.powerset_partial_representation
+
+/-- The domain is open and the partial function is continuous there:
+the inverse image of every open is already open in X. -/
+theorem open_partial_representation [TopologicalSpace X] [QuasiSober Y] [T0Space Y]
+    (h : ∀ U, IsOpen U → IsOpen (F U)) (j : PreservesUnions (opens Y) F)
+    (m : PreservesInter (opens Y) F) :
+    ∃! f : X → Option Y, Represents (opens Y) F (graph f) ∧
+      Observable (opens X) (opens Y) (graph f) :=
+  Proofs.open_partial_representation h j m
+
+end Topology
+
+/-! The demonic reading on unrestricted sets. -/
+
+/-- On powersets, preserving finite meets (including top) and directed
+joins characterizes demonic liberal choice among finitely many outcomes. -/
+theorem demonic_finite :
+    F Set.univ = Set.univ ∧ PreservesInter Set.univ F ∧ PreservesDirected F ↔
+      ∃ r : X → Set Y, (∀ x, (r x).Finite) ∧ F = liberal r :=
+  Proofs.demonic_finite
 
 end Silmaril.SSA.AssertionSigma
