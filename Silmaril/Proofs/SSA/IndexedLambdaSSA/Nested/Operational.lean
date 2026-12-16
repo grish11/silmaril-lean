@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.IndexedLambdaSSA.Nested.Outcomes
+public import Silmaril.Proofs.SSA.IndexedLambdaSSA.Nested.Expansion
 import Silmaril.Proofs.SSA.IndexedLambdaSSA.Nested.Operand
 
 /-! # State-sensitive adequacy, including captured continuations and abort -/
@@ -36,7 +37,7 @@ private theorem graph_native (env : Env α) (e : LambdaSSA.Region Φ) (rs : Fin 
   · exact cfg_fault_iff.symm
   · exact Silmaril.SSA.IndexedLambdaSSA.Nested.cfg_diverges_iff.symm
 
-private theorem code_outcomes (env : Env α) (r : LambdaSSA.Region Φ) : code O env r = N env r := by
+theorem code_outcomes (env : Env α) (r : LambdaSSA.Region Φ) : code O env r = N env r := by
   induction r generalizing env with
   | cfg e b rs he hb =>
     simp only [code, he, hb]
