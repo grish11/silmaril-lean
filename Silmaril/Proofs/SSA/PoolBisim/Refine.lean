@@ -70,9 +70,8 @@ theorem ref_smul (hE : M.Equivariant)
     have h2 : π • (π⁻¹ • p₁).1 = p₁.1 := smul_inv_smul π p₁.1
     rw [h2] at h1
     refine h1.mono subset_rfl fun G e e' h' he => ?_
-    have h3 := he.smul (R' := fun Q Sp D c c' p =>
-        R Q Sp D c c' p ∨
-        M.TRef sem Q Sp D c c' p) (Q' := Q') (Sp' := Sp') hsem π
+    have h3 := he.smul (R' := fun Q Sp D c c' p => R Q Sp D c c' p ∨ M.TRef sem Q Sp D c c' p)
+      (Q' := Q') (Sp' := Sp') hsem π
       fun m G' c c' p' hr => Or.inl ⟨_, _, m.post_perm π hQ, m.stop_perm hsem π hSp, by
         rwa [FinPerm.map_map_inv, inv_smul_smul, inv_smul_smul, inv_smul_smul]⟩
     rw [FinPerm.map_inv_map, smul_inv_smul, smul_inv_smul] at h3
@@ -101,8 +100,7 @@ theorem ref_thrF (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 
   TRef.fold ⟨hp, hs, hs', by
     rw [Tree.cut_thrF, Tree.cut_thrF]
     refine RelHalf.bind hE hI hW hc hc' (supp_fst_sub hp) (Tree.funSupports_ret_inl _)
-      (Tree.funSupports_ret_inl _)
-      (href.relHalf hE hc' (supp_fst_sub hp)) ?_
+      (Tree.funSupports_ret_inl _) (href.relHalf hE hc' (supp_fst_sub hp)) ?_
     intro E _ D₂ q _ _ _ _ B N x h₁ q₁ B' x' _ _ e
     subst e
     exact RelHalf.ret fun G _ => Or.inl ⟨x, rfl, rfl⟩⟩

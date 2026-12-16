@@ -3,18 +3,18 @@ module
 public import Silmaril.SSA.PoolBisim.Defs
 public import Silmaril.SSA.Krishnaswami.Conc.EqPoolBridgeFin.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.DetCounterDiv.Thms
-public import Silmaril.SSA.Krishnaswami.Thread.TEqRefl.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PoolHolesAdequacy.Thms
-import Silmaril.Proofs.SSA.PoolBisim.Refine
-import Silmaril.Proofs.SSA.PoolBisim.Trans
-import Silmaril.Proofs.SSA.PoolBisim.Inversion
-import Silmaril.Proofs.SSA.PoolBisim.Strict
+public import Silmaril.SSA.Krishnaswami.Thread.TEqRefl.Thms
 import Silmaril.Proofs.SSA.PoolBisim.All
+import Silmaril.Proofs.SSA.PoolBisim.Inversion
+import Silmaril.Proofs.SSA.PoolBisim.Refine
+import Silmaril.Proofs.SSA.PoolBisim.Strict
+import Silmaril.Proofs.SSA.PoolBisim.Trans
 
 /-!
-# The unbounded typed pool bridge and the interpretation of resumptions
+# Unbounded pool refinement, programs with holes and the interpretation of resumptions
 
-New results for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7 and G4.
+New results for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7, P8, G6 and G4.
 See `docs/projects/ssa-pool-bisim.md` for hypotheses, attribution and source correspondences.
 -/
 

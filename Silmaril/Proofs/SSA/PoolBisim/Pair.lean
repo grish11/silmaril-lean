@@ -10,7 +10,7 @@ import Silmaril.Proofs.SSA.PoolBisim.Refine
 /-!
 # Setting up two first segments against the same passive environment
 
-New proof for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7 and G4.
+New proof for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7, P8 and G4.
 -/
 
 @[expose] public section

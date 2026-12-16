@@ -5,7 +5,7 @@ public import Silmaril.Proofs.SSA.PoolBisim.Strip
 /-!
 # Eliminating continuation edits while preserving progress
 
-New proof for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7 and G4.
+New proof for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7, P8 and G4.
 
 Removing edits from auxiliary runs. Every head turn performs an ordinary
 step. Before a halt, the budget decreases on each such turn until the next

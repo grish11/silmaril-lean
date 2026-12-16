@@ -5,7 +5,7 @@ public import Silmaril.Proofs.SSA.PoolBisim.Core
 /-!
 # Commuting a continuation edit past one thread action
 
-New proof for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7 and G4.
+New proof for Neel Krishnaswami’s *ssa-v2*, concurrent notes P7, P8 and G4.
 -/
 
 @[expose] public section
