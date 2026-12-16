@@ -43,8 +43,8 @@ private theorem transfer_exit (st : CopyJoin τ l w n z) (hn : Disjoint {n} ({l}
   have ex := Exits.bind hs (mem_exit hf) hn (mem_exit hj)
   rwa [Finset.union_empty] at ex
 
-/-- Borrow any given compatible guard. This is a local execution,
-not a choice of guard on the global named lock machine. -/
+/-- Borrow any given compatible guard. The local machine
+chooses the guard at acquisition. -/
 theorem borrow_local (hk : k ∈ guard (g.inv i)) (hp : p ∈ scA τ h.val)
     (hq : q ∈ scA (g.key i) k.val) (hj : Join p q w) (D : Finset A) :
     ∃ n z, Disjoint {n} D ∧ z ∈ star (scA τ (k.union h).val) (reserve (g.key i)) ∧
@@ -105,7 +105,8 @@ theorem return_local (hk : k ∈ guard (g.inv i)) (sep : Disjoint k.dom h.dom)
   exact ⟨n, s, hD.mono_right Finset.subset_union_left, hs, ex⟩
 
 omit [Infinite A] in
-private theorem read_eq (τ x : A) :
+/-- The compiled read is one memory operation. -/
+theorem headRead_body (τ x : A) :
     body El τ (headRead x) = memOp El (⟨.read, (τ, x)⟩ : (raSig A (Val A)).Act) := by
   erw [body, embed, lower, headRead, Tree.mapSig_op, Tree.mapSig_node]
   refine Tree.node_congr rfl fun _ _ he => ?_
@@ -125,7 +126,7 @@ private theorem read_local (hw : w ∈ star (scA τ h.val) (reserve l)) (hx : h.
   have he := mem_exit (El := El) read
   obtain ⟨s, hj', _, hw⟩ := (raLockM_triple (raW_triple_read hx)).exits
     (supports_eq_and (supports_scA hs τ) v) hp hj he (Finset.disjoint_empty_left _)
-  exact ⟨z, ⟨s, q, hw, hq, hj'⟩, by rw [read_eq]; exact he⟩
+  exact ⟨z, ⟨s, q, hw, hq, hj'⟩, by rw [headRead_body]; exact he⟩
 
 /-- Every specified loan with a readable cell is realizable. Release
 restores the same private heap at the same key. Both temporary
@@ -149,7 +150,7 @@ theorem reserved_read_exit (hk : k ∈ guard (g.inv i)) (hp : p ∈ scA τ h.val
   let T := supp (𝔸 := A) (baseAct A (WStore A (Val A)) El (⟨.read, (τ, x)⟩ : (raSig A (Val A)).Act)) ∪ S
   have ht : FunSupports (↑T : Set A) tail := by
     unfold T tail
-    rw [Finset.coe_union, read_eq]
+    rw [Finset.coe_union, headRead_body]
     exact fun π hf _ => Tree.supports_bind (Tree.supports_op (supp_supports _)) hc π hf
   obtain ⟨n, y, hn, hy, take⟩ := borrow_local hk hp hq hj (D ∪ T)
   obtain ⟨t, hw, read⟩ := read_local (El := El) hy hx

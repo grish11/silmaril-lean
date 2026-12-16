@@ -16,6 +16,12 @@ open scoped Pointwise
 
 variable {A : Type} [DecidableEq A] [Infinite A] {l τ x b : A}
 
+omit [Infinite A] in
+/-- The first block compiles to one RA allocation. -/
+theorem allocate_body (τ : A) :
+    body One τ (allocateOne A) = memOp One (⟨.alloc, (τ, .num 1)⟩ : (raSig A (Val A)).Act) :=
+  Proofs.allocate_body τ
+
 /-- Actual exit of the RA plan with the allocated name as reply.
 All binders can avoid an arbitrary finite set, so renaming cannot
 repair the alias. The input has just one zero view. -/

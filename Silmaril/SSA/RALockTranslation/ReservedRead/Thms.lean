@@ -25,8 +25,8 @@ theorem mem_exit {a : (raSig A (Val A)).Act} {b : (raSig A (Val A)).R a}
     (raLockM A (Val A) El).Exits (memOp El a) w B b z :=
   Proofs.mem_exit st
 
-/-- Borrow any given compatible guard. This is a local execution,
-not a choice of guard on the global named lock machine. -/
+/-- Borrow any given compatible guard. The local machine
+chooses the guard at acquisition. -/
 theorem borrow_local (hk : k ∈ guard (g.inv i)) (hp : p ∈ scA τ h.val)
     (hq : q ∈ scA (g.key i) k.val) (hj : Join p q w) (D : Finset A) :
     ∃ n z, Disjoint {n} D ∧ z ∈ star (scA τ (k.union h).val) (reserve (g.key i)) ∧
@@ -40,6 +40,12 @@ theorem return_local (hk : k ∈ guard (g.inv i)) (sep : Disjoint k.dom h.dom)
     ∃ n z, Disjoint {n} D ∧ z ∈ scA τ h.val ∧
       (raLockM A (Val A) El).Exits (returnLock (g.family i) (g.key i) τ) w {n} (g.index i) z :=
   Proofs.return_local hk sep hw D
+
+omit [Infinite A] in
+/-- The compiled read is one memory operation. -/
+theorem headRead_body (τ x : A) :
+    body El τ (headRead x) = memOp El (⟨.read, (τ, x)⟩ : (raSig A (Val A)).Act) :=
+  Proofs.headRead_body τ x
 
 /-- Every specified loan with a readable cell is realizable. Release
 restores the same private heap at the same key. Both temporary

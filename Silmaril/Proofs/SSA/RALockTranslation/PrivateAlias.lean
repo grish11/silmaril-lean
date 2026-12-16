@@ -19,7 +19,8 @@ private def seed (l : A) (h : Heap A) : WStore A (Val A) :=
   ⟨initial {l} h, initial_wf _ _⟩
 
 omit [Infinite A] in
-private theorem allocate_body (τ : A) :
+/-- The first block compiles to one RA allocation. -/
+theorem allocate_body (τ : A) :
     body One τ (allocateOne A) = memOp One (⟨.alloc, (τ, .num 1)⟩ : (raSig A (Val A)).Act) := by
   erw [body, embed, lower, allocateOne, Tree.mapSig_op, Tree.mapSig_node]
   refine Tree.node_congr rfl fun _ _ he => ?_
