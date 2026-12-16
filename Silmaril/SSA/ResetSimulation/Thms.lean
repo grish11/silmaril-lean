@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.ResetSimulation.Defs
 import Silmaril.Proofs.SSA.ResetSimulation.Labels
+import Silmaril.Proofs.SSA.ResetSimulation.Cuts
 import Silmaril.Proofs.SSA.ResetSimulation.Cancel
 import Silmaril.Proofs.SSA.ResetSimulation.Simulation
 
@@ -80,5 +81,26 @@ theorem fix_ignores
     (hs : Der Sg 𝓔 (.lab .part L s K)) :
     Der Sg 𝓔 (.eqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q)) :=
   Proofs.fix_ignores g hq hA cancel ht hqcut cut double premise det hs
+
+omit g hA cancel ht hqcut cut double premise
+
+/-- Stoup substitution (S4) discharges all three cut typings for a scoped round. -/
+theorem cuts (a : Structural 𝓔)
+    (ht : Scoped Sg 𝓔 True (.lab .part (.prod K (inv P Q)) t (inv P Q))) :
+    Der Sg 𝓔 (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)) ∧
+    Der Sg 𝓔 (.lab .part (.prod K (rest P)) (t.ssubst (back Q)) (inv P Q)) ∧
+    Der Sg 𝓔 (.lab .part (.prod K (rest P)) ((onBack Q t).ssubst (back Q)) (inv P Q)) :=
+  Proofs.cuts hq a ht
+
+include hA cancel in
+/-- A scoped body and a structural effect algebra need no cut hypotheses. -/
+theorem fix_scoped (a : Structural 𝓔)
+    (det : (𝓔.fx (Γ := A :: Γ) (𝓔.seq 𝓔.exhale 𝓔.one)).det)
+    (hs : Der Sg 𝓔 (.lab .part L s K))
+    (body : Scoped Sg 𝓔 True (.lab .part (.prod K (inv P Q)) t (inv P Q)))
+    (eq : Der Sg 𝓔 (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
+    Der Sg 𝓔 (.eqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q)) := by
+  obtain ⟨h, b, d⟩ := cuts hq a body
+  exact fix_ignores a.values hq hA cancel (scoped_der body) h b d eq det hs
 
 end SSA.ResetSimulation

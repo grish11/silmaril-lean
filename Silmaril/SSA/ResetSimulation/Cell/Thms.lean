@@ -48,4 +48,22 @@ theorem cell_cancel {A : sig.Ty} (v : Tm sig .pure (A :: Γ) (.base .loc))
         (remove (ptAny v) .stoup) (inv R (ptAny v))) :=
   Proofs.cell_cancel v hA R
 
+/-- The base M9 premise alone supplies the equation for a scoped round on a cell.
+The exit handler is arbitrary, and both typings can be partial. -/
+theorem fix_ignores {A : sig.Ty} {j : sig.LTy} {K : LTyR (model N) Γ j}
+    {s : RTm (model N) Γ k (.lab j)}
+    {t : RTm (model N) Γ (.prod j (.arr A)) (.lab (.arr A))}
+    (v : Tm sig .pure (A :: Γ) (.base .loc)) (R : Assn (model N) (A :: Γ))
+    (hA : ∀ x : (model N).ty A, supp (𝔸 := N) x = ∅)
+    (hs : Der (signature N) (HeapTypicality.effects N) (.lab .part L s K))
+    (ht : Scoped (signature N) (HeapTypicality.effects N) True
+      (.lab .part (.prod K (inv R (ptAny v))) t (inv R (ptAny v))))
+    (eq : Der (signature N) (HeapTypicality.effects N)
+      (.eqLab (.prod K (inv R (ptAny v))) (onBack (ptAny v) t)
+        (hv (ptAny v) (onBack (ptAny v) t)) (inv R (ptAny v)))) :
+    Der (signature N) (HeapTypicality.effects N)
+      (.eqLab L (.fix s t) (hv (ptAny v) (.fix s t)) (inv R (ptAny v))) := by
+  obtain ⟨a⟩ := heap_structural N
+  exact fix_scoped (cell_precise v) hA (cell_cancel v hA R) a ⟨trivial, trivial⟩ hs ht eq
+
 end SSA.ResetSimulation.Cell
