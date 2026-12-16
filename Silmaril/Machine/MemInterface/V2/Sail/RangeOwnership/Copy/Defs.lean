@@ -72,5 +72,43 @@ def loopEffect : Nat → Fx
 def effect (n : Nat) : Fx :=
   Fx.both Fx.nbOnly (Fx.both (loopEffect n) (Fx.both Fx.detNb (Fx.both Fx.none Fx.one)))
 
+open Silmaril.SSA.SeparationInstitution.ReleaseAcquire (Start)
+open _root_.SSA.Nom _root_.SSA.SepAlg
+open Silmaril.X86.MemoryModel.Tso (Mem)
+open Silmaril.SSA.RangeCSL (In)
+
+/-- At this input the standard nominal terms designate the physical locations. -/
+structure Layout (l : Vars Γ) (j : Job) (n : Nat) (γ : (model Nat).env Γ) : Prop where
+  src : Bytes.Resolved (terms l) γ j.src n
+  dst : Bytes.Resolved (terms l) γ j.dst n
+  peer : (model Nat).val (.var (l j.peer)) γ = j.peer
+
+/-- An exact two-range heap joined with the parent's singleton. -/
+def Split (j : Job) (n : Nat) (v : Nat → Byte) (b : Byte) (h : Heap Nat) : Prop :=
+  ∃ c, Join (Bytes.heap j.before j.src n) (Bytes.heap v j.dst n) c ∧
+    Join c (Heap.single j.peer (SchedulerRA.value b)) h
+
+/-- Take the same admissible start as the source CSL interpretation.
+The source parts need no input permission schedule. -/
+structure Input (l : Vars Γ) (j : Job) (n : Nat) (γ : (model Nat).env Γ)
+    (s : Start Nat) (m : Mem) : Prop where
+  layout : Layout l j n γ
+  owned : ∃ h, Split j n j.before (j.before j.peer) h ∧ s.admits (supp γ) h
+  bytes : SchedulerRA.agrees m s.memory.heap
+
+def source (l : Vars Γ) (j : Job) (n : Nat) (γ : (model Nat).env Γ) (s : Start Nat) :
+    MixedScheduler.Source PUnit :=
+  RAModelBridge.startAt s.root ((program l j n).den γ) s.memory
+
+def initial (l : Vars Γ) (j : Job) (n : Nat) (γ : (model Nat).env Γ) (s : Start Nat) :
+    InfiniteScheduler.RawState PUnit :=
+  (MixedScheduler.site (source l j n γ s), RaceUB.Protocol.initial (fun t => t == s.root))
+
+/-- Byte-for-byte copy from the starting memory, independent write to
+the peer's cell, identical values and absence everywhere else. -/
+def updated (j : Job) (n : Nat) (m : Mem) : Mem :=
+  fun x => if In j.dst n x then m (j.src + (x - j.dst))
+    else if x = j.peer then some j.put else m x
+
 end
 end Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Copy
