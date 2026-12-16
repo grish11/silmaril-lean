@@ -35,6 +35,10 @@ def machine : Machine 𝔸 (sig 𝔸) (World 𝔸) where
 noncomputable def twice : Tree (sig 𝔸).R (𝔸 × 𝔸) :=
   Tree.node (draw 𝔸) fun a => Tree.node (draw 𝔸) fun b => Tree.ret (a, b)
 
+/-- A productive infinite tree. Every reply starts the next round. -/
+noncomputable def spin : Tree (sig 𝔸).R 𝔸 :=
+  Tree.dagger (fun _ : Unit => Tree.node (draw 𝔸) fun _ => Tree.ret (Sum.inr ())) ()
+
 /-- The returned names are known. The caller's owned map has not changed. -/
 def observed (h : World 𝔸) (D : Finset 𝔸) : Set ((𝔸 × 𝔸) × World 𝔸) :=
   {y | y.1.1 ∈ D ∧ y.1.2 ∈ D ∧ y.2 = h}

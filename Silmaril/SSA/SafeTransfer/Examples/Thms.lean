@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.SafeTransfer.Examples.Defs
 import Silmaril.Proofs.SSA.SafeTransfer.Examples.Locks
+import Silmaril.Proofs.SSA.SafeTransfer.Examples.Draws
 
 /-!
 # K3 examples and counterexamples on Neel Krishnaswami's safety judgments
@@ -66,6 +67,35 @@ theorem lock_rename (π : FinPerm 𝔸) (a : 𝔸) (E : Finset 𝔸) (ha : a ∈
     (machine 𝔸).SafeTot True (handleSem 𝔸) (fun _ => 0) (fun _ _ => lockPost 𝔸 (π a))
       (fun _ _ => ∅) (E.map π.toEmbedding) (lockTree 𝔸) (hdl (World 𝔸) (π a) (π a)) ⊤ ∅ :=
   Proofs.lock_rename π a E ha
+
+/-- The step always has outcomes. -/
+theorem draw_enabled (a : (sig 𝔸).Act) (w : World 𝔸) :
+    (machine 𝔸).step a w ≠ none ∧ (machine 𝔸).step a w ≠ some ∅ :=
+  Proofs.draw_enabled a w
+
+/-- Two nondeterministic draws in arbitrary frames, preserving tokens and lockset. -/
+theorem twice_total (D : Finset 𝔸) (h : World 𝔸) (τ : Tok 𝔸 𝔸)
+    (Sp : PostP 𝔸 (World 𝔸) 𝔸) (m : WithTop ℕ) (O : Finset ℕ) :
+    (machine 𝔸).SafeTot True (handleSem 𝔸) (fun _ => 0)
+      (framedPost (observed 𝔸 h) τ O) Sp D (Tree.thr (twice 𝔸)) (h, τ) m O :=
+  Proofs.twice_total D h τ Sp m O
+
+omit [DecidableEq 𝔸] [Infinite 𝔸] in
+/-- The divergent example always has another drawing node. -/
+theorem spin_unfold : spin 𝔸 = Tree.node (draw 𝔸) (fun _ => spin 𝔸) :=
+  Proofs.spin_unfold
+
+/-- An always-enabled infinite base tree is safe for every postcondition. -/
+theorem spin_safe (D : Finset 𝔸) (h : World 𝔸) (Q : Finset 𝔸 → Set (𝔸 × World 𝔸)) :
+    (machine 𝔸).Safe {emp} D (spin 𝔸) h Q :=
+  Proofs.spin_safe D h Q
+
+/-- A single repeating framed step prevents safety in the least relation. -/
+theorem spin_not_total (a : 𝔸) {Q : PostT 𝔸 (World 𝔸) 𝔸 𝔸}
+    {Sp : PostP 𝔸 (World 𝔸) 𝔸} :
+    ¬ (machine 𝔸).SafeTot True (handleSem 𝔸) (fun _ => 0) Q Sp {a} (Tree.thr (spin 𝔸))
+      emp ⊤ ∅ :=
+  Proofs.spin_not_total a
 
 /-- All formulas in the counterexample denote the same precise assertion. -/
 theorem emptySem_precise (φ : 𝔸 ⊕ Unit) : Precise (emptySem 𝔸) φ :=
