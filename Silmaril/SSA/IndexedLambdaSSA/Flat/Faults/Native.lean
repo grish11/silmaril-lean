@@ -21,8 +21,8 @@ variable {Φ : Type u} {α : Type v} {σ : Type w} {p : Profile} {b B C e n l m 
 
 namespace Faults
 
-/-- Only on a finite flat tree can a divergence test stand for a
-faulting call without admitting an unrelated infinite loop. -/
+/-- In a flat tree the primitive test cannot be satisfied by an
+unrelated infinite loop. -/
 theorem local_fault_iff (ι : Fin l → Fin m) (target : Fin m) (r : Flat p Φ l n) :
     LambdaSSA.Semantics.Region.Fault instr faults env (r.expandTo ι target).erase s t ↔
       LocalDivergence instr (fun f a m => faults f a m t) env r s :=
@@ -60,6 +60,20 @@ theorem obs (d : Padding g h) {j : LambdaSSA.FiniteCFG Φ C e n} (other : Paddin
   eval := d.eval_iff.trans other.eval_iff.symm
   fault := d.fault_iff.trans other.fault_iff.symm
   diverges := d.external_iff.trans other.external_iff.symm
+
+/-- The original binary table is a legal lowering of its own quotation.
+The existence of an entry tree already guarantees a label. -/
+def quote (p : Profile) (h : LambdaSSA.FiniteCFG Φ B e n) : Padding (FiniteCFG.quote p h) h :=
+  let target : Fin (B + e) := ⟨0, native_labels h.entry⟩
+  cast (congrArg (Padding (FiniteCFG.quote p h)) (FiniteCFG.expand_quote p target h))
+    (expand (FiniteCFG.quote p h) target)
+
+/-- Direct entry point when the starting graph is already binary. -/
+theorem native_append_obs (h : LambdaSSA.FiniteCFG Φ B e n) {k : Nat}
+    (target : Fin (B + k + e)) (extra : Fin k → LambdaSSA.Flat Φ (B + k + e) (n + 1)) :
+    LambdaSSA.Region.Obs.{u, v, w} h.erase
+      (Infinite.appendBlocks (FiniteCFG.quote .binary h) target extra).erase :=
+  (quote .binary h).obs (appendBlocks _ target extra)
 
 end Infinite.Padding
 end Silmaril.SSA.IndexedLambdaSSA.Flat

@@ -167,6 +167,10 @@ example : LambdaSSA.Semantics.Region.Fault reply (fun f _ m t => f = 9 ∧ t = m
       simp only [waiting, LocalDivergence]
       exact .primitive .var ⟨rfl, rfl⟩⟩
 
+example (h : LambdaSSA.FiniteCFG Nat 1 2 1) :
+    LambdaSSA.Region.Obs.{0, 0, 0} h.erase (appendBlocks (FiniteCFG.quote .binary h) 1 loop).erase :=
+  Padding.native_append_obs h 1 loop
+
 /-- A malformed outward jump in *raw* syntax is still a branch. -/
 example : Run reply (startRegion env (.cfg (.br 8 .unit) 0 Fin.elim0)) 0 (doneRegion 8 .unit) 0 :=
   raw_exit (b := 0) Fin.elim0 8
