@@ -66,4 +66,61 @@ def uses {Γ : Ctx S} {L : S.LTy} {P : S.CTy} : LTm S Γ L P → Nat
   | .let_ _ r | .op _ _ r | .letpair _ r => uses r
   | .pair t u | .case _ t u => uses t + uses u
 
+/-- The two projections of the label record are selected by a data tag. -/
+def combine (A B : EEC.VTy S.Base) (P : EEC.CTy S.Base) :
+    EEC.Cmp S [] (some (.with_ (.arr A P) (.arr B P))) (.arr (.sum A B) P) :=
+  .lam (.case (.var .z) (.app (.fst .stoup) (.var .z)) (.app (.snd .stoup) (.var .z)))
+
+/-- Supply the two tags separately to the same label. -/
+def separate (A B : EEC.VTy S.Base) (P : EEC.CTy S.Base) :
+    EEC.Cmp S [] (some (.arr (.sum A B) P)) (.with_ (.arr A P) (.arr B P)) :=
+  .pair (.lam (.app .stoup (.inl (.var .z)))) (.lam (.app .stoup (.inr (.var .z))))
+
+namespace Factorial
+
+/-- The arithmetic symbols of the example in §3.2. No arithmetic laws are assumed. -/
+inductive Instruction | isZero | pred | mul | one
+
+abbrev number := Ty.base ()
+abbrev state := Ty.prod number number
+
+abbrev signature : Sig where
+  Base := Unit
+  POp := Instruction
+  EOp := Empty
+  psrc
+    | .isZero | .pred => number
+    | .mul => state
+    | .one => .unit
+  ptrg
+    | .isZero => .sum .unit .unit
+    | _ => number
+  esrc := Empty.elim
+  etrg := Empty.elim
+
+def start : Tm signature .pure [number] state :=
+  .pair (.var .z) (Tm.pop (S := signature) Instruction.one .unit)
+
+-- Inside the two branches, the head is the unit payload of the test.
+def accumulator : Tm signature .pure [.unit, number, number, state, number] number :=
+  .var (.s .z)
+
+def next : Tm signature .pure [.unit, number, number, state, number] state :=
+  .pair (Tm.pop (S := signature) Instruction.pred (.var (.s (.s .z))))
+    (Tm.pop (S := signature) Instruction.mul (.pair accumulator (.var (.s (.s .z)))))
+
+def tagged : Tm signature .pure [state, number] (.sum number state) :=
+  .letpair (.var .z) (.case (Tm.pop (S := signature) Instruction.isZero (.var (.s .z)))
+    (.inl accumulator) (.inr next))
+
+def jumps : Reg signature [state, number] (.prod (.arr number) (.arr state)) :=
+  .letpair (.var .z) (.case (Tm.pop (S := signature) Instruction.isZero (.var (.s .z)))
+    (.app (.fst .stoup) accumulator) (.app (.snd .stoup) next))
+
+def direct : Tm signature .imp [number] number := .iter start.up tagged.up
+
+def labels : Reg signature [number] (.arr number) := .app (.fix .stoup (.lam jumps)) start
+
+end Factorial
+
 end SSA.CalculiTranslations

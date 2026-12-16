@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.SSA.CalculiTranslations.Defs
 public import Silmaril.SSA.Krishnaswami.Trans.Equivalence.Thms
 
 import Silmaril.Proofs.SSA.CalculiTranslations.Loop
@@ -27,5 +28,14 @@ theorem label_loop (start : Tm S .pure Γ A)
     LEqv ((Tm.iter start.up body.D).C (.app (.stoup (L := .arr B)) (.var .z)))
       (.app (.fix .stoup (.lam body)) start) :=
   Proofs.label_loop start body
+
+/-- The two jumps decode literally to the exit and feedback tags. -/
+theorem factorial_body : Factorial.jumps.D = Factorial.tagged.up :=
+  Proofs.factorial_body
+
+/-- The example of §3.2 is an equation of the label calculus, for uninterpreted arithmetic symbols. -/
+theorem factorial_cps :
+    LEqv (Factorial.direct.C (.app (.stoup (L := .arr Factorial.number)) (.var .z))) Factorial.labels :=
+  Proofs.factorial_cps
 
 end SSA.CalculiTranslations
