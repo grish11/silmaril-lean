@@ -50,7 +50,7 @@ noncomputable abbrev model : Model ℕ sig PUnit where
 
 noncomputable abbrev world : AssertionCompleteness.Interpretation sig := ⟨ℕ, PUnit, model⟩
 
-/-- The only specification covers the scheduler. The axiom table is empty. -/
+/-- The only specification covers the scheduler. The equation table is empty. -/
 noncomputable def specs : Specs model where
   sp _ :=
     { G := .unit
