@@ -17,6 +17,20 @@ open Silmaril.SSA.AssertionCompleteness (realize fragment heapStraight)
 variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {l k : sig.LTy}
 variable {r s : Reg sig Γ l} {L : LTyR (model N) Γ l} {P : Assn (model N) Γ}
 
+theorem existing_iff {p : sig.CTy} (t : LTm sig Γ l p) :
+    existing t ↔ fragment False (fun f => f ≠ SEOp.ch) t ∧ fragment True (fun f => f ≠ SEOp.alloc) t := by
+  unfold existing
+  have weave {A B C D E F : Prop} (h : A ↔ B ∧ C) (g : D ↔ E ∧ F) :
+      A ∧ D ↔ (B ∧ E) ∧ (C ∧ F) := by
+    rw [h, g]
+    exact ⟨fun ⟨⟨b, c⟩, ⟨e, f⟩⟩ => ⟨⟨b, e⟩, c, f⟩, fun ⟨⟨b, e⟩, ⟨c, f⟩⟩ => ⟨⟨b, c⟩, e, f⟩⟩
+  induction t with
+  | stoup | top | abort => exact ⟨fun _ => ⟨trivial, trivial⟩, fun _ => trivial⟩
+  | fix => exact ⟨fun h => h.1.elim, fun h => h.1.1.elim⟩
+  | fst _ ih | snd _ ih | app _ _ ih | lam _ ih | let_ _ _ ih | letpair _ _ ih => exact ih
+  | case _ _ _ ih jh | slet _ _ ih jh | pair _ _ ih jh => exact weave ih jh
+  | op _ _ _ ih => exact weave Iff.rfl ih
+
 private theorem of_pure {p : sig.CTy} {t : LTm sig Γ l p} (h : t.Pure) : existing t := by
   unfold existing
   induction h <;> simp only [fragment, *, and_self]

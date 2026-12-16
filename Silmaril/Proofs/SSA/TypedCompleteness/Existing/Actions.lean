@@ -18,7 +18,7 @@ variable {N : Type} [DecidableEq N] [Infinite N] {Γ : Ctx sig} {l k : sig.LTy}
 variable {f : SEOp} {a : (model N).ty (sig.esrc f)} {b : (model N).ty (sig.etrg f)}
   {w u : Heap N}
 
-private theorem act_exits (hs : (mach N).step ⟨f, a⟩ w = some {Res.mk ∅ (b, u)}) :
+theorem act_exits (hs : (mach N).step ⟨f, a⟩ w = some {Res.mk ∅ (b, u)}) :
     (model N).M.Exits ((model N).act f a) w ∅ b u :=
   Machine.exits_op_iff.mpr ⟨_, hs, Set.mem_singleton _, Finset.empty_subset _,
     Finset.disjoint_empty_left _, Finset.disjoint_empty_left _⟩
