@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Polling.Defs
 import Silmaril.Proofs.SSA.FairPools.Polling.Samples
+import Silmaril.Proofs.SSA.FairPools.Polling.Examples
 import Silmaril.Proofs.SSA.FairPools.Polling.Steps
 import Silmaril.Proofs.SSA.FairPools.Polling.Flag
 import Silmaril.Proofs.SSA.FairPools.Polling.Loop
@@ -58,6 +59,35 @@ theorem alternatives (h : root ≠ a) :
       ∃ d, Sample root c Thr.main x 1 d ∧ d.pool.tree Thr.main = some (Tree.ret PUnit.unit) ∧
         (d.mem.view (.inl root)).ts x = 1 :=
   Proofs.alternatives h
+
+/-- Alternate threads forever. The parent fails propagation for every labelling
+of its reads, even though scheduling is strongly fair and there are no CAS misses. -/
+theorem stale_forever (h : root ≠ a) :
+    ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x) ∧
+      p.fair .strong ∧ p.latest ∧ Signalled p x ∧
+      (∀ k, p.pick (2*k) = Thr.main ∧ p.pick (2*k+1) = .inl a) ∧
+      ∀ f, Samples p Thr.main x f → ¬ Propagates p x f :=
+  Proofs.stale_forever h
+
+/-- Only the child runs. All data reads see the newest message.
+The continuously eligible parent is never selected. -/
+theorem starved_reader (h : root ≠ a) :
+    ∃ p : Trace root PUnit, (∀ k, p.state k = afterWrite root a x ∧ p.pick k = .inl a) ∧
+      ¬ p.fair .weak ∧ Signalled p x ∧
+      Samples p (.inl a) x (fun _ => some 1) ∧ Latest p x (fun _ => some 1) ∧
+      Samples p Thr.main x (fun _ => none) ∧ Latest p x (fun _ => none) :=
+  Proofs.starved_reader h
+
+/-- Both fairness conditions hold. The parent sees exactly `n` stale reads
+before returning. The child reads timestamp one forever afterwards. -/
+theorem arbitrary_delay (h : root ≠ a) (n : ℕ) :
+    ∃ (p : Trace root PUnit) (f : ℕ → Option ℕ),
+      p.fair .strong ∧ Signalled p x ∧ Samples p Thr.main x f ∧ Propagates p x f ∧
+      (∀ k, k ≤ n → p.state k = afterWrite root a x ∧ p.pick k = Thr.main) ∧
+      (∀ k, k < n → f k = some 0) ∧ f n = some 1 ∧
+      (∀ k, n < k → (p.state k).pool.tree Thr.main = some (Tree.ret PUnit.unit) ∧
+        p.pick k = .inl a ∧ Sample root (p.state k) (.inl a) x 1 (p.state (k+1))) :=
+  Proofs.arbitrary_delay h n
 
 end
 end SSA.FairPools.Polling
