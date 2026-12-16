@@ -3,7 +3,7 @@ module
 public import Silmaril.Prelude.ByteStruct.Thms
 import Silmaril.Prelude.ByteStruct.Derive
 public import Silmaril.Prelude.ByteStruct.PrivateImport
-import Silmaril.Prelude.LayoutTree.Traversal.Defs
+import Silmaril.Prelude.CReflect.Thms
 
 /-! Type and projection recovery without a byte provider for the payload. -/
 
@@ -55,5 +55,85 @@ example : ((treeOf Batch).leafAt? [0, 1, 0]).map (·.path) =
 example : Batch.byteLayout.width = 8 := by decide +kernel
 
 example (n : Nat) (abi : ScalarABI.Target) : CWidth abi (Vector UInt16 n) := inferInstance
+
+open CReflect ScalarABI
+
+example (T : Type) : (shapeOf (Checked T)).variants.count = 1 := rfl
+example (T : Type) : (shapeOf (Checked T)).variants.type (0 : Fin 1) = Checked T := rfl
+example (T : Type) : (StructLike.fields (Checked T)).Index = Fin 2 := rfl
+example (T : Type) (i : Fin 2) :
+    (StructLike.fields (Checked T)).toFin ((StructLike.fields (Checked T)).fromFin i) = i := rfl
+example (T : Type) : (StructLike.fields (Checked T)).type Checked.field.item = T := rfl
+example : (StructLike.fields Batch).name Batch.field.items = "items" := rfl
+example : (StructLike.fields Witness).count = 0 := rfl
+example : HasBinding (Checked Float) CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] (T : Type) [CLayout.HasType T] :
+    HasBindingIn abi (Checked T) CScalar := inferInstance
+
+inductive Opaque
+instance : CLayout.HasType Opaque := ⟨.leaf .unsignedLongLong⟩
+
+@[c_struct]
+structure Pair where
+  fst : Opaque
+  snd : Opaque
+
+example : (PointerMeta.fields Pair (0 : Fin 1)).unknown = [0, 1] := by decide +kernel
+example : ¬ PointerFree Pair := by decide +kernel
+
+section
+local instance : HasPointerInfo Opaque := ⟨.direct⟩
+example : (PointerMeta.fields Pair (0 : Fin 1)).direct = [0, 1] := by decide +kernel
+example : pointerInfo Pair = .indirect := by decide +kernel
+end
+
+example : CTypeLike Witness CScalar := inferInstance
+example : CTypeLike Batch CScalar := inferInstance
+example (n : Nat) : CTypeLike (Prefix n) CScalar := inferInstance
+example (T : Type) [CLayout.HasType T] : CTypeLike (Checked T) CScalar := inferInstance
+example (abi : Target) : CTypeLikeIn abi (Checked PrivateImport.Entry) CScalar := inferInstance
+example : PointerFree Batch := by decide +kernel
+
+@[c_struct layout=Target.i386SysV]
+structure Callback where
+  mode : UInt8
+  data : TypedPtr Opaque
+
+@[c_struct packed]
+structure Operations where
+  callback : Callback
+  next : TypedPtr Callback
+  slots : Vector (TypedPtr Opaque) 2
+  unused : Vector (TypedPtr Opaque) 0
+  pending : Opaque
+
+example : CTypeLike Operations CScalar := inferInstance
+example : CTypeLike Callback CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
+    CTypeLikeIn abi Operations CScalar := inferInstance
+example : (bindingOf Callback).tag? = none := rfl
+example : ((bindingOf Callback).field (0 : Fin 1) Callback.field.data).offset = 4 := by decide +kernel
+example : ((bindingIn Target.x86_64SysV Callback).field (0 : Fin 1) Callback.field.data).offset = 8 :=
+  by decide +kernel
+example : (bindingOf Operations).flatten.layout = layoutOf Operations := treeOf_layout _
+example : ((bindingOf Operations).field (0 : Fin 1) Operations.field.callback).effective.toPair =
+    (16, 1) := by decide +kernel
+example : (PointerMeta.fields Operations (0 : Fin 1)).direct = [1] := by decide +kernel
+example : (PointerMeta.fields Operations (0 : Fin 1)).indirect = [0, 2] := by decide +kernel
+example : (PointerMeta.fields Operations (0 : Fin 1)).either = [0, 1, 2] := by decide +kernel
+example : (PointerMeta.fields Operations (0 : Fin 1)).unknown = [4] := by decide +kernel
+example : ¬ PointerFree Operations := by decide +kernel
+example : PointerIn Target.x86_64SysV (TypedPtr Opaque) := inferInstance
+#check_failure (inferInstance : PointerIn Target.i386SysV (TypedPtr Opaque))
+
+section
+local instance : HasLayoutTreeIn Target.x86_64SysV Opaque CScalar :=
+  ⟨.leaf .double (layoutIn Target.x86_64SysV Opaque), rfl⟩
+
+example : HasBinding Pair CScalar := inferInstance
+#check_failure (inferInstance : CTypeLike Pair CScalar)
+#check_failure (inferInstance : CTypeLikeIn Target.x86_64SysV Pair CScalar)
+example : CTypeLikeIn Target.win64 Pair CScalar := inferInstance
+end
 
 end Silmaril.ByteStruct.Reflection.Examples
