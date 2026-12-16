@@ -50,4 +50,10 @@ theorem token_block_iff (hE : M.Equivariant) (h : Pool.Rel M sem m g D σ w z) :
     M.withSched.Blocked (run σ) w ↔ TokenBlock M sem g D z m :=
   Proofs.token_block_iff hE h
 
+/-- Handles and fractional lock cells rule out all five failed table checks.
+Model faults are impossible by goodness of the fitting token pool. -/
+theorem no_scheduler_fault (hE : M.Equivariant) (h : Pool.Rel M sem m g D σ w z) :
+    ¬ M.PoolFaults σ w :=
+  Proofs.no_scheduler_fault hE h
+
 end SSA.ExecGhost

@@ -157,4 +157,95 @@ theorem token_block_iff (hE : M.Equivariant) (h : Pool.Rel M sem m g D σ w z) :
     cases congrArg Prod.fst he
     exact ⟨s, _, hr, (stuck_iff h'.corr hs.1).mpr hs⟩
 
+open scoped ProdAlg
+
+omit [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [Nominal 𝔸 X] in
+private theorem threadSub {τ : Tok 𝔸 F} (fit : FitsAt sem z g (w, τ))
+    {a : 𝔸} {c : Tree (thrSigF 𝔸 F S).R X} {q : Part 𝔸 W F}
+    (hc : z.pool.val a = some (c, q)) : SSA.Sub q (w, τ) := by
+  obtain ⟨_, _, hj⟩ := fit.prod.take (Cfg.thr_mem_slots.mpr (FMap.mem_dom_of_eq_some hc))
+  rw [Cfg.part_thr_of hc] at hj
+  exact SSA.Sub.of_join_left hj
+
+private theorem noFaultHere (h : Pool.Rel M sem m g D σ w z) : ¬ M.PoolFault σ w := by
+  obtain ⟨τ, fit⟩ := h.whole
+  have handle : ∀ a Q, SSA.Sub (hdl W a Q) (w, τ) → σ.Joinable a := by
+    intro a Q ha
+    have hh := hdl_sub ha
+    rw [fit.agree.hdls] at hh
+    apply St.joinable_iff.mpr
+    apply (h.corr.th a).mpr
+    cases eq : z.th.val a with
+    | none => rw [eq] at hh; cases hh
+    | some _ => exact FMap.mem_dom_of_eq_some eq
+  have registered : ∀ a cl, SSA.Sub (cell W a cl) (w, τ) →
+      ∃ e, z.lk.val a = some e ∧ τ.2.1.val a = some (LCell.full e.2.isHeld e.1) := by
+    intro a cl ha
+    obtain ⟨_, hc, _⟩ := cell_sub ha
+    have he := fit.agree.cells a
+    cases eq : z.lk.val a with
+    | none => rw [eq, hc] at he; cases he
+    | some e => rw [eq] at he; exact ⟨e, rfl, he⟩
+  intro hf
+  cases hf with
+  | base ht ha =>
+    obtain ⟨v, f, q, hc, eq, _⟩ := h.corr.node ht Sum.inl_ne_inr
+    change v = _ at eq
+    subst v
+    exact h.good.not_fault (.base hc fit.prod ha)
+  | join ht hn =>
+    obtain ⟨a, f, q, hc, eq, _⟩ := h.corr.node ht (fun h => nomatch h)
+    change a = _ at eq
+    subst a
+    obtain ⟨Q, _, hj, _⟩ := (h.safe _ _ _ hc).unfold.join _ f rfl
+    exact hn (handle _ Q ((SSA.Sub.of_join_right hj).trans (threadSub fit hc)))
+  | detach ht hn =>
+    obtain ⟨a, f, q, hc, eq, _⟩ := h.corr.node ht (fun h => nomatch h)
+    change a = _ at eq
+    subst a
+    obtain ⟨Q, _, hj, _⟩ := (h.safe _ _ _ hc).unfold.detach _ f rfl
+    exact hn (handle _ Q ((SSA.Sub.of_join_right hj).trans (threadSub fit hc)))
+  | acquire ht hn =>
+    obtain ⟨a, f, q, hc, eq, _⟩ := h.corr.node ht (fun h => nomatch h)
+    change a = _ at eq
+    subst a
+    obtain ⟨_, _, _, hj, _⟩ := (h.safe _ _ _ hc).unfold.acquire _ f rfl
+    obtain ⟨_, he, _⟩ := registered _ _ ((SSA.Sub.of_join_right hj).trans (threadSub fit hc))
+    rw [h.corr.lk, he] at hn
+    cases hn
+  | release ht hn =>
+    obtain ⟨a, f, q, hc, eq, _⟩ := h.corr.node ht (fun h => nomatch h)
+    change a = _ at eq
+    subst a
+    obtain ⟨_, _, _, _, held, hj, _⟩ := (h.safe _ _ _ hc).unfold.release _ f rfl
+    have sub := (SSA.Sub.of_join_right hj).trans (threadSub fit hc)
+    obtain ⟨⟨_, st⟩, he, hs⟩ := registered _ _ sub
+    have busy := (cell_sub_full sub hs).2 held
+    rw [h.corr.lk, he] at hn
+    cases st with
+    | held => exact hn rfl
+    | free _ => cases busy
+  | destroy ht hn =>
+    obtain ⟨a, f, q, hc, eq, _⟩ := h.corr.node ht (fun h => nomatch h)
+    change a = _ at eq
+    subst a
+    obtain ⟨_, _, hj, _⟩ := (h.safe _ _ _ hc).unfold.destroy _ f rfl
+    have sub := (SSA.Sub.of_join_right hj).trans (threadSub fit hc)
+    obtain ⟨⟨_, st⟩, he, hs⟩ := registered _ _ sub
+    have free := congrArg LCell.held (Option.some.inj (hs.symm.trans (cell_full_sub sub)))
+    rw [h.corr.lk, he] at hn
+    cases st with
+    | held => cases free
+    | free _ => exact hn rfl
+
+/-- Handles and fractional lock cells rule out all five failed table checks.
+Model faults are impossible by goodness of the fitting token pool. -/
+theorem no_scheduler_fault (hE : M.Equivariant) (h : Pool.Rel M sem m g D σ w z) :
+    ¬ M.PoolFaults σ w := by
+  rintro ⟨s, v, hr, hf⟩
+  obtain ⟨π, _, _, _, _, h'⟩ := restore_path hE h hr
+  have hf' := (body_faults_iff.mpr hf).smul (withSched_equivariant hE) π
+  rw [smul_body] at hf'
+  exact noFaultHere h' (body_faults_iff.mp hf')
+
 end SSA.ExecGhost.Proofs
