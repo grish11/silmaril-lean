@@ -107,13 +107,13 @@ instance (abi : Target) : CReflect.HasBindingIn abi Elf32_Ehdr CScalar :=
   ⟨.record (Field.group abi UInt32)⟩
 
 instance : CReflect.HasBinding Elf32_Ehdr CScalar :=
-  ⟨.record (Field.group .x86_64SysV UInt32)⟩
+  CReflect.HasBindingIn.select Target.x86_64SysV Elf32_Ehdr rfl
 
 instance (abi : Target) : CReflect.HasBindingIn abi Elf64_Ehdr CScalar :=
   ⟨.record (Field.group abi UInt64)⟩
 
 instance : CReflect.HasBinding Elf64_Ehdr CScalar :=
-  ⟨.record (Field.group .x86_64SysV UInt64)⟩
+  CReflect.HasBindingIn.select Target.x86_64SysV Elf64_Ehdr rfl
 
 def Field.providers (abi : Target) (Addr : Type) [CLayout.HasType Addr] :
     CReflect.FieldProviders (.explicit abi) CScalar (slots Addr) := fun f =>
@@ -124,18 +124,14 @@ instance (abi : Target) : CReflect.CTypeLikeIn abi Elf32_Ehdr CScalar where
   providers := Field.providers abi UInt32
   agrees := ⟨rfl, by intro f; cases f <;> rfl⟩
 
-instance : CReflect.CTypeLike Elf32_Ehdr CScalar where
-  profile := .explicit Target.x86_64SysV
-  providers := Field.providers .x86_64SysV UInt32
-  agrees := CReflect.CTypeLikeIn.agrees (abi := Target.x86_64SysV) (T := Elf32_Ehdr)
+instance : CReflect.CTypeLike Elf32_Ehdr CScalar :=
+  CReflect.CTypeLikeIn.select Target.x86_64SysV Elf32_Ehdr rfl
 
 instance (abi : Target) : CReflect.CTypeLikeIn abi Elf64_Ehdr CScalar where
   providers := Field.providers abi UInt64
   agrees := ⟨rfl, by intro f; cases f <;> rfl⟩
 
-instance : CReflect.CTypeLike Elf64_Ehdr CScalar where
-  profile := .explicit Target.x86_64SysV
-  providers := Field.providers .x86_64SysV UInt64
-  agrees := CReflect.CTypeLikeIn.agrees (abi := Target.x86_64SysV) (T := Elf64_Ehdr)
+instance : CReflect.CTypeLike Elf64_Ehdr CScalar :=
+  CReflect.CTypeLikeIn.select Target.x86_64SysV Elf64_Ehdr rfl
 
 end Silmaril.Elf.CAbi.Header

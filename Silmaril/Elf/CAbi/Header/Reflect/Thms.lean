@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Elf.CAbi.Header.Reflect.Defs
+public import Silmaril.Prelude.CReflect.Projection
 
 /-! Agreement with the existing ELF field spans on the three modeled x86 targets. -/
 
@@ -26,5 +27,13 @@ theorem Field.member32 (abi : Target) (f : Field) :
 theorem Field.member64 (abi : Target) (f : Field) :
     (((record UInt64).layout abi).row f.position).span = f.span64 := by
   cases abi <;> cases f <;> rfl
+
+theorem Elf32_Ehdr.projection (abi : Target) (f : Field) :
+    let p := (CReflect.bindingIn abi Elf32_Ehdr).field (0 : Fin 1) f
+    Span.mk p.offset p.node.layout.size = f.span32 := by cases abi <;> cases f <;> rfl
+
+theorem Elf64_Ehdr.projection (abi : Target) (f : Field) :
+    let p := (CReflect.bindingIn abi Elf64_Ehdr).field (0 : Fin 1) f
+    Span.mk p.offset p.node.layout.size = f.span64 := by cases abi <;> cases f <;> rfl
 
 end Silmaril.Elf.CAbi.Header

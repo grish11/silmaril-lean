@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Sqlite.File.Header.Reflect.Defs
-public import Silmaril.Prelude.PointerMeta.Shape
+public import Silmaril.Prelude.PointerMeta.Full
 
 /-! Every database-header slot is an array of bytes, including page references. -/
 
@@ -18,5 +18,19 @@ instance : PointerMeta.Children Validated where
 
 theorem pointerFree : PointerFree Raw := by decide +kernel
 theorem Validated.pointerFree : PointerFree Validated := by decide +kernel
+
+open ScalarABI (CScalar Target)
+
+instance (abi : Target) : PointerMeta.FullIn abi Raw CScalar where
+  agrees := by cases abi <;> decide +kernel
+
+instance : PointerMeta.Full Raw CScalar :=
+  ⟨PointerMeta.FullIn.agrees (abi := Target.x86_64SysV) (T := Raw)⟩
+
+instance (abi : Target) : PointerMeta.FullIn abi Validated CScalar where
+  agrees := by cases abi <;> decide +kernel
+
+instance : PointerMeta.Full Validated CScalar :=
+  ⟨PointerMeta.FullIn.agrees (abi := Target.x86_64SysV) (T := Validated)⟩
 
 end Silmaril.Formats.Sqlite.File.Header.Raw

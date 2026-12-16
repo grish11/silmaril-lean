@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Elf.CAbi.Header.Reflect.Defs
-public import Silmaril.Prelude.PointerMeta.Shape
+public import Silmaril.Prelude.PointerMeta.Full
 
 /-! Pointer metadata describes the stored members, including the unsigned entry address. -/
 
@@ -24,5 +24,19 @@ instance : PointerMeta.Children Elf64_Ehdr where
 
 theorem Elf32_Ehdr.pointerFree : PointerFree Elf32_Ehdr := by decide +kernel
 theorem Elf64_Ehdr.pointerFree : PointerFree Elf64_Ehdr := by decide +kernel
+
+open ScalarABI (CScalar Target)
+
+instance (abi : Target) : PointerMeta.FullIn abi Elf32_Ehdr CScalar where
+  agrees := by cases abi <;> decide +kernel
+
+instance : PointerMeta.Full Elf32_Ehdr CScalar :=
+  ⟨PointerMeta.FullIn.agrees (abi := Target.x86_64SysV) (T := Elf32_Ehdr)⟩
+
+instance (abi : Target) : PointerMeta.FullIn abi Elf64_Ehdr CScalar where
+  agrees := by cases abi <;> decide +kernel
+
+instance : PointerMeta.Full Elf64_Ehdr CScalar :=
+  ⟨PointerMeta.FullIn.agrees (abi := Target.x86_64SysV) (T := Elf64_Ehdr)⟩
 
 end Silmaril.Elf.CAbi.Header

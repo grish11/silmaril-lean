@@ -81,13 +81,13 @@ instance (abi : Target) : CReflect.HasBindingIn abi Raw CScalar :=
   ⟨.record (Field.group abi)⟩
 
 instance : CReflect.HasBinding Raw CScalar :=
-  ⟨.record (Field.group .x86_64SysV)⟩
+  CReflect.HasBindingIn.select Target.x86_64SysV Raw rfl
 
 instance (abi : Target) : CReflect.HasBindingIn abi Validated CScalar :=
   ⟨.record (Field.group abi)⟩
 
 instance : CReflect.HasBinding Validated CScalar :=
-  ⟨.record (Field.group .x86_64SysV)⟩
+  CReflect.HasBindingIn.select Target.x86_64SysV Validated rfl
 
 def Field.providers (abi : Target) :
     CReflect.FieldProviders (.explicit abi) CScalar slots := fun _ => .explicit abi
@@ -96,18 +96,14 @@ instance (abi : Target) : CReflect.CTypeLikeIn abi Raw CScalar where
   providers := Field.providers abi
   agrees := ⟨rfl, by intro f; cases f <;> rfl⟩
 
-instance : CReflect.CTypeLike Raw CScalar where
-  profile := .explicit Target.x86_64SysV
-  providers := Field.providers .x86_64SysV
-  agrees := CReflect.CTypeLikeIn.agrees (abi := Target.x86_64SysV) (T := Raw)
+instance : CReflect.CTypeLike Raw CScalar :=
+  CReflect.CTypeLikeIn.select Target.x86_64SysV Raw rfl
 
 instance (abi : Target) : CReflect.CTypeLikeIn abi Validated CScalar where
   providers := Field.providers abi
   agrees := ⟨rfl, by intro f; cases f <;> rfl⟩
 
-instance : CReflect.CTypeLike Validated CScalar where
-  profile := .explicit Target.x86_64SysV
-  providers := Field.providers .x86_64SysV
-  agrees := CReflect.CTypeLikeIn.agrees (abi := Target.x86_64SysV) (T := Validated)
+instance : CReflect.CTypeLike Validated CScalar :=
+  CReflect.CTypeLikeIn.select Target.x86_64SysV Validated rfl
 
 end Silmaril.Formats.Sqlite.File.Header.Raw
