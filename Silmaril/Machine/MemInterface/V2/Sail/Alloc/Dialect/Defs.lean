@@ -189,4 +189,11 @@ def cursor (T α : Type) : Control.Program calls T (Free.FreeI calls α) where
   silent _ _ _ := False
   issue q _ c r q' := ∃ k, q = .request c k ∧ q' = k r
 
+/-- Single-threaded relational execution with actual scheduler replies. -/
+def follows {T α : Type} (p : Policy) (t : T) :
+    Free.FreeI full α → Heap → α → Heap → Prop
+  | .ret a, s, x, u => x = a ∧ u = s
+  | .request c k, s, x, u => ∃ r e v,
+    (arrayModel p T).handle t c r e s v ∧ follows p t (k r) v x u
+
 end Silmaril.Machine.MemInterface.V2.Sail.Alloc.Dialect
