@@ -157,20 +157,20 @@ private def install (r : Record) (suffix : Name) (dynamic packed : Bool)
   let layout ← emit r suffix body
   getters r layout `getter
   let single ← r.fields.allM fun f => return (← synthInstance? (← provider ``Blob.Bytes f)).isSome
+  let dense ← if !packed && single then
+    fields.allM fun f => do isDefEq (← mkAppM ``StructLayout.Field.align #[f]) (mkNatLit 1)
+  else pure false
   let mut noPad? := none
   if !dynamic && single then
     if packed then
       noPad? := some (← mkAppM ``Schema.packed_padding #[base, mkConst ``Unit.unit])
+    else if dense then
+      noPad? := some (← mkAppM ``padding_of_all_one #[layout, ← mkEqRefl (toExpr true)])
     else
       let padding ← mkAppM ``ABI.Plan.padding
         #[← mkAppM ``Schema.plan #[layout], ← mkAppM ``Schema.tailPad #[layout]]
       let nil ← mkListLit (mkConst ``Span) []
       if ← isDefEq padding nil then noPad? := some (← mkEqRefl nil)
-  -- Dynamic lengths do not create gaps when all alignments are one.
-  let dense ←
-    if dynamic && !packed then
-      fields.allM fun f => do isDefEq (← mkAppM ``StructLayout.Field.align #[f]) (mkNatLit 1)
-    else pure false
   let canonical := single && (packed || dense || noPad?.isSome)
   let add := fun name fn => do discard <| emit r name (← mkAppM fn #[layout]) true
   add `instImage (if canonical then ``Schema.image else ``Schema.fullImage)

@@ -3,6 +3,7 @@ module
 import all Silmaril.Prelude.ByteStruct.Examples
 import all Silmaril.Prelude.ByteStruct.PrivateImport
 import all Silmaril.Prelude.ByteStruct.Reflection.Examples
+import all Silmaril.Prelude.ByteStruct.Reflection.Distinct
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
@@ -14,6 +15,7 @@ run_cmd do
   let owners := [`Silmaril.Prelude.ByteStruct.Defs, `Silmaril.Prelude.ByteStruct.Thms,
     `Silmaril.Prelude.ByteStruct.Array.Defs,
     `Silmaril.Prelude.ByteStruct.Reflection.Defs, `Silmaril.Prelude.ByteStruct.Reflection.Examples,
+    `Silmaril.Prelude.ByteStruct.Reflection.Distinct,
     `Silmaril.Prelude.ByteStruct.Examples, `Silmaril.Prelude.ByteStruct.PrivateImport]
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut checked : Nat := 0

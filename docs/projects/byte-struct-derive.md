@@ -188,6 +188,29 @@ Use `PointerDefault P` or `PointerIn abi P` for carrier width and
 pointer-slot geometry. These classifications never follow a pointer
 or establish target validity.
 
+### Records with many distinct field types
+
+Lean's default instance search allows 128 instances per solution. A
+record with 32 distinct pointer targets can exceed this limit because
+each type selects its own providers. Repeated field types share those
+inputs. The [large record regression](../../Silmaril/Prelude/ByteStruct/Reflection/Distinct.lean)
+shows two ways to query 32 pointer targets and 32 fixed-byte lengths.
+For an individual query, raise the search limit locally.
+
+```lean
+set_option synthInstance.maxSize 256 in
+example : PointerMeta.Full Handles ScalarABI.CScalar := inferInstance
+```
+
+For repeated queries with the same providers, apply
+`Handles.instPointerChildren` and `Handles.instCTypeLikeIn abi`
+as local instances inside a section. Each argument then gets its own
+search. End the section before changing providers. The 256 limit is
+sufficient for the tested records. Larger or nested types may need
+more. Neither approach changes the agreement proofs. Natural records
+with singleton fields all aligned to one use a padding theorem to
+avoid reducing the entire placement plan.
+
 ## Parameters and checks
 
 Stored fields must be independent of earlier values. A parent subobject
