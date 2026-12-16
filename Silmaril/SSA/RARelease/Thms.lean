@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.RARelease.Defs
-import Silmaril.Proofs.SSA.RARelease.Test
+import Silmaril.Proofs.SSA.RARelease.Restriction
 
 /-! Exact RA refinement for branching reads followed by finite releases. -/
 
@@ -57,6 +57,12 @@ theorem test (rep : Represents (spaced μ) μ a h)
 theorem refines_iff : (raW ℕ V).Refines (compile p) (compile q) (compatible n V) ↔
     ∀ μ a b z, ValidMem μ → Down μ a → Eval μ p a b z → ∃ d, Eval μ q a d z ∧ Fits z.writes d b :=
   Proofs.refines_iff
+
+/-- Globally, any one packing per snapshot and starting view suffices.
+This tests every well-formed subhistory as a snapshot in its own right. -/
+theorem one_packing_iff : (raW ℕ V).Refines (compile p) (compile q) (compatible n V) ↔
+    ∀ μ a, ValidMem μ → Down μ a → ∃ c h, Represents (n := n) c μ a h ∧
+      (raW ℕ V).RefAt (compile p) (compile q) h := Proofs.one_packing_iff
 
 /-- Prefix inclusion retains the entire chosen release list and the final result. -/
 theorem prefix_included (ref : (raW ℕ V).Refines (compile p) (compile q) (compatible n V)) :

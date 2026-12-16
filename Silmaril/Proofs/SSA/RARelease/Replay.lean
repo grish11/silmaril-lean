@@ -51,6 +51,22 @@ private theorem reset {i : Fin n} {t : ℕ} (same : ∀ j, j ≠ i → d j = b j
     simp [encodeView, hj, same _ ne]
   · simp [encodeView, hj]
 
+theorem replay_add {e : Event n V} (rb : Represents c μ b h) (rd : Represents c μ d k)
+    (same : Unchanged n h k) (w : Adds h e u) (lt : (encodeView c d).ts e.loc.val < e.time)
+    (remote : ∀ j, j ≠ e.loc → d j = b j) : Adds k e u := by
+  obtain ⟨U, H, key, hist, _, free, pub, out⟩ := w
+  cases key.symm.trans rb.reader
+  refine ⟨_, H, rd.reader, (same _ (ne_of_lt e.loc.isLt)).trans hist, lt,
+    free, pub.trans (reset remote).symm, ?_⟩
+  rw [out]
+  apply RA.Store.ext_val
+  funext j
+  by_cases eq : j = n
+  · subst j; simp
+  by_cases key : j = e.loc.val
+  · subst j; simp [RA.Store.put, eq]
+  · simp [RA.Store.put, eq, key, same j eq]
+
 theorem replay (rb : Represents c μ b h) (rd : Represents c μ d k) (same : Unchanged n h k)
     (r : Batch h es l) (fit : Fits (es.map Event.op) d b) : Batch k es l := by
   cases r with
@@ -67,20 +83,12 @@ theorem replay (rb : Represents c μ b h) (rd : Represents c μ d k) (same : Unc
     subst k
     exact .nil
   | @cons _ e u _ _ w tail =>
-    apply Batch.cons _ tail
-    obtain ⟨U, H, key, hist, lt, free, pub, out⟩ := w
-    cases key.symm.trans rb.reader
+    have lt : (encodeView c b).ts e.loc.val < e.time := by
+      obtain ⟨U, _, key, _, lt, _⟩ := w
+      cases key.symm.trans rb.reader
+      exact lt
     have le := (compare rb.ranks rd.down rb.down e.loc).mpr fit.1
-    refine ⟨_, H, rd.reader, (same _ (ne_of_lt e.loc.isLt)).trans hist, le.trans_lt lt,
-      free, pub.trans (reset fit.2).symm, ?_⟩
-    rw [out]
-    apply RA.Store.ext_val
-    funext j
-    by_cases eq : j = n
-    · subst j; simp
-    by_cases key : j = e.loc.val
-    · subst j; simp [RA.Store.put, eq]
-    · simp [RA.Store.put, eq, key, same j eq]
+    exact .cons (replay_add rb rd same w (le.trans_lt lt) fit.2) tail
 
 variable [Nominal ℕ X] [Finite X] [Finite V] {p q : Program n V X}
 

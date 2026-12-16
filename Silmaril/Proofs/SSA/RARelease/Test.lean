@@ -19,7 +19,7 @@ theorem spaced_ranks (μ : Mem n V) : Ranks (spaced μ) μ := by
   unfold spaced
   omega
 
-private def Tight (c : Tick n) (b : View n) : List (Event n V) → Prop
+def Tight (c : Tick n) (b : View n) : List (Event n V) → Prop
   | [] => True
   | e :: _ => e.time = (encodeView c b).ts e.loc.val + 1
 
@@ -51,8 +51,8 @@ private theorem first {e : Event n V} (rb : Represents c μ b h) (w : Adds h e k
   cases key.symm.trans rb.reader
   exact ⟨lt, fun j ne => by rw [pub, RA.View.set_ts_ne _ _ (fun eq => ne (Fin.ext eq))]⟩
 
-private theorem forced (rb : Represents c μ b h) (rd : Represents c μ d k)
-    (p : Batch h es l) (q : Batch k es l) (tight : Tight c b es) :
+theorem forced (rb : Represents c μ b h) (rd : Represents c μ d k)
+    (p : Batch h es l) (q : Batch k es l) (bound : d ≤ b ∨ Tight c b es) :
     Fits (es.map Event.op) d b := by
   have same (i : Fin n) (eq : (encodeView c d).ts i.val = (encodeView c b).ts i.val) :
       d i = b i := le_antisymm ((compare rb.ranks rd.down rb.down i).mp eq.le)
@@ -66,10 +66,12 @@ private theorem forced (rb : Represents c μ b h) (rd : Represents c μ d k)
     cases q with
     | cons right _ =>
       obtain ⟨lt, remote⟩ := first rd right
+      refine ⟨?_, fun i ne => same i ((remote i ne).trans ((first rb left).2 i ne).symm)⟩
+      rcases bound with low | tight
+      · exact low _
       change e.time = _ + 1 at tight
       rw [tight] at lt
-      exact ⟨(compare rb.ranks rd.down rb.down _).mp (Nat.le_of_lt_succ lt),
-        fun i ne => same i ((remote i ne).trans ((first rb left).2 i ne).symm)⟩
+      exact (compare rb.ranks rd.down rb.down _).mp (Nat.le_of_lt_succ lt)
 
 variable [Nominal ℕ X] [Finite V] [Finite X] {p q : Program n V X} {z : Plan n V X}
 
@@ -84,7 +86,7 @@ theorem test (rep : Represents (spaced μ) μ a h)
   have eq := unique batch batch' (overlap keep keep')
   subst fs
   rw [ops] at run
-  exact ⟨d, run, ops ▸ forced rb rd batch batch' tight⟩
+  exact ⟨d, run, ops ▸ forced rb rd batch batch' (.inr tight)⟩
 
 theorem refines_iff : (raW ℕ V).Refines (compile p) (compile q) (compatible n V) ↔
     ∀ μ a b z, ValidMem μ → Down μ a → Eval μ p a b z → ∃ d, Eval μ q a d z ∧ Fits z.writes d b := by
