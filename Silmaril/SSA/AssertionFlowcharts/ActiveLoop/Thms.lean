@@ -1,6 +1,7 @@
 module
 
-public import Silmaril.SSA.AssertionFlowcharts.ActiveLoop.Defs
+public import Silmaril.SSA.AssertionFlowcharts.ActiveLoop.Model
+import Silmaril.Proofs.SSA.AssertionFlowcharts.ActiveLoop.Contracts
 import Silmaril.Proofs.SSA.AssertionFlowcharts.ActiveLoop.Separate
 
 /-!
@@ -56,6 +57,13 @@ theorem partial_valid (i : Interpretation sig) :
 theorem active_units : unitActions (tested (Γ := []) active) := Proofs.active_units
 
 theorem silent_units : unitActions (tested (Γ := []) silent) := Proofs.silent_units
+
+/-- Both flowcharts have partial typings with the same exit and
+region effects, including `Fx.detNb` or the unrestricted `Fx.none`. -/
+theorem typings {φ : Fx} (h : Fx.detNb.le φ) (P : Assn model Γ) :
+    Der (specs model) effects (.reg .part (.arr .unit .top φ) (realize model (tested active)) P φ) ∧
+    Der (specs model) effects (.reg .part (.arr .unit .top φ) (realize model (tested silent)) P φ) :=
+  Proofs.typings h P
 
 variable (e : EffAlg model)
 

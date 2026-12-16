@@ -24,7 +24,7 @@ theorem w1 : NomSepAlg.W1 ℕ Cell := by
 
 theorem w2 : NomSepAlg.W2 ℕ Cell := fun _ _ _ _ _ h _ _ _ _ => h
 
-private theorem pair_empty (f : sig.EOp) (x : model.ty (sig.etrg f)) (q : Cell) :
+theorem pair_empty (f : sig.EOp) (x : model.ty (sig.etrg f)) (q : Cell) :
     supp (𝔸 := ℕ) (x, q) = ∅ := by
   rw [supp_prod, supp_cell, Finset.union_empty]
   cases f
