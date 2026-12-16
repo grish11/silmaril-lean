@@ -2,6 +2,7 @@ module
 
 import all Silmaril.Prelude.PointerMeta.Bytes
 import all Silmaril.Prelude.PointerMeta.Examples
+import all Silmaril.Prelude.PointerMeta.FullThms
 import all Silmaril.Prelude.PointerMeta.StoredExamples
 import all Silmaril.Proofs.Prelude.PointerMeta.Paths
 meta import Lean.Elab.Command

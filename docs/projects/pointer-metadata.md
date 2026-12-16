@@ -109,20 +109,54 @@ supplies `Leaves ι` to classify its leaf IDs. The C scalar table is
 included. The check uses the particular providers captured by
 [CTypeLike](../../Silmaril/Prelude/CReflect/Typed.lean). It compares
 the storage policy, every effective field classification, the aggregate
-summary and the selected root tree. Labels, packing and coincident
+summary and the selected root tree. It also checks the **type** of a stored
+tag and of each independently laid-out alternative. Labels, packing and coincident
 offsets do not change a leaf's identity.
+
+The two policy checks answer different questions.
+
+- `policyOf b r` uses `TagInfo (tagType? b)`, which looks up `Child Code`
+  for an enum code or union tag. In a generic declaration, keep
+  `[Child Code]` as a parameter. An unresolved lookup yields `.unknown`.
+- `treePolicy b r` classifies the selected tag provider’s leaves.
+  Both policies must equal `Children.policy`, even if a pointer in
+  another part of the object already determines the root summary.
+
+For a union with `ArmProviders.variant v = some ref`, supply
+`ArmInfo T` with evidence indexed by the declared alternative’s type.
+Its classification must equal that of `ref.tree`. Under one by-value
+layer it must also equal the summary of the arm’s fields. For a
+one-field arm whose type is its field type, the [Choice
+example](../../Silmaril/Prelude/PointerMeta/Examples.lean) reuses
+`Children.child`. Missing arm evidence yields `.unknown`. Grouped
+tuple arms (`none`) use the checked fields. A record’s singleton
+alternative and a tag-only enum’s erased alternatives need no
+independent evidence.
+
+The [stored-slot regressions](../../Silmaril/Prelude/PointerMeta/StoredExamples.lean)
+use a pointer declaration and an unannotated type with exactly the
+tree of `UInt64`. The integer leaves alone cannot certify either
+type as free in a tag or independent arm. `PointerFree T` by itself
+checks only the selected classification. Require **both** `PointerFree`
+and `Full` (or `FullIn`) to conclude freedom for the selected storage.
 
 Instance search can discharge checks that reduce to true, even with an
 abstract ABI when the classifications are independent of leaf geometry.
 For symbolic tables, supply an `Agrees` proof via `Full.ofAgrees` or
 `FullIn.ofAgrees`. Use `Full.agrees` or `FullIn.agrees` to recover it.
 `Agrees.field` specializes the finite check to a typed position.
+[FullThms](../../Silmaril/Prelude/PointerMeta/FullThms.lean) exposes
+`Agrees.arm` for a selected independent provider. With `[PointerFree T]`,
+`Agrees.tag_free`, `Agrees.payload_free` and `Agrees.arm_free` prove
+freedom for the stored tag, each stored field summary and each selected
+independent arm, respectively.
 
 Agreement may include unknown metadata. It does not imply
 `PointerFree`, runtime pointer-width compatibility, ownership, validity
 of an address or permission to dereference it. The raw table and
 typeclass interfaces are extensible. Claims are relative to the
-selected schema and child dictionaries.
+selected schema and typed dictionaries. Supply truthful declarations
+and preserve the selected dictionaries when passing proofs to generic code.
 
 ## Run the checks
 
