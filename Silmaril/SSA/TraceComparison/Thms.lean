@@ -35,6 +35,12 @@ theorem divAt (r : PRel (Bnd d) InlRel σ ρ)
     (hv : DivBefore M sem E D σ q q') : DivAt M sem E D ρ q q' :=
   Proofs.divAt r hv
 
+/-- Exact split for an arbitrary continued pool. The alternatives need
+not be disjoint for a nondeterministic program. -/
+theorem divAt_iff (r : PRel (Bnd d) InlRel σ ρ) :
+    DivAt M sem E D ρ q q' ↔ DivBefore M sem E D σ q q' ∨ LiveBoundary M sem E d D σ ρ q q' :=
+  Proofs.divAt_iff r
+
 variable {T : Tbl 𝔸 W Fml} {t : 𝔸} {p : Part 𝔸 W Fml} {o : Option Fml}
   {c : A → Tree (thrSigF 𝔸 Fml S).R (Y ⊕ A)} {n : ℕ} {a : A}
 
@@ -44,6 +50,17 @@ theorem one (d : A → Tree (thrSigF 𝔸 Fml S).R Y) :
     PRel (Bnd d) InlRel (Cfg.one T t (Tree.rounds c n a) p o)
       (Cfg.one T t (Tree.cutOff c d n a) p o) :=
   ⟨rfl, rfl, MRel.single t ⟨rfl, rfl⟩, MRel.empty, rfl⟩
+
+/-- Either this many source rounds witness the divergence, or the source
+can reach exhaustion with the same divergence still possible. -/
+theorem dagger_divAt_iff (n : ℕ) :
+    DivAt M sem E D (Cfg.one T t (Tree.dagger c a) p o) q q' ↔
+      DivBefore M sem E D (Cfg.one T t (Tree.rounds c n a) p o) q q' ∨
+      LiveBoundary M sem E (Tree.dagger c) D (Cfg.one T t (Tree.rounds c n a) p o)
+        (Cfg.one T t (Tree.dagger c a) p o) q q' := by
+  apply divAt_iff
+  rw [← Tree.dagger_cutOff c n a]
+  exact one _
 
 variable [∀ k, Nominal 𝔸 (S.Arg k)] {Z : Type u}
   [Nominal 𝔸 A] [Nominal 𝔸 Z] [Nominal 𝔸 Y] [MulAction (FinPerm 𝔸) E.Q]
@@ -65,6 +82,16 @@ theorem unif_divAt (hv : DivBefore M sem E D (Cfg.one T t (Tree.rounds c n a) p 
     DivAt M sem E D (Cfg.one T t (Tree.dagger c' (τ a)) p o) q q' :=
   (Le.unif_cutOff H hle n hsd ha hm).shows.divAt E D q t T o hs hk ho
     (fits_one_iff.mp hf) q' (divAt (one _) hv)
+
+/-- Any failure of forward divergence requires live feedback requests
+at every depth. This does not extract one coherent infinite run. -/
+theorem liveBoundary_of_failure
+    (hv : DivAt M sem E D (Cfg.one T t (Tree.dagger c a) p o) q q')
+    (hn : ¬ DivAt M sem E D (Cfg.one T t (Tree.dagger c' (τ a)) p o) q q') (n : ℕ) :
+    LiveBoundary M sem E (Tree.dagger c) D (Cfg.one T t (Tree.rounds c n a) p o)
+      (Cfg.one T t (Tree.dagger c a) p o) q q' :=
+  ((dagger_divAt_iff n).mp hv).resolve_left
+    (fun h => hn (unif_divAt H hle hsd ha hm hs hk ho hf h))
 
 /-- The different observation of infinitely many marked moves also
 transfers when witnessed within a finite number of feedback rounds. -/

@@ -61,4 +61,14 @@ def DivBefore (M : Machine 𝔸 S W) (sem : Fml → Set (Part 𝔸 W Fml))
   ∃ D' σ', (before M sem E).Reach (D, σ, q) (D', σ', q') ∧
     (before M sem E).Div (D', σ', q')
 
+/-- The unrolling can reach a live feedback request. The corresponding
+continued pool is reachable and can still diverge at the specified position. -/
+def LiveBoundary (M : Machine 𝔸 S W) (sem : Fml → Set (Part 𝔸 W Fml))
+    (E : Env 𝔸 W Fml Y) (d : A → Tree (thrSigF 𝔸 Fml S).R Y)
+    (D : Finset 𝔸) (σ : Cfg 𝔸 S W Fml (Y ⊕ A)) (ρ : Cfg 𝔸 S W Fml Y)
+    (q q' : E.Q) : Prop :=
+  ∃ B σ' ρ' r t, (before M sem E).Reach (D, σ, q) (B, σ', r) ∧
+    (sys M sem E).Reach (D, ρ, q) (B, ρ', r) ∧ PRel (Bnd d) InlRel σ' ρ' ∧
+    Awaiting σ' t ∧ DivAt M sem E B ρ' r q'
+
 end SSA.Pool.RoundPrefix
