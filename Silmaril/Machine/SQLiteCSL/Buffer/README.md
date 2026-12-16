@@ -2,7 +2,7 @@
 
 New Silmaril application of the safety and frame ideas in
 **Neel Krishnaswami**'s *ssa-v2*,
-`80df7eaef18731316a51ccf036a32b6eb662b033`, `concurrent/model.md`
+`80df7eaef18731316a51ccf036a32b6eb662b033`, `notes/concurrent/model.md`
 §§5.7–5.8. See the [SQLite authors' allocation contract](https://sqlite.org/c3ref/free.html),
 [Sail allocation profiles](../../MemInterface/V2/Sail/Alloc/README.md)
 and [mutex rules](../Mutex/README.md). The staging and locking policy
