@@ -19,7 +19,6 @@ variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   (J : V ⥤ C) [FreydCategory J] {A B D : V}
 
 local notation "T" => Functor.StrongPremonoidal.tensorIso (J := J)
-local notation "U" => Functor.StrongPremonoidal.unitIso (J := J)
 
 /-- Pure changes of the parameter commute with every computation. -/
 theorem act_natural {R S : V} (g : R ⟶ S) (f : J.obj A ⟶ J.obj B) :

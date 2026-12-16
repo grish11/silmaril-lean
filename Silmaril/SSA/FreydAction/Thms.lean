@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.FreydAction.Center
+public import Silmaril.SSA.FreydAction.Context
 public import Silmaril.SSA.FreydAction.Indexed
 public import Silmaril.SSA.FreydAction.Obstructions
 

@@ -15,13 +15,9 @@ variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
   {J : V ⥤ C} [FreydCategory J] {A B D : V}
 
-local notation "T" => Functor.StrongPremonoidal.tensorIso (J := J)
-local notation "U" => Functor.StrongPremonoidal.unitIso (J := J)
-
 namespace Proofs
 
 open Limits
-open SequentialFoundations (Computation includePure)
 
 variable [Distributive V]
 

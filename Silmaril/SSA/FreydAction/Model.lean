@@ -16,13 +16,10 @@ universe u v s w t
 variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [CartesianMonoidalCategory V] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
-  (J : V ⥤ C) [FreydCategory J] {A B D : V}
-
-local notation "T" => Functor.StrongPremonoidal.tensorIso (J := J)
-local notation "U" => Functor.StrongPremonoidal.unitIso (J := J)
+  (J : V ⥤ C) [FreydCategory J]
 
 open Limits
-open SequentialFoundations (Computation includePure)
+open SequentialFoundations (includePure)
 
 variable [Distributive V]
 
@@ -34,7 +31,8 @@ variable [PreservesFiniteCoproducts J]
 their codomain with a globally chosen coproduct in C. -/
 noncomputable def imageColimit (A B : V) :
     IsColimit (BinaryCofan.mk (J.map (Distributive.inl A B)) (J.map (Distributive.inr A B))) :=
-  isColimitMapCoconeBinaryCofanEquiv J _ _ (isColimitOfPreserves J (SequentialFoundations.valueColimit A B))
+  isColimitMapCoconeBinaryCofanEquiv J _ _
+    (isColimitOfPreserves J (SequentialFoundations.valueColimit A B))
 
 noncomputable def imageInitial : IsInitial (J.obj (𝟘_ V)) :=
   isColimitMapCoconeEmptyCoconeEquiv J _ (isColimitOfPreserves J SequentialFoundations.valueInitial)
@@ -73,7 +71,8 @@ structure Representation (F : Freyd.{t} V) where
   map_act (R : V) {A B : V} (f : F.Hom A B) : hom _ _ (F.act R f) = act J R (hom _ _ f)
 
 /-- The native round trip retains the arrows literally. -/
-noncomputable def ofNativeRepresentation [CentralTensor J] [PreservesFiniteCoproducts J] : Representation J (ofNative J) where
+noncomputable def ofNativeRepresentation [CentralTensor J] [PreservesFiniteCoproducts J] :
+    Representation J (ofNative J) where
   hom _ _ := Equiv.refl _
   map_comp _ _ := rfl
   map_pure _ := rfl

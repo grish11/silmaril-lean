@@ -26,7 +26,6 @@ variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   (J : V ⥤ C) [FreydCategory J] {A B D : V}
 
 local notation "T" => Functor.StrongPremonoidal.tensorIso (J := J)
-local notation "U" => Functor.StrongPremonoidal.unitIso (J := J)
 
 /-- The tensor comparisons exchange with all computations, in both slots.
 This depends on the chosen Freyd structure, just as `FreydCategory.CentralUnit` does. -/

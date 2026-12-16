@@ -16,7 +16,7 @@ universe u v s w t
 variable {V : Type u} {C : Type s} [Category.{v} V] [Category.{w} C]
   [CartesianMonoidalCategory V] [SymmetricCategory V]
   [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
-  {J : V ⥤ C} [FreydCategory J] {A B D : V}
+  {J : V ⥤ C} [FreydCategory J]
 
 open SequentialFoundations (Computation)
 
