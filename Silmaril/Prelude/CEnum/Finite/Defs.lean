@@ -94,9 +94,13 @@ def intCodeAt (T : Type u) [CEnum T] [Ordinal T] [IntegerCode (Code T)]
 
 def intCode [IntegerCode (Code T)] (x : T) : Int := IntegerCode.toInt (flatten x)
 
+/-- Integer codes in constructor declaration order. -/
+def declaredCodes (T : Type u) [CEnum T] [Ordinal T] [IntegerCode (Code T)] : List Int :=
+  (List.finRange (Ordinal.count T)).map (intCodeAt T)
+
 /-- Canonical enumeration of the code set. Sorting leaves the ordinal table intact. -/
 def sortedCodes (T : Type u) [CEnum T] [Ordinal T] [IntegerCode (Code T)] : List Int :=
-  ((List.finRange (Ordinal.count T)).map (intCodeAt T)).mergeSort (fun a b => decide (a ≤ b))
+  (declaredCodes T).mergeSort (fun a b => decide (a ≤ b))
 
 /-- Search by exact integer equality so an out-of-range input never wraps. -/
 def indexInt? (T : Type u) [CEnum T] [Ordinal T] [IntegerCode (Code T)]
