@@ -75,4 +75,10 @@ def run : List (LockOp Bool) → Finset Bool → Option (Finset Bool)
   | [], F => some F
   | a :: l, F => (advance F a).bind (run l)
 
+/-- With both locks held, give up this lock and wait for the other. -/
+noncomputable def exchange (i : Bool) := script PUnit.unit [.rel i, .acq (!i)]
+
+noncomputable def serialExchange (i : Bool) :=
+  (exchange i).bind fun x => (exchange (!i)).bind fun y => Tree.ret (x, y)
+
 end Silmaril.SSA.SpawnLaws.LockOrder
