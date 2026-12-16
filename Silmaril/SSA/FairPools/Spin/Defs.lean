@@ -101,5 +101,15 @@ def Waiting (c : State A X) (i : Thr A) (ℓ : A) : Prop :=
 def Trace.wins (p : Trace root X) (i : Thr A) (ℓ : A) (k : ℕ) : Prop :=
   Waiting (p.state k) i ℓ ∧ p.pick k = i ∧ p.miss k = none
 
+/-- The main thread requests a held lock. The optional child releases
+it in one turn. With no child the abstract pool is blocked. -/
+def heldPool (root ℓ : A) (child : Option A) : State A PUnit :=
+  let take : (thrSig A (RAModelBridge.Sig A)).Act := ⟨.inr .acquire, ℓ⟩
+  let give : (thrSig A (RAModelBridge.Sig A)).Act := ⟨.inr .release, ℓ⟩
+  let s := St.init (Tree.op take)
+  snap (child.elim s (fun a => s.addThr a (Tree.op give)))
+    (FMap.single ℓ (Word.fresh.hit .zero .zero)) (Memory.initial Heap.empty)
+    (child.elim {root, ℓ} (fun a => {root, ℓ, a}))
+
 end
 end SSA.FairPools.Spin

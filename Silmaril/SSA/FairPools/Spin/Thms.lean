@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.FairPools.Spin.Defs
 import Silmaril.Proofs.SSA.FairPools.Spin.Labels
 import Silmaril.Proofs.SSA.FairPools.Spin.Progress
+import Silmaril.Proofs.SSA.FairPools.Spin.Examples
 
 /-!
 # Fairness and starvation in Neel Krishnaswami's concurrent SSA
@@ -69,6 +70,35 @@ theorem unblocked_of_total {g : Heap A} {Q : Set (X × Heap A)}
 theorem total_no_fair_divergence {g : Heap A} {Q : Set (X × Heap A)}
     (ht : Total root c.decode g Q) : ¬ FairDiverges root m c :=
   fun h => ht.finite (h.project (unblocked_of_total ht))
+
+/-- With the Stage 7 current-view certificate the conclusion also holds
+at Krishnaswami's original standard heap. -/
+theorem FairDiverges.standard (h : FairDiverges root m c) (hu : Unblocked root c)
+    (hc : Certified root c.decode) : (Std.model A).Mt.PoolDiverges c.pool c.mem.heap :=
+  RAModelBridge.diverges_project hc (h.project hu)
+
+/-! ## Independent counterexamples -/
+
+/-- Strong thread fairness alone permits repeated stale misses on a free lock. -/
+theorem stale_polls (root ℓ : A) :
+    let c := poll root ℓ
+    Unblocked root c ∧ ¬ RAModelBridge.Diverges root c.decode ∧
+      ∃ p : Trace root PUnit, (∀ k, p.state k = c) ∧ p.fair .strong ∧ ¬ p.propagates :=
+  Proofs.stale_polls root ℓ
+
+/-- Latest-message probes alone can starve the holder that is ready to release. -/
+theorem starved_release (root ℓ a : A) :
+    let c := heldPool root ℓ (some a)
+    Unblocked root c ∧ ¬ RAModelBridge.Diverges root c.decode ∧
+      ∃ p : Trace root PUnit, (∀ k, p.state k = c) ∧ p.latest ∧ ¬ p.fair .weak :=
+  Proofs.starved_release root ℓ a
+
+/-- Both guarantees still permit spinning if nobody can release the lock. -/
+theorem blocked (root ℓ : A) :
+    let c := heldPool root ℓ none
+    BlockedSpin root c ∧ ¬ RAModelBridge.Diverges root c.decode ∧
+      ∃ p : Trace root PUnit, (∀ k, p.state k = c) ∧ p.fair .strong ∧ p.latest :=
+  Proofs.blocked root ℓ
 
 end
 end SSA.FairPools.Spin
