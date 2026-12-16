@@ -91,4 +91,40 @@ theorem conway_cder (h : FreePre Sg) {u v : LTm S Γ l p} (a : Conway u v) :
   have he := annotated_cder (b := b) (conway_annotated (𝓔 := 𝓔) (Ax := Ax) h a)
   cases p <;> exact he
 
+-- Stoup substitution respects equality at trivial refinements. Use slet-β
+-- twice so no closure of the chosen region axioms is needed.
+private theorem compose (fp : FreePre Sg) {m : S.LTy} {s s' : Lbl S Γ l k} {t t' : Lbl S Γ k m}
+    (a : Annotated Sg 𝓔 Ax (plain T Γ l) s s' (plain T Γ k))
+    (d : Annotated Sg 𝓔 Ax (plain T Γ k) t t' (plain T Γ m)) :
+    Annotated Sg 𝓔 Ax (plain T Γ l) (t.ssubst s) (t'.ssubst s') (plain T Γ m) :=
+  .trans (.symm (axiomStep fp (.slet_beta s t))) (.trans (.slet a d) (axiomStep fp (.slet_beta s' t')))
+
+-- Transport the unfolding of the second loop through the commuting square.
+-- The first loop has a unique solution by the supplied decreasing variant.
+theorem measured_uniformity {m n : S.LTy} (fp : FreePre Sg) (s : Lbl S Γ l k)
+    (h : Lbl S Γ n m) (t : Lbl S Γ (.prod k m) m) (t' : Lbl S Γ (.prod k n) n)
+    (square : Annotated Sg 𝓔 Ax (plain T Γ (.prod k n))
+      (t.ssubst (.pair (.fst .stoup) (h.ssubst (.snd .stoup)))) (h.ssubst t') (plain T Γ m))
+    {O : S.Ty} (M : LTyR T.parts (O :: Γ) m) (covers : M.ex = plain T Γ m)
+    (ρ : T.parts.ty O → T.parts.ty O → Prop)
+    (equi : ∀ (π : FinPerm 𝔸) x y, ρ x y → ρ (π • x) (π • y)) (wf : WellFounded ρ)
+    (dec : CDer Sg 𝓔 Ax (.lab .part (.prod (plain T Γ k).wk (M.lower ρ equi)) (t.emb T).wk M)) :
+    CEq Sg 𝓔 Ax b (plainEq T (.fix s t) (h.ssubst (.fix s t'))) := by
+  let x := LTm.fix s t'
+  let z := LTm.pair s x
+  have sq := compose fp (.refl (typed fp z)) square
+  rw [LTm.ssubst_ssubst, LTm.ssubst_ssubst] at sq
+  simp only [LTm.ssubst, LTm.ssubst_ssubst] at sq
+  have left := compose fp (𝓔 := 𝓔) (Ax := Ax)
+    (.pair (axiomStep fp (.fst_pair s x))
+      (compose fp (axiomStep fp (.snd_pair s x)) (.refl (typed fp h)))) (.refl (typed fp t))
+  have right := compose fp (𝓔 := 𝓔) (Ax := Ax) (axiomStep fp (.fix_beta s t')) (.refl (typed fp h))
+  have solution := annotated_cder (b := b) (right.trans (sq.symm.trans left))
+  change CDer Sg 𝓔 Ax (.eqLab b (plain T Γ l) ((h.ssubst x).emb T)
+    ((t.ssubst (.pair s (h.ssubst x))).emb T) (plain T Γ m)) at solution
+  rw [← covers, LTm.emb_ssubst t] at solution
+  have uniq := CDer.fixUnique ρ equi wf (type_lab fp s) dec solution
+  rw [covers] at uniq
+  exact .symmLab uniq
+
 end SSA.Conservativity.Proofs
