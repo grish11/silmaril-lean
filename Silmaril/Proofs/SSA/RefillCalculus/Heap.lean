@@ -60,6 +60,27 @@ private theorem primitive {f : SEOp} (v : Tm sig .pure Γ (sig.esrc f))
 
 variable (a : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val))
 
+/-- Expand an inner store under a discarded unit result. -/
+theorem store_wk (r : RTm (model N) Γ k .reg) :
+    (store a v r).wk (A := .unit) = store a.wk v.wk r.wk := by
+  unfold store
+  rw [wk_eq_subst, RTm.subst, subst_wk, ← wk_eq_subst, Tm.subst_ofRen]
+  rfl
+
+theorem free_wk (r : RTm (model N) Γ k .reg) :
+    (free a r).wk (A := .unit) = free a.wk r.wk := by
+  unfold free
+  rw [wk_eq_subst, RTm.subst, subst_wk, ← wk_eq_subst, Tm.subst_ofRen]
+
+theorem cell_reset_wk (r : RTm (model N) Γ k .reg) :
+    (RTm.havoc (ptAny a) r).wk (A := .unit) = RTm.havoc (ptAny a.wk) r.wk := by
+  have e : (ptAny (𝔸 := N) a).wk (A := .unit) = ptAny a.wk := by
+    ext δ w
+    change (∃ v, w = Heap.single ((model N).val a δ.1) v) ↔
+      ∃ v, w = Heap.single ((model N).val a.wk δ) v
+    rw [Model.val_wk']
+  rw [havoc_eq, take_wk, put_wk, e, ← havoc_eq]
+
 /-- Expand a write from the partial contract of its continuation. -/
 theorem write_expansion (h : TypReg L r ((pt a v).star F)) :
     Der (heap N) E (.eqReg L (store a v r) (take (ptAny a) (put (pt a v) r)) ((ptAny a).star F)) := by

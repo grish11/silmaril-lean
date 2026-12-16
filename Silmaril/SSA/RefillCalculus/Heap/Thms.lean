@@ -23,6 +23,19 @@ theorem heap_sound {j : Judg (model N) E} (h : Der (heap N) E j) : j.Valid :=
 
 variable (a : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val))
 
+/-- Expand an inner store under a discarded unit result. -/
+theorem store_wk (r : RTm (model N) Γ k .reg) :
+    (store a v r).wk (A := .unit) = store a.wk v.wk r.wk :=
+  Proofs.store_wk a v r
+
+theorem free_wk (r : RTm (model N) Γ k .reg) :
+    (free a r).wk (A := .unit) = free a.wk r.wk :=
+  Proofs.free_wk a r
+
+theorem cell_reset_wk (r : RTm (model N) Γ k .reg) :
+    (RTm.havoc (ptAny a) r).wk (A := .unit) = RTm.havoc (ptAny a.wk) r.wk :=
+  Proofs.cell_reset_wk a r
+
 /-- Expand a write from the partial contract of its continuation. -/
 theorem write_expansion (h : TypReg L r ((pt a v).star F)) :
     Der (heap N) E (.eqReg L (store a v r) (take (ptAny a) (put (pt a v) r)) ((ptAny a).star F)) :=
