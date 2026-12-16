@@ -9,12 +9,7 @@ public import Silmaril.SSA.TypedCompleteness.Permissive.Thms
 
 namespace SSA.TypedCompleteness.Direct
 
-open Nom SepAlg Ref SSA.Std HeapTypicality
-open scoped Pointwise
-open Silmaril.SSA.AssertionCompleteness (realize)
-
-variable {N : Type} [DecidableEq N] [Infinite N] {Γ Δ : Ctx sig} {A : sig.Ty}
-
+open Ref SSA.Std HeapTypicality
 
 /-- Typed C2 on direct single-exit blocks with unrestricted inputs
 and the universal exit postcondition. -/
