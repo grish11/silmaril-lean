@@ -1,12 +1,12 @@
 module
 
-public import Silmaril.Machine.SQLiteSIMD.Defs
+public import Silmaril.Machine.MachineIR.Plan.Vector.Defs
 
 /-! The two executable codecs pack lanes differently. For SSE2 the
 shifted bits are disjoint. For SsePacked the digits are in base 2^w. -/
 
 public section
-namespace Silmaril.Proofs.Machine.SQLiteSIMD
+namespace Silmaril.Proofs.Machine.MachineIR.Plan.Vector
 open Silmaril.X86.Features
 
 private theorem shifted (w i j : Nat) (v : BitVec w) (fits : w * (i + 1) ≤ 128) :
@@ -94,4 +94,4 @@ theorem packed_lane (w i : Nat) (f : Nat → Nat) (hi : i < 128 / w) :
   rw [BitVec.extractLsb'_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt bound,
     Nat.shiftRight_eq_div_pow, digit _ _ _ _ hi, BitVec.toNat_ofNat]
 
-end Silmaril.Proofs.Machine.SQLiteSIMD
+end Silmaril.Proofs.Machine.MachineIR.Plan.Vector

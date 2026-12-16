@@ -1,12 +1,12 @@
 module
 
-public import Silmaril.Machine.SQLiteInt.Defs
+public import Silmaril.Machine.MachineIR.Plan.Integer.Defs
 
 /-! Equality with the typed executors. The memory splits are on the actual
 permission-checked accesses, before inspecting any result-dependent guard. -/
 
-namespace Silmaril.Proofs.Machine.SQLiteInt
-open Silmaril.Machine.SQLiteInt
+namespace Silmaril.Proofs.Machine.MachineIR.Plan.Integer
+open Silmaril.Machine.MachineIR.Plan.Integer
 open Silmaril.Machine.MachineIR (State Stop Result Source Op)
 open Silmaril.X86 hiding State
 open Silmaril.X86.Features hiding State Result
@@ -25,13 +25,13 @@ private theorem ext8_eq {i : Ext8.New} {b : Builder} (h : ext8 i = some b)
     cases dst with
     | reg => rfl
     | mem a =>
-      simp only [Ext8.execNew, Ext8.RM8.write, atNext, Summary.eval, move8, Plan.run]
+      simp only [Ext8.execNew, Ext8.RM8.write, atNext, Summary.eval, move8, Effect.run]
       cases Ext.storeN s.memory (a.addr s.cpu.core pc) 1 ((src.read s.cpu.core).setWidth 64) <;> rfl
   · rename_i sx sz dst src
     cases src with
     | reg => rfl
     | mem a =>
-      simp only [Ext8.execNew, Ext8.RM8.read, atNext, Summary.eval, extend8, read8, Plan.run]
+      simp only [Ext8.execNew, Ext8.RM8.read, atNext, Summary.eval, extend8, read8, Effect.run]
       cases Ext.loadN s.memory (a.addr s.cpu.core pc) 1 <;> rfl
 
 private theorem ext9_eq {i : Ext9.New} {b : Builder} (h : ext9 i = some b)
@@ -43,21 +43,21 @@ private theorem ext9_eq {i : Ext9.New} {b : Builder} (h : ext9 i = some b)
     cases src with
     | reg => rfl
     | mem a =>
-      simp only [Ext9.execNew, Ext8.RM8.read, atNext, Summary.eval, test8, read8, Plan.run]
+      simp only [Ext9.execNew, Ext8.RM8.read, atNext, Summary.eval, test8, read8, Effect.run]
       cases Ext.loadN s.memory (a.addr s.cpu.core pc) 1 <;> rfl
   · rename_i op dst src
     cases src with
     | reg => cases op <;> rfl
     | mem a =>
       simp only [Ext9.execNew, Ext.readNarrow, Ext.Narrow.bytes, atNext, Summary.eval, alu16,
-        read16, Plan.run]
+        read16, Effect.run]
       cases Ext.loadN s.memory (a.addr s.cpu.core pc) 2 with
       | none => rfl
       | some => cases op <;> rfl
   · rename_i sz sub dst src
     cases src <;>
       simp only [Ext9.execNew, Ext9.carryStep, Ext.readRM, atNext, Summary.eval, carryR, carry,
-        Plan.run]
+        Effect.run]
     · cases s.cpu.core.flags.carry <;> rfl
     · rename_i a
       cases Ext.loadN s.memory (a.addr s.cpu.core pc) sz.bytes <;>
@@ -70,7 +70,7 @@ private theorem small_eq (i : Silmaril.Machine.MachineIR.Small) (s : State) (pc 
   | negAcc => rfl
   | cmovne16 dst a =>
     simp only [Silmaril.Machine.MachineIR.Small.exec, Ext.readNarrow, Ext.Narrow.bytes,
-      Ext.Cond.eval, atNext, Summary.eval, small, read16, Plan.run]
+      Ext.Cond.eval, atNext, Summary.eval, small, read16, Effect.run]
     cases Ext.loadN s.memory (a.addr s.cpu.core pc) 2 with
     | none => rfl
     | some x =>
@@ -79,14 +79,14 @@ private theorem small_eq (i : Silmaril.Machine.MachineIR.Small) (s : State) (pc 
       | some b => cases b <;> rfl
   | movsx16 dst a =>
     simp only [Silmaril.Machine.MachineIR.Small.exec, Ext.readNarrow, Ext.Narrow.bytes,
-      atNext, Summary.eval, small, read8, Plan.run]
+      atNext, Summary.eval, small, read8, Effect.run]
     cases Ext.loadN s.memory (a.addr s.cpu.core pc) 1 <;> rfl
 
 private theorem locked_eq (sz : Ext.Sz) (a : Ext.Mem) (imm : BitVec 32) (s : State) (pc : Word) :
     s.integer (Atomic9.execNew (.lockAluI sz .or a imm) s.cpu.core s.memory pc) =
       atNext (lockOr sz a imm) s pc := by
   simp only [Atomic9.execNew, Ext.aluStep, Ext.readRM, Ext.writeRM, Ext.AluOp.resultN,
-    atNext, Summary.eval, lockOr, Plan.run]
+    atNext, Summary.eval, lockOr, Effect.run]
   cases Ext.loadN s.memory (a.addr s.cpu.core pc) sz.bytes with
   | none => rfl
   | some x =>
@@ -119,7 +119,7 @@ private theorem string_eq (i : Str9D.Str) (n : Nat) (s : State) :
   by_cases hz : i.rep ∧ s.cpu.core.read .rcx = 0
   · simp only [hz, ↓reduceIte]; rfl
   simp only [hz, ↓reduceIte]
-  cases i.src <;> simp only [Bool.false_eq_true, ↓reduceIte, Plan.run]
+  cases i.src <;> simp only [Bool.false_eq_true, ↓reduceIte, Effect.run]
   · cases Ext.storeN s.memory (s.cpu.core.read .rdi) i.width
       (((s.cpu.core.read .rax).setWidth (8 * i.width)).setWidth 64) <;> rfl
   · cases Ext.loadN s.memory (s.cpu.core.read .rsi) i.width with
@@ -133,7 +133,7 @@ private theorem movsq_eq (s : State) (pc : Word) :
     Str9D.Str.src, Str9D.Str.width, true_and, ↓reduceIte, ite_not]
   by_cases hz : s.cpu.core.read .rcx = 0
   · simp only [hz, ↓reduceIte]; rfl
-  simp only [hz, ↓reduceIte, Plan.run]
+  simp only [hz, ↓reduceIte, Effect.run]
   cases Ext.loadN s.memory (s.cpu.core.read .rsi) 8 with
   | none => rfl
   | some x => simp only; cases Ext.storeN s.memory (s.cpu.core.read .rdi) 8 x <;> rfl
@@ -146,7 +146,7 @@ private theorem stosq_eq (s : State) (pc : Word) :
     Nat.reduceMul, BitVec.setWidth_eq]
   by_cases hz : s.cpu.core.read .rcx = 0
   · simp only [hz, ↓reduceIte]; rfl
-  simp only [hz, ↓reduceIte, Plan.run]
+  simp only [hz, ↓reduceIte, Effect.run]
   cases Ext.storeN s.memory (s.cpu.core.read .rdi) 8 (s.cpu.core.read .rax) <;> rfl
 
 private theorem stosd_eq (s : State) (pc : Word) :
@@ -156,7 +156,7 @@ private theorem stosd_eq (s : State) (pc : Word) :
     Str9D.Str.width, true_and, Bool.false_eq_true, ↓reduceIte, ite_not, Nat.reduceMul]
   by_cases hz : s.cpu.core.read .rcx = 0
   · simp only [hz, ↓reduceIte]; rfl
-  simp only [hz, ↓reduceIte, Plan.run]
+  simp only [hz, ↓reduceIte, Effect.run]
   cases Ext.storeN s.memory (s.cpu.core.read .rdi) 4
     (((s.cpu.core.read .rax).setWidth 32).setWidth 64) <;> rfl
 
@@ -183,7 +183,7 @@ private theorem base_eq {i : BaseInt.Instr} {b : Builder} (h : baseInt i = some 
     cases src <;> cases op <;> rfl
   · rename_i sz op a k
     simp only [Source.exec, BaseInt.execCore, BaseInt.bitStep, BaseInt.Width.loadAt,
-      BaseInt.Width.storeAt, Builder.withLength, Summary.eval, bitMem, Plan.run]
+      BaseInt.Width.storeAt, Builder.withLength, Summary.eval, bitMem, Effect.run]
     let addr := a.addr s.cpu.core (s.cpu.core.rip + BitVec.ofNat 64 n)
     cases Ext.loadN s.memory addr sz.bytes with
     | none => rfl
@@ -192,7 +192,7 @@ private theorem base_eq {i : BaseInt.Instr} {b : Builder} (h : baseInt i = some 
       cases op.modify (x.setWidth sz.bits) (k.toNat % sz.bits) with
       | none => rfl
       | some v =>
-        simp only [Plan.run]
+        simp only [Effect.run]
         cases Ext.storeN s.memory addr sz.bytes (v.setWidth 64) <;> rfl
   · rename_i sz left dst src k
     simp only [Source.exec, BaseInt.execCore, BaseInt.shdStep, BaseInt.isMemOp, Bool.false_eq_true,
@@ -213,4 +213,4 @@ public theorem summarize_sound {op : Op} {p : Summary} (h : summarize op = some 
   · cases h; exact string_eq _ _ s
   · cases h
 
-end Silmaril.Proofs.Machine.SQLiteInt
+end Silmaril.Proofs.Machine.MachineIR.Plan.Integer
