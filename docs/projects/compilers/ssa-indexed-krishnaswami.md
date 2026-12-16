@@ -80,6 +80,17 @@ Each grammar has a structural `subst` and an `expand_subst` theorem.
 Use `substitution` or `EEC.substitution` to give raw images. Substitution
 preserves surrounding spellings and quotes the inserted values.
 
+[Linear substitution](../../../Silmaril/SSA/IndexedKrishnaswami/StoupLaws.lean)
+also has a structural action on raw terms. `Control.ssubst` and
+`Comp.ssubst` weaken the replacement at data binders. A fresh stoup,
+including the one in each `matchSum` arm, shadows the incoming stoup.
+In each namespace, `expand_ssubst` proves agreement with the native
+substitution. `ssubst_stoup`, `ssubst_assoc` and `subst_ssubst` state
+the unit, composition and interchange laws after expansion.
+`Control.interp_ssubst` gives label sequencing and `Comp.interp_ssubst`
+gives composition in the EEC† model. See Krishnaswami's
+`lean/SSA/{Lab,EEC}/{Syntax,SubstLemmas,SemSubst}.lean`.
+
 [The indexed equations](../../../Silmaril/SSA/IndexedKrishnaswami/Laws.lean)
 are derivations in the original theories, independent of the syntax
 quotient. In particular `Iter.cases_inj` computes to a strict let for any
@@ -89,18 +100,60 @@ substitutes the selected computation for the stoup. Applying the source
 soundness theorems interprets these equations in every corresponding model
 that validates the side conditions.
 
+[Coproduct η](../../../Silmaril/SSA/IndexedKrishnaswami/Elimination.lean)
+recovers a continuation from its restrictions to the individual tags.
+`Iter.cases_eta` gives a strict let of the scrutinee, even for an empty
+family. `Iter.cases_eta_pure`, `Lab.cases_eta`, `EEC.vcases_eta` and
+`EEC.ccases_eta` substitute the value. `EEC.matchSum_eta` substitutes
+the computation for the stoup. The EEC† derivations work with every
+uniformity side condition. They use the source binary rules in
+`lean/SSA/{Iter,Lab,EEC}/{Eqv,Derived}.lean`.
+
 Strict tuples evaluate in increasing index order. The data projection
 and reconstruction theorems (`get_tuple`, `tuple_get`) require purity.
 For additive products the corresponding λ_lab and EEC† laws apply to all
 alternatives. `Iter.reindex_comp` and `get_group` describe reordering and
 ragged regrouping of pure fields. `reindexAfter` binds the whole strict
-tuple before reordering its value. No equation commutes two effects or
-identifies an arbitrary nesting with a flat tree by syntactic equality.
+tuple before reordering its value.
+[`Iter.interp_tuple` and `interp_reindexAfter`](../../../Silmaril/SSA/IndexedKrishnaswami/Order.lean)
+prove the evaluation order in every native indexed Elgot Freyd model.
+Even a noninjective field map acts by a pure computation after the
+ordered binds. This uses `lean/SSA/Iter/{Sem,SemSubst}.lean`.
+
+## Changing the shape of a result
+
+Fix row widths `w : Fin m → Nat`, flat field types `A : Fin n → T` and
+a bijection `e : (Σ i, Fin (w i)) ≃ Fin n`. The type at row `i`, column
+`j` is `A (e ⟨i, j⟩)`. Use Mathlib's `finSigmaFinEquiv` for row-major
+order. For enumerations `new` and `old` of the same names, use
+`singletonRows (new.trans old.symm)`. By `Connective.rows_singleton`
+this gives one slot per row, with no extra binary type constructor.
+Empty rows are allowed. Repeated types retain distinct positions.
+
+| Judgment | Nest and flatten operations | Equality of the round trips |
+| --- | --- | --- |
+| [λ_iter data](../../../Silmaril/SSA/IndexedKrishnaswami/Regrouping.lean) | `Iter.nestProd`, `flattenProd`, `nestSum`, `flattenSum` | `VEqv` on values, `Eqv` for each strict result conversion |
+| [λ_lab labels](../../../Silmaril/SSA/IndexedKrishnaswami/AdditiveRegrouping.lean) | `Lab.nest`, `flatten` | `LEqv` |
+| [EEC† products](../../../Silmaril/SSA/IndexedKrishnaswami/AdditiveRegrouping.lean) | `EEC.nestProd`, `flattenProd`, `nestRecord`, `flattenRecord` | `VEq U` or `CEq U` |
+| [EEC† coproducts](../../../Silmaril/SSA/IndexedKrishnaswami/RowSums.lean) | `EEC.nestSum`, `flattenSum`, `nestChoice`, `flattenChoice` | `VEq U` or `CEq U` |
+
+For example, `Iter.flattenSum_inj` sends nested tags `i, j` to
+`e ⟨i, j⟩`. `Iter.flatten_nestSum` and `nest_flattenSum` prove the
+two composites on **arbitrary** sum terms by coproduct η. The
+`_strict` rules bind the entire input before applying either pure map.
+Apply `Rgn.Eqv.let_congr_tm` to use such an equation inside a lexical
+region. EEC† also supports arbitrary stoups and arbitrary side conditions.
+
+These are new derivations from Krishnaswami's binary β/η and congruence
+rules. They use the same enumerations as the
+[shared value-level results](ssa-indexed-products.md#values-and-computation).
+They do not enlarge the institution's syntax quotient, commute two
+effects, or automatically change a flat graph's dominance derivation.
 
 ## Check
 
 ```sh
-lake --wfail build +Silmaril.SSA.IndexedKrishnaswami.Thms
-lake env leanchecker --fresh Silmaril.SSA.IndexedKrishnaswami.Thms
-make check CHECK_TARGETS=+Silmaril.SSA.IndexedKrishnaswami.Thms
+lake --wfail build +Silmaril.SSA.IndexedKrishnaswami.Checks
+lake env leanchecker --fresh Silmaril.SSA.IndexedKrishnaswami.Checks
+make check CHECK_TARGETS=+Silmaril.SSA.IndexedKrishnaswami.Checks
 ```
