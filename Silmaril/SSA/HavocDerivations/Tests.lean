@@ -97,4 +97,26 @@ example (b : Bool) :
   · exact alloc_past (entails_refl _) (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z)
       (Fx.le_refl _) (fun _ _ _ => trivial))
 
+-- A write may change the *other* cell. The second reset absorbs the first.
+example (x : Tm sig .pure Γ (.base .loc)) (b : Bool) :
+    let r := response (𝔸 := ℕ) (Γ := Γ) .unit
+    let L : LTyR (thr ℕ).parts Γ (.arr .unit) := .arr .unit .top Fx.one
+    let part := ptAny (𝔸 := ℕ) l
+    let s := CTm.op SEOp.write (.pair x w) (CTm.havoc part.wk r)
+    D (.eqReg b L (CTm.havoc part s) s (input part (ptAny x) .top)) := by
+  have h := cell_past (L := .arr .unit .top Fx.one) (Q := ptAny (𝔸 := ℕ) l)
+    (f := SEOp.write) (v := .pair x w) (e := .unit) (F := .top) (b := b) (entails_refl _)
+    (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+  rwa [write_preAt] at h
+
+-- The choice result is still returned.
+example (b : Bool) :
+    let t := sig.etrg SEOp.ch
+    let L : LTyR (thr ℕ).parts Γ (.arr t) := .arr t .top Fx.one
+    let part := ptAny (𝔸 := ℕ) l
+    let s := CTm.op SEOp.ch .unit (CTm.havoc part.wk (response t))
+    D (.eqReg b L (CTm.havoc part s) s (input part (((specs ℕ).sp SEOp.ch).preAt .unit .unit) .top)) :=
+  cell_past (entails_refl _) (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z)
+    (Fx.le_refl _) (fun _ _ _ => trivial))
+
 end SSA.HavocDerivations.Client
