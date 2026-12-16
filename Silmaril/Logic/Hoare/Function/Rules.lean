@@ -31,19 +31,21 @@ instance [PostMono L] : PostMono (logic C) where
 /-- Even a fragment logic without representable weakest preconditions gives
 a pointwise function logic. With representability use fragment entailment. -/
 theorem wlp_iff [WLP L] (g : C.Args i) :
-    g ∈ wlp (logic C) f q ↔ C.admitted g ∧ C.pre g ≤ wlp L (realize A f) (C.post g (q g)) :=
+    g ∈ (show Set (C.Args i) from wlp (logic C) f q) ↔ C.admitted g ∧ C.pre g ≤ wlp L (realize A f) (C.post g (q g)) :=
   and_congr_right' partial_iff_le_wlp
 
 theorem wp_iff [WP L] (g : C.Args i) :
-    g ∈ wp (logic C) f q ↔ C.admitted g ∧ C.pre g ≤ wp L (realize A f) (C.post g (q g)) := by
+    g ∈ (show Set (C.Args i) from wp (logic C) f q) ↔ C.admitted g ∧ C.pre g ≤ wp L (realize A f) (C.post g (q g)) := by
   rw [← total_iff_le_wp]
   exact ⟨fun ⟨⟨h, a⟩, _, t⟩ => ⟨h, a, t⟩, fun ⟨h, a, t⟩ => ⟨⟨h, a⟩, h, t⟩⟩
 
 /-- A derivation for each admitted caller can be supplied by a
 fragment proof system. Its completeness is not required. -/
 def proofs (D : ProofSystem L) : ProofSystem (logic C) where
-  partialDeriv p f q := ∀ g ∈ p, C.admitted g ∧ D.partialDeriv (C.pre g) (realize A f) (C.post g (q g))
-  totalDeriv p f q := ∀ g ∈ p, C.admitted g ∧ D.totalDeriv (C.pre g) (realize A f) (C.post g (q g))
+  partialDeriv {i _} p f q := ∀ g ∈ (show Set (C.Args i) from p),
+    C.admitted g ∧ D.partialDeriv (C.pre g) (realize A f) (C.post g (q g))
+  totalDeriv {i _} p f q := ∀ g ∈ (show Set (C.Args i) from p),
+    C.admitted g ∧ D.totalDeriv (C.pre g) (realize A f) (C.post g (q g))
 
 instance (D : ProofSystem L) [Sound D] : Sound (proofs C D) where
   partial_sound h := (partial_iff C).mpr fun g hg => ⟨(h g hg).1, Sound.partial_sound (h g hg).2⟩
