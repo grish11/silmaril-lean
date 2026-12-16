@@ -1,0 +1,31 @@
+module
+
+public import Silmaril.SSA.FairPools.Polling.Defs
+import Silmaril.Proofs.SSA.FairPools.Polling.Samples
+
+/-! # Fair polling of ordinary data in Neel Krishnaswami's release/acquire memory -/
+
+public section
+namespace SSA.FairPools.Polling
+open Nom RAModelBridge RAModelBridge.Spin FairPools.Spin
+noncomputable section
+variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X] {root x : A}
+  {c d : State A X} {i j : Thr A} {B : Finset A} {o : Option (A × ℕ)}
+  {p : Trace root PUnit} {obs : ℕ → Option ℕ}
+
+/-- These observations neither add nor remove possible data reads. -/
+theorem read_iff {κ} (ht : c.pool.tree i = some (Tree.node (load x) κ)) :
+    FairPools.Spin.Tick root c i B d o ↔ B = ∅ ∧ o = none ∧ ∃ r, Sample root c i x r d :=
+  ⟨Proofs.observes ht, by rintro ⟨rfl,rfl,_,h⟩; exact Proofs.takes h⟩
+
+theorem samples_exist (p : Trace root X) (i : Thr A) (x : A) : ∃ f, Samples p i x f :=
+  Proofs.samples p i x
+
+/-- In a well-formed memory a read of a live address always admits
+the newest message. -/
+theorem current {κ} (ht : c.pool.tree i = some (Tree.node (load x) κ))
+    (hw : c.mem.WF) (hx : x ∈ c.mem.heap.dom) : ∃ d, Sample root c i x (c.mem.clock.ts x) d :=
+  Proofs.current ht hw hx
+
+end
+end SSA.FairPools.Polling
