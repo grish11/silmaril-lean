@@ -78,8 +78,8 @@ theorem control_iff {r s : RTm I Γ l .reg} {P : Assn I Γ} :
 /-- Independence holds in the existing C3 formulation for *any*
 common language and model class. -/
 theorem C3_iff {K : Type*} {V : K → Interpretation S} (A : AssertionCompleteness.Language V)
-    (i : K) (sp : Specs (V i).model) (eff : EffAlg (V i).model) (pure : ∀ Γ, eff.E Γ) :
-    A.C3 i sp (rebase eff pure) ↔ A.C3 i sp eff := by
+    (i : K) (sp : Specs (V i).model) (eff : EffAlg (V i).model) (alt : ∀ Γ, eff.E Γ) :
+    A.C3 i sp (rebase eff alt) ↔ A.C3 i sp eff := by
   constructor
   · exact fun h Γ l L r s P hr hs v => control_iff.mp (h Γ l L r s P hr hs v)
   · exact fun h Γ l L r s P hr hs v => control_iff.mpr (h Γ l L r s P hr hs v)

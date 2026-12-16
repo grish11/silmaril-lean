@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.MorphismCompleteness.Grades
-import Silmaril.SSA.Krishnaswami.Conc.MetaTag.Thms
 
 import Silmaril.Proofs.SSA.MorphismCompleteness.Rebase
 
@@ -58,9 +57,9 @@ theorem control_iff {r s : RTm I Γ l .reg} {P : Assn I Γ} :
 /-- Independence holds in the existing C3 formulation for *any*
 common language and model class. -/
 theorem C3_iff {K : Type*} {V : K → Interpretation S} (A : AssertionCompleteness.Language V)
-    (i : K) (sp : Specs (V i).model) (eff : EffAlg (V i).model) (pure : ∀ Γ, eff.E Γ) :
-    A.C3 i sp (rebase eff pure) ↔ A.C3 i sp eff :=
-  Proofs.C3_iff A i sp eff pure
+    (i : K) (sp : Specs (V i).model) (eff : EffAlg (V i).model) (alt : ∀ Γ, eff.E Γ) :
+    A.C3 i sp (rebase eff alt) ↔ A.C3 i sp eff :=
+  Proofs.C3_iff A i sp eff alt
 
 /-- All-partial C3 requires no identity law on the designated grade
 when another coherent family of pure grades exists. -/
