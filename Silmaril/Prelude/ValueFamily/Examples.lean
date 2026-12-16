@@ -40,6 +40,10 @@ def flip : Reindex Flipped Message where
   tags := ⟨Bool.not, Bool.not, Bool.not_not, Bool.not_not⟩
   values _ := Equiv.refl _
 
+example : (flip.trans flip.symm).tags false = false := rfl
+example : (Reindex.refl Message).tags true = true := rfl
+example : (flip.symm.payloads ⟨true, (42 : UInt32)⟩).2 = (42 : UInt32) := rfl
+
 abbrev frame := Payload Message
 abbrev view : frame ≃ Payload Flipped := flip.payloads.symm
 instance : Union frame Flipped := Union.ofEquiv (F := Flipped) view

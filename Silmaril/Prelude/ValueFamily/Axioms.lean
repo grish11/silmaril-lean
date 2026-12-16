@@ -7,6 +7,7 @@ import all Silmaril.Prelude.ValueFamily.Transport
 import all Silmaril.Prelude.ValueFamily.Slots
 import all Silmaril.Prelude.ValueFamily.Layout
 import all Silmaril.Prelude.ValueFamily.Examples
+import all Silmaril.Prelude.ValueFamily.DescriptorExamples
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
@@ -16,7 +17,7 @@ run_cmd do
   let owners := [`Silmaril.Prelude.ValueFamily.Defs, `Silmaril.Prelude.ValueFamily.Metadata,
     `Silmaril.Prelude.ValueFamily.Thms, `Silmaril.Prelude.ValueFamily.Transport,
     `Silmaril.Prelude.ValueFamily.Slots, `Silmaril.Prelude.ValueFamily.Layout,
-    `Silmaril.Prelude.ValueFamily.Examples]
+    `Silmaril.Prelude.ValueFamily.Examples, `Silmaril.Prelude.ValueFamily.DescriptorExamples]
   let mut seen : NameSet := {}
   let mut used : NameSet := {}
   let mut count : Nat := 0

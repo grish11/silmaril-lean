@@ -25,6 +25,50 @@ instance (priority := low) Ordered.positions [Ordered F] : Positions F :=
 def Positions.InOrder [Positions F] [Ordered F] : Prop :=
   ∀ t, ValueFamily.position? F t = some (toFin F t).val
 
+/-- Mere finiteness exposes no choice of order or computable enumeration. -/
+class FiniteTags : Prop where
+  finite : Nonempty (Ordered F)
+
+class Cardinality where
+  count : Nat
+  exact_count : ∃ o : Ordered F, o.count = count
+
+instance (priority := low) [o : Ordered F] : Cardinality F := ⟨o.count, o, rfl⟩
+instance (priority := low) [c : Cardinality F] : FiniteTags F :=
+  ⟨by obtain ⟨o, _⟩ := c.exact_count; exact ⟨o⟩⟩
+
+/-- A family-specific total order. The underlying tag type can be infinite
+and can be shared with another family using a different comparison. -/
+class TagOrder where
+  order : LE (Tag F)
+  laws : @Std.IsLinearOrder (Tag F) order
+
+instance (priority := low) [Ordered F] : TagOrder F :=
+  letI : LE (Tag F) := ⟨fun s t => toFin F s ≤ toFin F t⟩
+  ⟨inferInstance, {
+    le_refl := fun s => Fin.le_refl (toFin F s)
+    le_trans := fun s t u => @Fin.le_trans _ (toFin F s) (toFin F t) (toFin F u)
+    le_antisymm := fun _ _ h h' => Ordered.toFin_injective F (Fin.le_antisymm h h')
+    le_total := fun s t => Fin.le_total (toFin F s) (toFin F t) }⟩
+
+/-- Dense enumeration of just the positional tags. All remaining tags
+have no position and do not contribute to the count. -/
+class Positional [Positions F] where
+  count : Nat
+  index? : Tag F → Option (Fin count)
+  fromFin : Fin count → Tag F
+  position_eq : ∀ t, position? F t = (index? t).map Fin.val
+  index_from : ∀ i, index? (fromFin i) = some i
+  from_index : ∀ t i, index? t = some i → fromFin i = t
+
+instance (priority := low) [Ordered F] : Positional F where
+  count := Ordered.count F
+  index? t := some (toFin F t)
+  fromFin := fromFin F
+  position_eq _ := rfl
+  index_from i := congrArg some (Ordered.to_from i)
+  from_index t _ eq := (congrArg (fromFin F) (Option.some.inj eq).symm).trans (Ordered.from_to t)
+
 /-- Display metadata may repeat. Addressing by a key requires uniqueness
 only for the entries actually carrying that key. -/
 def UniqueAt {α β : Type _} (key : α → Option β) (t : α) : Prop :=
