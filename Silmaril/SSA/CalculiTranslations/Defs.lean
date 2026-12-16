@@ -123,4 +123,27 @@ def labels : Reg signature [number] (.arr number) := .app (.fix .stoup (.lam jum
 
 end Factorial
 
+/-- A sequence of binary tests. With sharing each pair of arms jumps to
+one copy of the remaining region. Without it each arm contains that copy. -/
+def tests (S : Sig) (share : Bool) : Nat → Reg S [.sum .unit .unit] (.arr .unit)
+  | 0 => .app .stoup .unit
+  | n + 1 =>
+    let r := tests S share n
+    if share then
+      .slet (.lam (A := .unit) r.wk)
+        (.case (.var .z) (.app .stoup .unit) (.app .stoup .unit))
+    else .case (.var .z) r.wk r.wk
+
+/-- Type of a complete binary tree of units. -/
+def pairType (S : Sig) : Nat → S.Ty
+  | 0 => .unit
+  | n + 1 => .prod (pairType S n) (pairType S n)
+
+/-- Bind the previous expression or inline it twice. -/
+def pairs (S : Sig) (share : Bool) : (n : Nat) → Tm S .pure [] (pairType S n)
+  | 0 => .unit
+  | n + 1 =>
+    let a := pairs S share n
+    if share then .let_ a (.pair (.var .z) (.var .z)) else .pair a a
+
 end SSA.CalculiTranslations
