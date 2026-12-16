@@ -303,6 +303,43 @@ The construction neither identifies the two heap products nor assumes
 strength for the cartesian product of heaps. It does not change the
 source typing discipline to permit duplication of a linear heap.
 
+### Local heap commands and feedback
+
+[HeapModel](../../../Silmaril/SSA/HigherEEC/HeapModel.lean) discharges the
+coequalizer and iteration requirements using
+[HeapLocal](ssa-heap-local.md). Fix a type of atoms `A` with decidable
+equality and infinitely many elements, a nominal separation algebra
+`H` with `HeapLocal.Store A H`, and a family `X` over `H`. This covers
+Krishnaswami’s `SSA.Heap A` and `HeapSlice.ValueHeap A V` for arbitrary
+nominal cell values `V`. All these types and the external parameter
+sets are small.
+
+* `heapBase X b` has computation category `HeapLocal.Algebra.Alg A H b`.
+  `heapEquiv X b` identifies its direct indexed fragment with
+  [actions](../../../Silmaril/SSA/HigherEEC/HeapIndexed.lean).
+  A command returning a `B` takes an owned `X` to a local computation
+  returning a tag in `B` and a new `X`. Its final footprint can differ
+  from the initial one. The bijection preserves substitution, pure
+  maps, case analysis and sequencing. It works in both modes.
+* For partial computations (`b = true`), [loop](../../../Silmaril/SSA/HigherEEC/HeapLoops.lean)
+  fixes the external context, moves the two tags outside the resource
+  bundle and feeds the resulting branch to `HeapLocal.iter`.
+  `loop_hits` characterizes successful restricted outcomes by finite
+  approximations. [loop_fix, loop_bind, loop_diag and loop_uniform](../../../Silmaril/SSA/HigherEEC/HeapLoopsThms.lean)
+  derive the four Elgot laws. `actionIter` also commutes with
+  substitution of parameters.
+* `heapModel X` pairs the algebra model with its dual. Its objects are
+  pairs of algebras with the second component contravariant.
+  `heapDirect` and `heapLabel` each recover every indexed command.
+  `heap_itD` and `heap_itL` identify the two feedback operators with
+  the same heap loop. They impose no agreement between the two
+  interpretations of a primitive instruction.
+* A singleton loop state can always jump back to itself with exit
+  type `Empty`. In partial mode `loop_forever` computes bottom. In
+  total mode (`b = false`), `no_total_exit` and `no_total_iter` rule
+  out **any** iterator on an indexed fragment equivalent to total
+  commands when `X` has an element.
+
 ## References and checks
 
 Krishnaswami’s notes draw on Egger, Møgelberg and Simpson,
@@ -313,8 +350,8 @@ The source models and soundness theorems are in
 `lean/SSA/Model/{RelEEC,ConsistentEEC}.lean` and `EEC/Purity.lean`.
 
 ```sh
-make check CHECK_TARGETS="+Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples +Silmaril.SSA.HigherEEC.Realization +Silmaril.SSA.HigherEEC.ObstructionsThms +Silmaril.SSA.HigherEEC.ResourceThms"
-for entry in Thms Examples Realization ObstructionsThms ResourceThms; do
+make check CHECK_TARGETS="+Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples +Silmaril.SSA.HigherEEC.Realization +Silmaril.SSA.HigherEEC.ObstructionsThms +Silmaril.SSA.HigherEEC.HeapModel"
+for entry in Thms Examples Realization ObstructionsThms HeapModel; do
   lake env leanchecker --fresh "Silmaril.SSA.HigherEEC.$entry" || exit 1
 done
 ```
