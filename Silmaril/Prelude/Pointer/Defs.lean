@@ -62,7 +62,6 @@ instance (priority := low - 1) {P : Type} [Pointer P] : PointerDecl P := .ofPoin
 /-- A phantom target and one address. This does not carry a referent. -/
 structure TypedPtr (T : Type) (Addr : Type := UInt64) where
   raw : Addr
-  deriving DecidableEq, Repr
 
 open ScalarABI
 variable {A T W : Type}
@@ -114,6 +113,12 @@ instance : PointerWidth Target.win64 UInt64 := ⟨rfl⟩
 instance : PointerWidth Target.i386SysV UInt32 := ⟨rfl⟩
 
 namespace TypedPtr
+
+instance [DecidableEq W] : DecidableEq (TypedPtr T W) := fun x y =>
+  if h : x.raw = y.raw then isTrue (congrArg mk h)
+  else isFalse (fun e => h (congrArg raw e))
+
+instance [Repr W] : Repr (TypedPtr T W) := ⟨fun x => reprPrec x.raw⟩
 
 variable [a : AddressWord W]
 
