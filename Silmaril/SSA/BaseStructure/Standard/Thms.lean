@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.BaseStructure.Standard.Defs
+public import Silmaril.SSA.BaseStructure.Weakening.Thms
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Erase
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Beta
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Cut
@@ -9,6 +10,7 @@ import Silmaril.Proofs.SSA.BaseStructure.Standard.Replace
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Allocation
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Refine
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Nonblocking
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Contract
 
 /-!
 # Structural rules for the standard heap
@@ -257,6 +259,30 @@ theorem code_producer {P : Assn (Std.model 𝔸) Γ} {Q : Assn (Std.model 𝔸) 
     (h : On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) NoInv (.reg .tot (.arr A (freshExit Q) .one) c P ε)) :
     Producer Q c P :=
   Proofs.code_producer hc h
+
+end
+
+/-! ## The original allocation contract preserves the four examples -/
+
+section
+
+/-- With the original allocation contract the earlier region equation admits weakening. -/
+theorem stored_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    WithProducers (Weakening.equation 𝔸) :=
+  Proofs.stored_equation 𝔸
+
+/-- With the original contract the scheduler choice still promises determinism after weakening. -/
+theorem stored_typing (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    WithProducers (Weakening.regionTyping 𝔸 .tot Fx.detNb) :=
+  Proofs.stored_typing 𝔸
+
+/-- All four counterexample judgments weaken by arbitrary sorts under the standard contract. -/
+theorem stored_weakened (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (B : Std.sig.Ty) :
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk B (Weakening.equation 𝔸)) ∧
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk B (Weakening.labelEquation 𝔸)) ∧
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk B (Weakening.regionTyping 𝔸 .tot Fx.detNb)) ∧
+    Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk B (Weakening.labelTyping 𝔸 .tot Fx.detNb)) :=
+  Proofs.stored_weakened 𝔸 B
 
 end
 
