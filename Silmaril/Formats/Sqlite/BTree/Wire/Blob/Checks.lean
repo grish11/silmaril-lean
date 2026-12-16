@@ -39,11 +39,14 @@ private meta def page (n : Nat) : Option (PageKind × Nat) := do
   let p ← Local.readImage? i.image n
   let copy ← WireBytes.readAt? i.image.header.pageSize
     (Local.decodePage? (.ofImage i.image) n) i ((n - 1) * i.image.header.pageSize)
+  let full ← i.image.pageBytes? n
+  guard (Blob.bytes p == Blob.bytes full)
   guard (Blob.bytes copy == Blob.bytes p && Blob.bytes copy.value == Blob.bytes p)
   guard (Blob.bytes p.headerBytes == (Blob.bytes p).extract (Integrity.headerOffset n)
     p.view.pointerArraySpan.start)
   for j in List.range p.view.cells.length do
     let c ← p.cell? j
+    guard (if p.view.kind.isInterior then c.interior?.isSome else c.leaf?.isSome)
     let detached ← WireBytes.readAt? c.span.length (decodeCell? p.view.usableSize p.view.kind)
       p c.span.start
     guard (Blob.bytes c == Blob.bytes detached && c.view.rowid? == detached.value.rowid?)
@@ -94,6 +97,16 @@ private meta def rowid (b : ByteArray) : Option Int64 := do
 #guard (decodeCell? 512 .indexLeaf ⟨#[1,77,165]⟩).isNone
 #guard (WireBytes.decode? 4 (decodeCell? 512 .indexLeaf) ⟨#[1,77,165,166]⟩).any
   fun c => Blob.bytes c == ⟨#[1,77,165,166]⟩
+
+private theorem padded : Valid (CellBytes 512 .indexLeaf 4)
+    (Blob.ofBytes ⟨#[1,77,165,166]⟩) := by
+  apply (WireBytes.valid_iff _).mpr
+  decide +kernel
+
+private theorem short : ¬ Valid (CellBytes 512 .indexLeaf 3)
+    (Blob.ofBytes ⟨#[1,77,165]⟩) := by
+  rw [WireBytes.valid_iff]
+  decide +kernel
 
 private meta def overflow : Option Bool := do
   let i ← File.parse? ⟨spilled⟩

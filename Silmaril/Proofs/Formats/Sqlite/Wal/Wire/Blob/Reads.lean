@@ -1,6 +1,8 @@
 module
 public import Silmaril.Formats.Sqlite.Wal.Wire.Blob.Defs
 
+import Silmaril.Formats.Sqlite.File.Image.Blob.Thms
+
 public section
 namespace Silmaril.Proofs.SqliteWal
 open Formats.Sqlite.Wal Wire
@@ -47,5 +49,45 @@ theorem visible_iff (c : Checked) (base : ByteArray) (budget : Nat) :
       · obtain ⟨k, hk⟩ := h.exists_last
         exact .inr (Option.isSome_iff_exists.mpr ⟨k, (latest_some_iff _ _ _ _ _).mpr hk⟩)
       · exact .inl (hc.base (j+1) (by omega) hj h)
+
+
+theorem framePageRead {r : Raw} {k : Nat} (f : FrameAt r k) :
+    Blob.ReadBoth (Blob.segment ⟨frameHeaderSize, (Header.read r.source).pageSize⟩)
+      f f.frame.page := by
+  obtain ⟨_, _, _, _, _, src, start, len⟩ := Raw.frame?_fields f.read
+  have fits : (Span.mk frameHeaderSize (Header.read r.source).pageSize).Fits (Blob.bytes f).size := by
+    rw [Blob.bytes_size]
+    change frameHeaderSize + (Header.read r.source).pageSize ≤ (Header.read r.source).pageSize + frameHeaderSize
+    omega
+  rw [Blob.readBoth_segment_iff, Blob.segment?, ite_eq_left fits]
+  change some ((r.source.extract (0 + f.span.start) (0 + f.span.start + f.span.length)).extract
+    frameHeaderSize (frameHeaderSize + (Header.read r.source).pageSize)) =
+    some (f.frame.page.source.data.extract f.frame.page.start (f.frame.page.start + f.frame.page.length))
+  simp only [src, start, len, ByteArray.extract_extract, FrameAt.span, frameSize, Nat.zero_add,
+    Nat.add_comm (Header.read r.source).pageSize, Nat.add_assoc, min_self]
+
+private theorem readPrefix (b : ByteArray) (len : 32 ≤ b.size) :
+    Header.read (b.extract 0 32) = Header.read b := by
+  have same (j : Nat) (hj : j < 32) : byte (b.extract 0 32) j = byte b j := by
+    have h₁ : j < (b.extract 0 32).size := by rw [ByteArray.size_extract]; omega
+    have h₂ : j < b.size := by omega
+    simp only [byte, getElem?_pos (b.extract 0 32) j h₁, getElem?_pos b j h₂, ByteArray.getElem_extract, Nat.zero_add]
+  have word (j : Nat) (hj : j ≤ 28) : be32 (b.extract 0 32) j = be32 b j := by
+    simp (disch := omega) only [be32, same]
+  simp (disch := omega) only [Header.read, word]
+
+theorem headerValue {r : Raw} {x : HeaderBytes} (h : r.headerBytes? = some x) :
+    r.header? = some x.value := by
+  obtain ⟨b, seg, dec⟩ := Option.bind_eq_some_iff.mp h
+  have len : 32 ≤ r.source.size := by
+    by_contra short
+    have bad : ¬ (Span.mk 0 headerSize).Fits (Blob.bytes r).size := short
+    rw [(Blob.segment?_eq_none _ _).mpr bad] at seg
+    contradiction
+  have bytesEq : r.source.extract 0 32 = x.data := by
+    rw [Blob.segment?, ite_eq_left (show (Span.mk 0 headerSize).Fits (Blob.bytes r).size from len)] at seg
+    exact (Option.some.inj seg).trans (Formats.Sqlite.WireBytes.decode?_eq_some.mp dec)
+  rw [Raw.header?, ite_eq_left (show headerSize ≤ r.source.size from len), ← readPrefix _ len, bytesEq]
+  exact x.decoded
 
 end Silmaril.Proofs.SqliteWal

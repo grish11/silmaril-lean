@@ -50,6 +50,11 @@ namespace Local
 open Integrity.Ownership (Frame)
 variable {f : Frame} {n : Nat} {k : PageKind}
 
+instance : Silmaril.Image PageView (Page f n) := .ofFn Page.view
+instance : Canon PageView (Page f n) := .ofFn Page.view
+instance : Silmaril.Image LogicalPage (Page f n) := .ofFn (PageView.forget ∘ Page.view)
+instance : Canon LogicalPage (Page f n) := .ofFn (PageView.forget ∘ Page.view)
+
 instance : Blob.Image (Page f n) := Blob.imageOfBytes (Blob.bytes ∘ Page.view)
 instance : Blob.Bytes (Page f n) := Blob.Bytes.ofFn (Blob.bytes ∘ Page.view)
 instance : Blob.Sized (Page f n) := Blob.Sized.ofBytes f.header.pageSize fun p =>
@@ -86,6 +91,21 @@ variable {p : Page f n}
 
 def view (c : Cell p) : CellView := p.view.cells.get c.index
 
+instance : Silmaril.Image CellView (Cell p) := .ofFn view
+instance : Canon CellView (Cell p) := .ofFn view
+
+/-- Match the logical observation by pointer-array position and address.
+The leaf model may report size zero for unsupported or spilled records. -/
+def leaf? (c : Cell p) : Option Integrity.Cell :=
+  match p.view.logical with
+  | .leaf l => l.cells[c.index.val]?.filter fun v => v.offset == c.view.offset
+  | _ => none
+
+def interior? (c : Cell p) : Option Integrity.Interior.Cell :=
+  match p.view.logical with
+  | .interior l => l.cells[c.index.val]?.filter fun v => v.offset == c.view.offset
+  | _ => none
+
 def span (c : Cell p) : Silmaril.Span := ⟨c.view.span.start, c.view.span.length⟩
 
 theorem fits (c : Cell p) : c.span.Fits p.view.page.length :=
@@ -112,6 +132,15 @@ end Local
 make no choice of spelling or implicit global geometry. -/
 instance : Blob.Image LogicalPage := ⟨fun x b =>
   ∃ f n, ∃ p : Local.Page f n, p.view.logical = x ∧ Blob.IsImage p b⟩
+
+instance : Blob.Image Integrity.Leaf := ⟨fun l => Blob.IsImage (.leaf l : LogicalPage)⟩
+instance : Blob.Image Integrity.Interior.Node := ⟨fun l => Blob.IsImage (.interior l : LogicalPage)⟩
+
+instance : Blob.Image Integrity.Cell := ⟨fun x b =>
+  ∃ f n, ∃ p : Local.Page f n, ∃ c : Local.Cell p, c.leaf? = some x ∧ Blob.IsImage c b⟩
+
+instance : Blob.Image Integrity.Interior.Cell := ⟨fun x b =>
+  ∃ f n, ∃ p : Local.Page f n, ∃ c : Local.Cell p, c.interior? = some x ∧ Blob.IsImage c b⟩
 
 instance : Blob.Image Header := ⟨fun x b =>
   ∃ f n, ∃ p : Local.Page f n, p.view.header = x ∧ Blob.IsImage p.headerBytes b⟩

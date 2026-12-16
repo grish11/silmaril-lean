@@ -58,6 +58,12 @@ theorem Page.header_image (q : Page f n) : Blob.IsImage q.view.header (Blob.toBl
 theorem Cell.image (c : Cell p) : Blob.IsImage c.view (Blob.toBlob c) :=
   .inr ⟨f, n, p, c, rfl, rfl⟩
 
+theorem Cell.leaf_image (c : Cell p) {x : Integrity.Cell} (h : c.leaf? = some x) :
+    Blob.IsImage x (Blob.toBlob c) := ⟨f, n, p, c, h, rfl⟩
+
+theorem Cell.interior_image (c : Cell p) {x : Integrity.Interior.Cell} (h : c.interior? = some x) :
+    Blob.IsImage x (Blob.toBlob c) := ⟨f, n, p, c, h, rfl⟩
+
 end Local
 
 theorem Header.image_size {h : Header} {b : Blob} (hb : Blob.IsImage h b) :

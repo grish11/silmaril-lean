@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Formats.Sqlite.File.Thms
 public import Silmaril.Formats.Sqlite.File.View.Blob.Defs
 public import Silmaril.Formats.Sqlite.File.Header.Count.Thms
 public import Silmaril.Prelude.Blob.Bytemuck.Defs
@@ -57,6 +58,12 @@ instance : Blob.Image Image := Blob.imageOfBytes (Bytes.data ∘ Image.source)
 instance : Blob.Bytes Image := Blob.Bytes.ofFn (Bytes.data ∘ Image.source)
 instance : Blob.DynSized Image := Blob.DynSized.ofBytes
 
+/-- Materialize one address under the logical count, with its physical width.
+Works equally for freelist, map, lock-byte and overflow pages. -/
+def Image.pageBytes? (i : Image) (n : Nat) : Option (Blob.FixedBytes i.header.pageSize) :=
+  (i.page? n).pbind fun v e =>
+    some ⟨Blob.bytes v, v.materialize_length.trans (Image.page?_spec _ _ _ e).2.2.2.2⟩
+
 def DatabaseFile.contents : DatabaseFile → ByteArray
   | .empty => ByteArray.empty
   | .initialized i => Blob.bytes i
@@ -72,6 +79,9 @@ structure Image.Checked where
   parsed : parse? image.source = some image
 
 namespace Image.Checked
+
+instance : Silmaril.Image Image Checked := .ofFn image
+instance : Canon Image Checked := .ofFn image
 
 def encode (x : Checked) : ByteArray := x.image.source.data
 

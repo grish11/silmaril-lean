@@ -24,6 +24,13 @@ theorem Raw.headerBytes?_iff (h : HeaderBytes) :
     r.headerBytes? = some h ↔ Blob.ReadBoth (Blob.segment ⟨0, headerSize⟩) r h :=
   WireBytes.readAt?_iff r 0 h
 
+theorem Raw.headerBytes?_value {x : HeaderBytes} (h : r.headerBytes? = some x) :
+    r.header? = some x.value := Proofs.SqliteWal.headerValue h
+
+theorem FrameAt.readBoth_page (f : FrameAt r k) :
+    Blob.ReadBoth (Blob.segment ⟨frameHeaderSize, (Header.read r.source).pageSize⟩)
+      f f.frame.page := Proofs.SqliteWal.framePageRead f
+
 @[simp] theorem FrameAt.reread (f : FrameAt r k) : r.frameAt? k = some f :=
   Option.pbind_eq_some_iff.mpr ⟨f.frame, f.read, rfl⟩
 
@@ -45,6 +52,11 @@ theorem read?_iff (budget : Nat) (b : ByteArray) (c : Checked) :
     read? budget b = some c ↔ b = c.source ∧ b.size ≤ budget :=
   Proofs.SqliteWal.admitted budget b c
 
+theorem valid_iff (b : ByteArray) :
+    Silmaril.Valid Checked (Blob.ofBytes b) ↔ ∃ l, Valid b l :=
+  ⟨fun ⟨⟨c, h⟩⟩ => (Blob.ofBytes_inj.mp h) ▸ ⟨c.log, c.valid⟩,
+    fun ⟨l, h⟩ => ⟨⟨⟨⟨b⟩, l, h⟩, rfl⟩⟩⟩
+
 theorem readWhole?_iff (budget : Nat) (b : ByteArray) (c : Checked) :
     readWhole? budget b = some c ↔
       b = c.source ∧ b.size ≤ budget ∧ frameEnd c.log.header c.log.validFrames = b.size := by
@@ -62,6 +74,12 @@ theorem frameAt?_valid {c : Checked} {f : FrameAt c.toRaw k} (e : c.frameAt? k =
   split at e
   · rename_i h; exact c.valid.2.2.2.2.1.1 k h.1 h.2
   · contradiction
+
+theorem visible?_snapshot (c : Checked) (base : ByteArray) (budget : Nat) {v : Snapshot.Visible}
+    (h : c.visible? base budget = some v) : v.snapshot = c.snapshot base := by
+  unfold visible? at h
+  dsimp only at h
+  split at h <;> first | contradiction | (split at h <;> cases h; rfl)
 
 theorem visible?_iff (c : Checked) (base : ByteArray) (budget : Nat) :
     (c.visible? base budget).isSome ↔ (c.snapshot base).Coherent ∧

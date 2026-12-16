@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Formats.Sqlite.File.Image.Blob.Defs
-public import Silmaril.Formats.Sqlite.File.Thms
 public import Silmaril.Formats.Sqlite.File.Header.Blob.Thms
 public import Silmaril.Prelude.Blob.Codec.Thms
 public import Silmaril.Prelude.Framing.Defs
@@ -55,8 +54,16 @@ namespace File.Image
 theorem page?_readBoth {i : Image} {n : Nat} {p : View} (h : i.page? n = some p) :
     Blob.ReadBoth (Blob.segment ⟨(n - 1) * i.header.pageSize, i.header.pageSize⟩) i p := by
   obtain ⟨_, _, source, start, len⟩ := page?_spec _ _ _ h
-  rw [Blob.readBoth_segment_iff, ← start, ← len, show Blob.bytes i = Blob.bytes p.source from congrArg Bytes.data source.symm]
+  rw [Blob.readBoth_segment_iff, ← start, ← len,
+    show Blob.bytes i = Blob.bytes p.source from congrArg Bytes.data source.symm]
   exact (Blob.readBoth_segment_iff _ _ _).mp p.readBoth_source
+
+theorem pageBytes?_readBoth {i : Image} {n : Nat} {p : Blob.FixedBytes i.header.pageSize}
+    (h : i.pageBytes? n = some p) :
+    Blob.ReadBoth (Blob.segment ⟨(n - 1) * i.header.pageSize, i.header.pageSize⟩) i p := by
+  obtain ⟨v, e, hv⟩ := Option.pbind_eq_some_iff.mp h
+  cases Option.some.inj hv
+  exact (Blob.readBoth_segment_iff _ i _).mpr ((Blob.readBoth_segment_iff _ i v).mp (page?_readBoth e))
 
 namespace Checked
 
@@ -80,6 +87,13 @@ theorem decode?_iff (b : ByteArray) (x : Checked) :
     decode? b = some x ↔ parse? ⟨b⟩ = some x.image := by
   rw [decode?, Option.pbind_eq_some_iff]
   exact ⟨fun ⟨_, h, e⟩ => (Option.some.inj e) ▸ h, fun h => ⟨x.image, h, rfl⟩⟩
+
+theorem valid_iff (b : ByteArray) :
+    Silmaril.Valid Checked (Blob.ofBytes b) ↔ (parse? ⟨b⟩).isSome := by
+  rw [Option.isSome_iff_exists]
+  exact ⟨fun ⟨⟨x, e⟩⟩ => (Blob.ofBytes_inj.mp e) ▸ ⟨_, x.parsed⟩, fun ⟨i, hi⟩ =>
+    let h := ((parse?_counts_iff _ _).mp hi).1
+    ⟨⟨⟨i, h ▸ hi⟩, congrArg (Blob.ofBytes ∘ Bytes.data) h⟩⟩⟩
 
 end Checked
 end File.Image

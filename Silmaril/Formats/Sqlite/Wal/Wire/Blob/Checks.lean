@@ -33,6 +33,7 @@ private meta def checkpoint (base wal expected : ByteArray) (whole : Bool) : Opt
   for j in List.range c.log.validFrames do
     let f ← c.frameAt? (j + 1)
     guard (Blob.bytes f == wal.extract f.span.start f.span.stop)
+    guard ((Blob.bytes f).extract 0 24 == Blob.bytes f.headerBytes)
     guard ((Blob.bytes f).extract 24 f.span.length == Blob.bytes f.frame.page)
   return Blob.bytes c == wal && Blob.bytes v == expected && Blob.byteLength v == expected.size &&
     (Checked.readWhole? wal.size wal).isSome == whole &&

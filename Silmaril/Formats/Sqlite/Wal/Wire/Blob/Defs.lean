@@ -39,6 +39,9 @@ def Raw.frameAt? (r : Raw) (k : Nat) : Option (FrameAt r k) :=
 namespace FrameAt
 variable {r : Raw} {k : Nat}
 
+instance : Silmaril.Image Frame (FrameAt r k) := .ofFn frame
+instance : Canon Frame (FrameAt r k) := .ofFn frame
+
 def span (_ : FrameAt r k) : Span :=
   ⟨frameOffset (Header.read r.source) k, frameSize (Header.read r.source)⟩
 
@@ -47,6 +50,11 @@ theorem fits (f : FrameAt r k) : f.span.Fits r.source.size :=
 
 def storage (f : FrameAt r k) : Blob.FixedBytes (frameSize (Header.read r.source)) :=
   (File.View.ofByteArray r.source).sliceBytes f.span f.fits
+
+/-- Copy the 24-byte header directly from the WAL. -/
+def headerBytes (f : FrameAt r k) : Blob.FixedBytes frameHeaderSize :=
+  (File.View.ofByteArray r.source).sliceBytes ⟨f.span.start, frameHeaderSize⟩
+    (le_trans (Nat.add_le_add_left (Nat.le_add_left _ _) _) f.fits)
 
 def contents (f : FrameAt r k) : ByteArray := f.storage.data
 
@@ -60,6 +68,9 @@ instance : Blob.Image Frame := ⟨fun v b =>
   ∃ r k, ∃ f : FrameAt r k, f.frame = v ∧ Blob.IsImage f b⟩
 
 namespace Checked
+
+instance : Silmaril.Image Log Checked := .ofFn log
+instance : Canon Log Checked := .ofFn log
 
 def encode (c : Checked) : ByteArray := c.source
 instance : Blob.Image Checked := Blob.imageOfBytes encode
@@ -93,6 +104,9 @@ structure Snapshot.Visible where
   coherent : snapshot.Coherent
 
 namespace Snapshot.Visible
+
+instance : Silmaril.Image Snapshot Visible := .ofFn snapshot
+instance : Canon Snapshot Visible := .ofFn snapshot
 
 def contents (v : Visible) : ByteArray :=
   v.snapshot.image?.get (Option.isSome_iff_exists.mpr
