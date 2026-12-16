@@ -98,7 +98,12 @@ from a raw byte array. `CTypeLike` binds declaration indices to the
 default storage tree, and `CTypeLikeIn` uses the chosen ABI.
 
 `block_coherent` and `block_coherentIn` certify that the pointer metadata
-agrees with the selected storage tree and typed field providers.
+agrees with the selected storage tree and typed field providers. Both the
+declared and tree policies use the payloads. There is no tag. The generated
+union uses one field per arm and requests no independent arm provider. A
+regression supplies a separate, geometrically valid provider for the raw
+buffer. Unknown arm metadata then fails agreement. Supplying the shared
+fixed-byte evidence for that arm restores agreement.
 `block_tree_free` transfers positive pointer freedom to the storage tree for
 any aligned C scalar table. This does not certify a 512-byte width on custom
 tables. The `star_coherentIn` instance checks the 18 star fields individually to avoid

@@ -121,8 +121,8 @@ instance (priority := low) Block.storedFields : PointerMeta.Children Block := in
 
 instance star_coherentIn {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
     PointerMeta.FullIn abi Star ScalarABI.CScalar := by
-  refine PointerMeta.FullIn.ofAgrees abi Star ScalarABI.CScalar ⟨rfl, rfl, rfl, ?_⟩
-  intro j v
+  refine PointerMeta.FullIn.ofAgrees abi Star ScalarABI.CScalar
+    ⟨rfl, rfl, rfl, rfl, fun _ => ⟨.inl rfl, ?_⟩⟩
   repeat' first | exact fun i => Fin.elim0 i | (apply Fin.cases; · rfl)
 
 end Silmaril.Formats.Tar.Wire
