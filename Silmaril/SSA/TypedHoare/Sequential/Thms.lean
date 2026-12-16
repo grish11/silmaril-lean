@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.TypedHoare.Sequential.Defs
+public import Silmaril.SSA.TypedHoare.Completion.Thms
 public import Silmaril.SSA.SeparationInstitution.Native.Machine
 import Silmaril.Proofs.SSA.TypedHoare.Sequential
 
@@ -67,13 +68,21 @@ theorem sound {Sg : Specs I} {E : EffAlg I}
     Sound (proofs F Sg E) :=
   Proofs.sound F he hi hw hw' hs ha
 
-/-- Under no invention, total validity gives an exit for each admitted
-frame. Support of the region denotation follows from its typed syntax. -/
-theorem total_exit (hi : I.M.NoInvent) (ht : TotalCorrectness (logic F) p r q)
+/-- For every compatible initial frame, every reachable prefix
+admits a finite completion. The region supplies finite support. -/
+theorem total_completion (ht : TotalCorrectness (logic F) p r q)
+    {γ : I.env (F.context i)} {h g w : W} (hp : (γ, h) ∈ p) (j : Join h g w)
+    {d : Tree I.sig.R (I.lab (F.exits o))} {v : W}
+    (hr : I.M.Reaches ((F.lower r).den γ) w d v) :
+    ∃ B x w', I.M.Exits d v B x w' := by
+  have t := (total_iff F).mp ht γ
+  have n := t.2 h hp g w j
+  exact Completion.after ((F.lower r).supports_den γ) (t.1 h hp g w j).1 n.2 n.1 hr
+
+theorem total_exit (ht : TotalCorrectness (logic F) p r q)
     {γ : I.env (F.context i)} {h g w : W} (hp : (γ, h) ∈ p) (j : Join h g w) :
     ∃ B x w', I.M.Exits ((F.lower r).den γ) w B x w' :=
-  SeparationInstitution.Native.Runs.exists_exit I.M hi ((F.lower r).supports_den γ)
-    ((le_wp_iff F).mp (total_iff_le_wp.mp ht) γ) hp j
+  total_completion F ht hp j (.refl _ _)
 
 variable {G : I.env (F.context i) → Set W} {sQ sG : I.env (F.context i) → Finset A}
   (hq : ∀ γ, Supports (↑(sQ γ) : Set A) (q γ)) (hg : ∀ γ, Supports (↑(sG γ) : Set A) (G γ))

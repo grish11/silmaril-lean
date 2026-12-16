@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.TypedHoare.Concurrent.Defs
+import Silmaril.SSA.TypedHoare.Completion.Thms
 
 public section
 
@@ -29,15 +30,15 @@ theorem total_iff :
   · exact fun h γ => ⟨(partial_iff F).mp h.1 γ, fun w hw => h.2 (γ, w) hw⟩
   · exact fun h => ⟨(partial_iff F).mpr fun γ => (h γ).1, fun ⟨γ, w⟩ hw => (h γ).2 w hw⟩
 
-theorem total_exit (hi : I.mach.NoInvent) (hw : NomSepAlg.W1 A W)
-    (ht : TotalCorrectness (logic F) p r q)
-    {γ : I.env (F.context i)} {h g w : W} (hp : (γ, h) ∈ p) (j : Join h g w) :
-    ∃ B x w', I.Mt.withSched.Exits (scheduled (F.lower r) γ) w B x w' := by
+theorem total_completion (ht : TotalCorrectness (logic F) p r q)
+    {γ : I.env (F.context i)} {h g w : W} (hp : (γ, h) ∈ p) (j : Join h g w)
+    {d : Tree (schedSig A I.sig).R (I.lab (F.exits o))} {v : W}
+    (hr : I.Mt.withSched.Reaches (scheduled (F.lower r) γ) w d v) :
+    ∃ B x w', I.Mt.withSched.Exits d v B x w' := by
   let σ := St.init (Tree.forget ((F.lower r).den γ))
   have t := (total_iff F).mp ht γ
   have n := t.2 h hp g w j
-  apply Machine.exists_exit (s := supp σ) (Machine.withSched_noInvent (I.mt_noInvent hi hw))
-    _ (t.1 h hp g w j).1 n.2 n.1
+  apply Completion.after (s := supp σ) _ (t.1 h hp g w j).1 n.2 n.1 hr
   exact fun π he => (smul_run π σ).trans (congrArg run (smul_eq_of_fixes_supp he))
 
 /-- The usual return assertion carries an exclusive token with

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.TypedHoare.Concurrent.Defs
+public import Silmaril.SSA.TypedHoare.Completion.Thms
 public import Silmaril.SSA.SeparationInstitution.Native.Machine
 import Silmaril.Proofs.SSA.TypedHoare.Concurrent
 
@@ -42,11 +43,19 @@ theorem le_wp_iff :
   (total_iff_le_wp.symm.trans (total_iff F)).trans
     (forall_congr' fun _ => (SeparationInstitution.Native.runs_iff I.Mt.withSched .tot _ _ _).symm)
 
-theorem total_exit (hi : I.mach.NoInvent) (hw : NomSepAlg.W1 A W)
-    (ht : TotalCorrectness (logic F) p r q)
+/-- For every compatible initial frame, every reachable prefix
+admits a finite completion. The region supplies finite support. -/
+theorem total_completion (ht : TotalCorrectness (logic F) p r q)
+    {γ : I.env (F.context i)} {h g w : W} (hp : (γ, h) ∈ p) (j : Join h g w)
+    {d : Tree (schedSig A I.sig).R (I.lab (F.exits o))} {v : W}
+    (hr : I.Mt.withSched.Reaches (scheduled (F.lower r) γ) w d v) :
+    ∃ B x w', I.Mt.withSched.Exits d v B x w' :=
+  Proofs.total_completion F ht hp j hr
+
+theorem total_exit (ht : TotalCorrectness (logic F) p r q)
     {γ : I.env (F.context i)} {h g w : W} (hp : (γ, h) ∈ p) (j : Join h g w) :
     ∃ B x w', I.Mt.withSched.Exits (scheduled (F.lower r) γ) w B x w' :=
-  Proofs.total_exit F hi hw ht hp j
+  total_completion F ht hp j (.refl _ _)
 
 /-- The usual return assertion carries an exclusive token with
 no remaining obligations, beside any additional postcondition. -/
