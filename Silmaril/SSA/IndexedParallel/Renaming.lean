@@ -54,4 +54,10 @@ def align (β : BoundCtx τ n) (X : Fin k → τ) (p : Fin l ≃ Fin k) :
     BoundCtx.Renaming (scope β (X ∘ p)).2 (scope β X).2 :=
   withRefs (outer β X) (X ∘ p) (fun i => fieldRef β X (p i))
 
+/-- Rebuild a packed *value* from existing slots and run the packed body.
+The weakened ambient slots still refer to the original environment. -/
+def pack (β : BoundCtx τ n) (X : Fin k → τ) (b : Expr P Γ (.snoc β (result X)) B) :
+    Expr P Γ (scope β X).2 B :=
+  (serial X (field β X)).let₁ (rename ((outer β X).up (result X)) b)
+
 end Silmaril.SSA.IndexedParallel
