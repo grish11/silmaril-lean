@@ -40,7 +40,8 @@ theorem rank_suffices (h : HasCardinalLT D.RankInputs κ) :
 theorem accessible : D.functor.IsAccessible.{0} ∧ ∀ Fml X, (D.layer Fml X).IsAccessible.{0} := by
   obtain ⟨κ, hκ, h⟩ := HasCardinalLT.exists_regular_cardinal.{0} D.RankInputs
   have := Fact.mk hκ
-  exact ⟨⟨κ, inferInstance, (D.rank_suffices h).1⟩, fun F X => ⟨κ, inferInstance, (D.rank_suffices h).2 F X⟩⟩
+  exact ⟨⟨κ, inferInstance, (D.rank_suffices h).1⟩,
+    fun F X => ⟨κ, inferInstance, (D.rank_suffices h).2 F X⟩⟩
 
 end Frames
 

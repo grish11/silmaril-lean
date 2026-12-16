@@ -27,13 +27,15 @@ theorem restrict_injective {B C : Type} [Nominal A B] [Nominal A C]
 
 theorem exit_inj (f : X ⟶ Y) (hf : Function.Injective f) :
     Function.Injective (mapExit (P := D.Part.carrier) (arrow f)) :=
-  restrict_injective _ _ (fun _ _ h => Prod.ext (hf (congrArg Prod.fst h)) (congrArg (fun t : Y.carrier × D.Part.carrier => t.2) h))
+  restrict_injective _ _ (fun _ _ h => Prod.ext (hf (congrArg Prod.fst h))
+    (congrArg (fun t : Y.carrier × D.Part.carrier => t.2) h))
 
 theorem send_inj (f : X ⟶ Y) (hf : Function.Injective f) : Function.Injective (D.send f) :=
   fun _ _ h => Prod.ext (congrArg (fun e : D.Event Y => e.1) h) (exit_inj D f hf (congrArg Prod.snd h))
 
 theorem push_inj (f : X ⟶ Y) (hf : Function.Injective f) : Function.Injective (D.push f) :=
-  fun _ _ h => Prod.ext (congrArg (fun s : D.Data Y => s.1) h) ((send_inj D f hf).image_injective (congrArg Prod.snd h))
+  fun _ _ h => Prod.ext (congrArg (fun s : D.Data Y => s.1) h)
+    ((send_inj D f hf).image_injective (congrArg Prod.snd h))
 
 theorem part_map (f : X ⟶ Y) (o : D.Outcome X) :
     D.part (mapExit (arrow f) o) = D.part o := by
@@ -105,7 +107,8 @@ theorem laws_pull (f : X ⟶ Y) (hf : Function.Injective f) {s : D.Data X}
 theorem legal_push (f : X ⟶ Y) {s : D.Data X} (h : D.Legal s) : D.Legal (D.push f s) := by
   obtain ⟨b, hb⟩ := h.named
   exact ⟨⟨b, fun π hp => by rw [← push_rename, hb π hp]⟩,
-    fun hf π => by rw [← push_rename, h.fixed hf], fun π => by rw [← push_rename]; exact laws_push D f (h.laws π)⟩
+    fun hf π => by rw [← push_rename, h.fixed hf],
+    fun π => by rw [← push_rename]; exact laws_push D f (h.laws π)⟩
 
 theorem legal_pull (f : X ⟶ Y) (hf : Function.Injective f) {s : D.Data X}
     (h : D.Legal (D.push f s)) : D.Legal s := by

@@ -1,0 +1,127 @@
+# Bounded nominal resumptions
+
+**[Neel Krishnaswami](../../../NOTICES/KrishnaswamiSSA/README.md)**,
+*ssa-v2*, `80df7eaef18731316a51ccf036a32b6eb662b033`,
+*The monad of threads*, `notes/lab-assertions-monad.md` §§2–3, especially
+lines 155–179. The note proposes a final coalgebra
+`R X = ν Y. Seg (X + N Y)` and invokes
+[Goncharov, Rauch, Schröder and Jakob, *Unguarded Recursion on Coinductive
+Resumptions*](https://arxiv.org/abs/1405.0854v4) for a free extension of a
+complete Elgot monad. The following are new Silmaril proofs and corrections.
+The [source audit](ssa-v2/coverage/models.md#lab-assertions-monad) and the
+pinned development are unchanged.
+
+**The bounded functor has a final coalgebra. The specified operations fail
+to make its base a monad.** A size bound suffices for the first assertion.
+It cannot establish the claimed monad coproduct with the operations of §2.
+
+## The early functor
+
+[The frame conditions](../../../Silmaril/SSA/NominalResumptions/Early.lean)
+use the nominal category `HeapSlice.NomSet A`. Its objects have carriers
+in `Type`, its arrows are equivariant, and the category lives in `Type 1`.
+Atoms have decidable equality and form an infinite type. Fix the nominal
+part space H, the frame-compatibility tests and a small bound type K.
+
+* A slot pairs an input part with a finite frame word. Successful observations
+  retain the entire restricted pair of result and final part. The other fields
+  record faults, finite divergence, and finite and infinite coverage.
+  Only nonempty words can be observed. A fault excludes the other fields.
+* `Metadata` expresses start, prefix closure and inclusion of divergence
+  in coverage. `accepts` checks fit, inclusion of exits in coverage and infinite
+  extension. `copies` closes exits under initial waiting and finite extension.
+  Each of the three sets **at each input part** has cardinality at most `|K|`.
+  An exit counts its word as well as its restricted outcome.
+* `Compatibility.after` tests a frame against the restricted final part.
+  This fixes the interpretation of fit under a binder. The result value
+  is forgotten under restriction. In particular extension cannot inspect
+  the returned value. Legality is required at every renaming. Equivariant
+  frame rules are the intended specialization.
+* `fixed = true` implements individual equivariance as written in §2.
+  [`Frames.fixed_iff`](../../../Silmaril/SSA/NominalResumptions/Names.lean)
+  reduces legality to invariance and the frame laws. With `false`, the
+  whole family may have finite support. Infinite frame words may individually
+  have infinite support. The [node functor](../../../Silmaril/SSA/NominalResumptions/Nodes.lean)
+  uses the supported polynomial of the pinned thread signature. Fork includes
+  all name-indexed parent continuations and the child continuation.
+
+## Size, accessibility and finality
+
+[`Early.Code`](../../../Silmaril/SSA/NominalResumptions/Bound.lean)
+bounds observations of a given action tree independently of its result type.
+It contains finite and infinite frame words. For a successful exit it records
+a finite word, finite set of private names, final part and finite
+action-response path. [`run_mem`, `bounded_leafExits`](../../../Silmaril/SSA/NominalResumptions/Runs.lean)
+use the pinned machine exit relation and uniqueness of the label at a tree
+path. The proof bounds **projected** observations, even when auxiliary
+environment states vary. It neither stores those states nor bounds arbitrary
+named environments. Infinite coverage need not be countable.
+
+[`Frames.rank_suffices`](../../../Silmaril/SSA/NominalResumptions/Rank.lean)
+works at any regular cardinal strictly above the size of the disjoint
+union of finite permutations, parts, K and the total response family.
+A regular successor always suffices. Representatives of restricted outcomes
+supply a small family of values. Closing under permutations yields a small
+invariant subobject. Injections reflect name restriction and the frame laws,
+so the representatives need no equivariant choice. The
+[filtered colimit proof](../../../Silmaril/SSA/NominalResumptions/Accessible.lean)
+lifts the equivariance equations of a small input to one stage and resolves
+all its collisions at one stage. `locallyFinitelyPresentable` specializes
+[the nominal slice theorem](ssa-heap-accessible.md) to a singleton.
+
+[`Encoding.hasTerminal`](../../../Silmaril/SSA/NominalResumptions/Final.lean)
+turns a natural injective encoding into a small heterogeneous profile
+into terminality in Mathlib's category of coalgebras. A legal orbit of
+observations must be read from one element of the functor. This retains
+correlations among the tests. [`Frames.display`](../../../Silmaril/SSA/NominalResumptions/Existence.lean)
+uses one test per slot and one per possible metadata value. It reuses
+`ResumptionModel.exists_final`, independently of the accessibility proof.
+It does not use one environment as a proxy for all environments.
+
+## Why the monad premise fails
+
+[`no_bounded_base`](../../../Silmaril/SSA/NominalResumptions/Obstruction.lean)
+uses [the one-frame counterexample](../../../Silmaril/SSA/SegmentCoverage/Thms.lean).
+Finite-only coverage satisfies the four conditions and the countable bound.
+Return can wait through the unique infinite sequence. Sequencing retains
+that observation even with a constant finite-only continuation, violating
+left unit. No carrier satisfying left unit can even surject onto these
+bounded observations while realizing the given return and sequencing.
+
+There is a separate issue with individual equivariance.
+`Frames.atom_constant` forces every equivariant map from atoms to fixed
+families to be constant. `emptyRestriction_injective` shows that returning
+a free atom can distinguish atoms. Finite support allows such parameters
+but leaves the one-frame obstruction intact.
+
+The [later wait-fixed segments and thread quotient](ssa-resumption-model.md)
+have different observations and hypotheses. In particular `no_uniform_wait_bound`
+uses auxiliary states retained in the observations. Neither the image theorem
+for separating tests nor `segment_final` for one named environment identifies
+the quotient with the coalgebra proved terminal here.
+
+## Reproduce
+
+```sh
+lake build --wfail +Silmaril.SSA.NominalResumptions.Thms +Silmaril.Proofs.SSA.NominalResumptions.Regression
+make check CHECK_TARGETS="+Silmaril.SSA.NominalResumptions.Thms +Silmaril.Proofs.SSA.NominalResumptions.Regression"
+lake env leanchecker --fresh Silmaril.Proofs.SSA.NominalResumptions.Regression
+```
+
+```lean
+module
+import Silmaril.SSA.NominalResumptions.Thms
+
+open Silmaril.SSA.HeapSlice Silmaril.SSA.NominalResumptions
+open CategoryTheory Limits
+
+variable {A : Type} [DecidableEq A] [Infinite A] (H Fml X : NomSet A)
+  (fit : Early.Compatibility H) (S : SSA.ActSig.{0})
+
+example : ((Early.frames fit (Early.Code A H S) true).layer Fml X).IsAccessible.{0} :=
+  (Early.accessible fit _ true).2 Fml X
+
+example : HasTerminal
+    (Endofunctor.Coalgebra ((Early.frames fit (Early.Code A H S) false).layer Fml X)) :=
+  Early.final fit _ false Fml X
+```

@@ -1,0 +1,16 @@
+module
+
+public import Silmaril.SSA.NominalResumptions.Names
+public import Silmaril.SSA.NominalResumptions.Obstruction
+public import Silmaril.SSA.NominalResumptions.Runs
+
+/-!
+# Bounded nominal resumption layers
+
+New comparison for **Neel Krishnaswami**, *ssa-v2*,
+`notes/lab-assertions-monad.md` §§2–3. See `NOTICES/KrishnaswamiSSA`
+and `docs/projects/compilers/ssa-nominal-resumptions.md`.
+
+`Early.accessible` and `Early.final` apply to the restricted-outcome
+frame proposal. `no_bounded_base` refutes the claimed monad premise.
+-/
