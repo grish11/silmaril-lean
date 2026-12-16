@@ -5,6 +5,7 @@ public import Silmaril.SSA.KrishnaswamiExtensions.Thread.PoolUnbridge.Thms
 import Silmaril.Proofs.SSA.Refinement.Observations.Basic
 import Silmaril.Proofs.SSA.Refinement.Observations.Replace
 import Silmaril.Proofs.SSA.Refinement.Observations.Completion
+import Silmaril.Proofs.SSA.Refinement.Observations.Rigidity
 
 /-!
 # Open-pool refinement with extra tests
@@ -87,5 +88,13 @@ theorem Order.finish (sep : Separates tests) (h : Order M sem tests Sp s c (Tree
     (hr : (sys M sem E).SReach (D, Cfg.one T t c p o, q) v) :
     ∃ D', (sys M sem E).SReach v (D', Cfg.oneRet T t x p o, q) :=
   Proofs.finish sep h hd hk ho hf hr
+
+/-- §4.5(ii). Below return, the entire extended order holds in reverse,
+including marked infinite interaction. No factorization or persistence is needed. -/
+theorem Order.return_rigid (hW : NomSepAlg.W1 A W) (hE : M.Equivariant)
+    (hsem : ∀ (π : FinPerm A) (φ : F) (r : Part A W F), r ∈ sem φ → π • r ∈ sem (π • φ))
+    (sep : Separates tests) (h : Order M sem tests Sp s c (Tree.ret x) p) :
+    Order M sem tests Sp s (Tree.ret x) c p :=
+  Proofs.return_rigid hW hE hsem sep h
 
 end SSA.Refinement.Observations
