@@ -1,6 +1,7 @@
 module
 
 import all Silmaril.Formats.Sqlite.BTree.Wire.Blob.Checks
+import all Silmaril.Formats.Sqlite.BTree.Wire.Blob.RowChecks
 import all Silmaril.Formats.Sqlite.Wal.Wire.Blob.Checks
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms

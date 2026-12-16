@@ -102,6 +102,41 @@ another snapshot of the same reader without reparsing.
   `PayloadView.readOverflow?` or `Integrity.Overflow.readChain?`.
   Require a supported geometry and the correct enclosing file.
 
+## From an overflow chain to a row
+
+Import `Silmaril.Formats.Sqlite.File.Image.Blob.Snapshot` to convert
+between `WireBytes n read` and `{s : Snapshot read // s.data.size = n}`.
+`WireBytes.snapshotIso` proves both inverse laws. `toSnapshot` and
+`ofSnapshot` share the bytes and the decoded value. Neither calls the
+reader. `snapshot_read_iff` identifies successful reads, and
+`sources_image` witnesses the original bytes among the possible sources.
+
+The [integration test](../../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/RowChecks.lean)
+reads rowid 5 from page 11. Its 39-byte local payload continues on pages
+9 and 10. The resulting 986 bytes give a `Record.Wire.RecordSnapshot`
+through `Snapshot.readFrom? Record.Wire.record? full`. Reading that
+snapshot with `Record.Row.values? i.image.header.encoding` yields the
+stored NULL for the INTEGER PRIMARY KEY and 982 characters of text.
+The rowid lives in the cell. The test re-reads the retained spelling,
+compares the entire row, the visible column bytes and the original record,
+and rejects the framed cell, its local prefix and a one-byte truncation.
+
+On Linux x86-64, regenerate the stock overflow fixtures in an empty
+temporary directory, compare them with the checked-in bytes, then run
+the integration test from the repository root.
+
+```sh
+set -eu
+d=$(mktemp -d)
+mkdir "$d/work" "$d/out"
+f=Silmaril/Formats/Sqlite/Integrity/Overflow/data
+sed -n '/^# usage: generate.sh/,/^```$/{ /^```$/!p; }' "$f/README.md" > "$d/generate.sh"
+sh "$d/generate.sh" "$PWD/corpus/elf/sqlite/x86_64" "$d/work" "$d/out"
+cmp "$d/out/overflow-table.db" "$f/overflow-table.db"
+cmp "$d/out/overflow-index.db" "$f/overflow-index.db"
+lake build --wfail +Silmaril.Formats.Sqlite.BTree.Wire.Blob.RowChecks
+```
+
 ## WAL validation and visibility
 
 [WAL image laws](../../../Silmaril/Formats/Sqlite/Wal/Wire/Blob/Thms.lean)
@@ -129,8 +164,8 @@ is made about base provenance, live locks, durability or database integrity.
 The scope is the main file and detached WAL. Freelist, pointer-map and
 lock-byte pages are available as full physical pages. Decoded freelist
 trunks, pointer-map entries, rollback journals, WAL-index structures,
-tree/query evidence and the narrower `TableLeaf` and row/record models have
-no new instances here. A page's role, key ordering, schema, record semantics
+tree/query evidence and the narrower `TableLeaf` model have no new instances
+here. Row and record instances come from the separate reader modules. A page's role, key ordering, schema, record semantics
 and global ownership require separate evidence.
 
 The [page checks](../../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/Checks.lean)
