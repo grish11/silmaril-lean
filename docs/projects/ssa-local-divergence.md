@@ -214,14 +214,56 @@ This analysis adapts the reasoning about shares in Krishnaswami's
 of `lean/SSA/Nom/Restriction.lean`. The branching bounds are new.
 Locality does not imply finiteness of the bare outcome set.
 
+## A reachable obstruction without any finiteness assumption
+
+Import [Critical.Thms](../../Silmaril/SSA/LocalDivergence/Critical/Thms.lean).
+Start with the boundary and the switched target in `reachable_separation`.
+Assume just the projected round order and `Pool.UnifHyp` throughout.
+
+1. `critical_of_separation` reaches a pool of this **uncut** target by
+   finitely many actual turns and no environment moves. It gives a
+   corresponding pool of unbound trees with the same parts, ids, table
+   and tokens. All right returns at roots have been unfolded.
+2. `Critical` records divergence for arbitrarily late cuts of this
+   one pool. For **each** fresh successor there is a bound past
+   which none of its cuts diverge. Here `LateCut` gives each
+   pending continuation a budget at least as large as the specified
+   lower bound.
+3. `critical_choices` identifies **one** scheduled id, instruction,
+   continuation and part. For any finite collection of its nominal
+   outcomes and any lower bound, a fresh step outside the collection
+   admits a diverging cut of at least that size. The choices occur
+   on the world of that actor alone.
+4. `critical_infinite` shows the corresponding uncut configuration
+   fails `FiniteChoices`. This is a condition on a reachable node.
+   Infinite branching elsewhere in the signature is irrelevant.
+
+If there were no such critical state, normalization and one actual
+step preserving all the cuts would always be possible. Coinduction
+would then prove uncut divergence. At the critical state there
+are finitely many ids. One of them must allow steps at arbitrarily
+large budgets. Structural determinacy rules out every table node.
+For a machine step, equal nominal outcomes transport late divergence
+back to the same successor. Each outcome therefore has its own
+bound, as does any finite list.
+
+These new proofs apply with arbitrary live children and shared locks.
+Reachability on the target side starts in the **switched source
+context**. The argument does not produce a path from the initial
+target to that context. It leaves open whether a critical state
+can actually arise there under all-actions locality and the round
+order. Infinite branching alone is insufficient to infer failure.
+
 ## Verification
 
 ```sh
-make check CHECK_TARGETS=+Silmaril.SSA.LocalDivergence.Outcomes.Thms
+make check CHECK_TARGETS=+Silmaril.SSA.LocalDivergence.Critical.Thms
 git ls-files 'Silmaril/SSA/LocalDivergence/*.lean' 'Silmaril/Proofs/SSA/LocalDivergence/*.lean' |
   sed -e 's/\.lean$//' -e 's|/|.|g' |
   LEAN_NUM_THREADS=1 lake env xargs -I% env SILMARIL_REPLAY_MODULE=% lean tools/compiler-explorer/Replay.lean
 ```
 
-After importing `Outcomes.Thms` use `#print axioms SSA.LocalDivergence.divAt` and
-`#print axioms SSA.LocalDivergence.transfer_divAt`.
+After importing `Critical.Thms` use `#print axioms SSA.LocalDivergence.divAt` and
+`#print axioms SSA.LocalDivergence.transfer_divAt`. Also check
+`#print axioms SSA.LocalDivergence.critical_of_separation` and
+`#print axioms SSA.LocalDivergence.critical_choices`.

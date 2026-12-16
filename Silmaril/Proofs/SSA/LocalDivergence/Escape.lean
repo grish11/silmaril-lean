@@ -130,4 +130,13 @@ theorem critical_choices (hsd : sd ⊆ D) (h : Critical M sem E J' c' t D ρ σ 
   obtain ⟨o, hi, hn, B, N, b, w, rfl, rest⟩ := escapes f n
   exact ⟨B, N, b, w, hi, hn, rest⟩
 
+include H in
+theorem critical_infinite (hsd : sd ⊆ D) (h : Critical M sem E J' c' t D ρ σ q) :
+    ¬ FiniteChoices M σ := by
+  intro hf
+  obtain ⟨s, k, v, κ, p, O, ht, hm, hi, _⟩ := critical_choices H hsd h
+  obtain ⟨u, hu, he⟩ := h.bound.thr ht
+  rw [show u = Tree.bind _ _ from he, Tree.bind_node] at hu
+  exact hi (hf _ _ _ _ _ hu O hm)
+
 end SSA.LocalDivergence.Proofs

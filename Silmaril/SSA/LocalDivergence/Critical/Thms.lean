@@ -51,4 +51,11 @@ theorem critical_choices (hsd : sd ⊆ D) (h : Critical M sem E J' c' t D ρ σ 
           LateCut M sem E c' (D ∪ N) (ρ.setThr s (κ b) (w, p.2)) q n :=
   Proofs.critical_choices H hsd h
 
+include H in
+/-- The uncut pool itself has an instruction with infinitely many
+unframed nominal outcomes at its current owned part. -/
+theorem critical_infinite (hsd : sd ⊆ D) (h : Critical M sem E J' c' t D ρ σ q) :
+    ¬ FiniteChoices M σ :=
+  Proofs.critical_infinite H hsd h
+
 end SSA.LocalDivergence
