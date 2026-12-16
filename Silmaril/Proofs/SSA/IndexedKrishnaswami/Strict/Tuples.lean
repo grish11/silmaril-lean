@@ -1,6 +1,7 @@
 module
 
-public import Silmaril.SSA.IndexedKrishnaswami.Strict.Patterns
+public import Silmaril.SSA.IndexedKrishnaswami.Strict.Subst
+public import Silmaril.SSA.IndexedKrishnaswami.Laws
 
 public section
 
@@ -68,5 +69,37 @@ theorem pattern_tuple {n : Nat} (X : Fin n → S.Ty) (v : ∀ i, Tm S .pure Γ (
   have h := beta (Subst.id Γ) X (Iter.tuple X v) v (Tm.subst_id _) k
   rw [LTm.subst_id] at h
   exact h.trans (k.tr_subst _).symm
+
+private theorem replace {v w : Tm S .pure Γ A} (h : VEqv v w) (r : Reg S (A :: Γ) (lty L)) :
+    LEqv (v.C r) (w.C r) :=
+  (Tm.C_pure v r).trans ((LEqv.subst₁_congr r h).trans (Tm.C_pure w r).symm)
+
+private theorem pattern_congr : ∀ {n} (X : Fin n → S.Ty)
+    {v w : Tm S .pure Γ (Indexed.product.fold X)}, VEqv v w →
+    ∀ k : Rgn S (SSA.Ord.ext Γ (bindings X)) L, Rgn.Eqv (pattern X v k) (pattern X w k)
+  | 0, _, _, _, h, _ | 1, _, _, _, h, _ | 2, _, _, _, h, _ | _ + 3, _, _, _, h, _ =>
+    replace h _
+
+variable {d : Dialect} {n : Nat}
+
+theorem repack_fill (f : Form d n) (X : Fin n → S.Ty)
+    (σ : Subst Γ Ξ) (v : ∀ i, Tm S .pure Ξ (X i)) :
+    (AtomSubst.repack f X).toSubst.comp (fill σ X v) = σ.cons (Iter.tuple X v) := by
+  funext A x
+  cases x <;> simp only [Subst.comp, AtomSubst.toSubst, AtomSubst.repack, Atom.expand,
+    Indexed.Ord.tuple_tm, SSA.Ord.Val.tm, Iter.tuple_subst, Tm.subst, Tm.up_pure, Subst.cons,
+    fill_field, fill_old]
+
+theorem pattern_eta (f : Form d n) (X : Fin n → S.Ty) (v : Tm S .pure Γ (Indexed.product.fold X))
+    (k : Rgn S (Indexed.product.fold X :: Γ) L) :
+    Rgn.Eqv (pattern X v (k.subst (AtomSubst.repack f X).toSubst)) (k.subst₁ v) := by
+  let x := fun i => Iter.get X i v
+  let τ := fill (Subst.id Γ) X x
+  let σ := (AtomSubst.repack (Γ := Γ) f X).toSubst
+  have h := Iter.tuple_get X v
+  refine (pattern_congr X h.symm _).trans ((pattern_tuple X x _).trans ?_)
+  have e := ((k.subst σ).tr_subst τ).trans ((k.tr_subst σ).subst τ)
+  rw [LTm.subst_subst, show σ.comp τ = (Subst.id Γ).cons (Iter.tuple X x) from repack_fill f X _ x] at e
+  exact e.trans ((LEqv.subst₁_congr k.tr h).trans (k.tr_subst₁ v).symm)
 
 end Silmaril.Proofs.SSA.IndexedKrishnaswami.Strict

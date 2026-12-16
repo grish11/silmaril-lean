@@ -21,6 +21,13 @@ def AtomSubst.extend {Γ Ξ : Ctx S} (σ : AtomSubst d Γ Ξ) :
   | [] => σ
   | _ :: Δ => σ.lift.extend Δ
 
+/-- Reconstruct the original value after destructuring, shifting older
+variables past the *whole* telescope. -/
+def AtomSubst.repack {Γ : Ctx S} {n : Nat} (f : Form d n) (X : Fin n → S.Ty) :
+    AtomSubst d (product.fold X :: Γ) (SSA.Ord.ext Γ (bindings X))
+  | _, .z => .tuple f X (fun i => .var (field X i))
+  | _, .s z => .var (SSA.Ord.Var.extL z)
+
 def AnfTree.subst {Γ Ξ L : Ctx S} (σ : AtomSubst d Γ Ξ) : AnfTree d S Γ L → AnfTree d S Ξ L
   | .br x v => .br x (v.subst σ)
   | .let_ v t => .let_ (v.subst σ) (t.subst σ.lift)

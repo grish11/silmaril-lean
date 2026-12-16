@@ -1,9 +1,9 @@
 module
 
-public import Silmaril.SSA.IndexedKrishnaswami.Strict.Interpretation
+public import Silmaril.SSA.IndexedKrishnaswami.Strict.Substitution
 import Silmaril.Proofs.SSA.IndexedKrishnaswami.Strict.Tuples
 
-/-! # Tuple β and lookup in both normal forms -/
+/-! # Tuple β, η and lookup in both normal forms -/
 
 public section
 
@@ -43,5 +43,25 @@ theorem StrictTree.unpack_tuple (t : StrictTree d S (SSA.Ord.ext Γ (bindings X)
       (t.rgn.subst (NormalTree.fill (Subst.id Γ) X (fun i => (v i).expand.tm))) := by
   rw [unpack_rgn, Atom.expand, Ord.tuple_tm]
   exact NormalTree.pattern_tuple X _ _
+
+theorem NormalTree.repack_fill (σ : Subst Γ Ξ) (x : ∀ i, Tm S .pure Ξ (X i)) :
+    (AtomSubst.repack f X).toSubst.comp (fill σ X x) = σ.cons (Iter.tuple X x) :=
+  Silmaril.Proofs.SSA.IndexedKrishnaswami.Strict.repack_fill f X σ x
+
+theorem NormalTree.pattern_eta (z : Tm S .pure Γ (product.fold X)) (k : Rgn S (product.fold X :: Γ) L) :
+    Rgn.Eqv (pattern X z (k.subst (AtomSubst.repack f X).toSubst)) (k.subst₁ z) :=
+  Silmaril.Proofs.SSA.IndexedKrishnaswami.Strict.pattern_eta f X z k
+
+theorem AnfTree.unpack_eta (z : Atom d S Γ (product.fold X))
+    (k : AnfTree d S (product.fold X :: Γ) L) :
+    Rgn.Eqv (unpack f X z (k.subst (AtomSubst.repack g X))).rgn (k.rgn.subst₁ z.expand.tm) := by
+  rw [unpack_rgn, subst_rgn]
+  exact NormalTree.pattern_eta g X _ _
+
+theorem StrictTree.unpack_eta (z : Atom d S Γ (product.fold X))
+    (k : StrictTree d S (product.fold X :: Γ) L) :
+    Rgn.Eqv (unpack f X z (k.subst (AtomSubst.repack g X))).rgn (k.rgn.subst₁ z.expand.tm) := by
+  rw [unpack_rgn, subst_rgn]
+  exact NormalTree.pattern_eta g X _ _
 
 end SSA.Indexed
