@@ -6,9 +6,8 @@ if (( $# != 1 )) || [[ $1 != --lean && $1 != --pinned ]]; then
   exit 2
 fi
 
-lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum,LibC}.Axioms \
-  +Silmaril.Prelude.{ByteStruct.Array.Defs,LayoutTree.Normal.Family,CReflect.Axioms,Pointer.Representation} \
-  +Silmaril.Prelude.CEnum.Reflection.Pointer \
+lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum,LibC,CReflect,PointerMeta}.Axioms \
+  +Silmaril.Prelude.{LayoutTree.Normal.Family,Pointer.Representation} \
   +Silmaril.Formats.Sqlite.{ABI.Reflection.Thms,ExtensionABI.Reflection.Thms,File.Header.Reflect.Pointers} \
   +Silmaril.Elf.CAbi.Header.Reflect.Pointers \
   +Silmaril.Formats.{Compression.Gzip.Wire.Defs,Compression.Zlib.Native.Defs,Tar.Wire.Defs,Zip.Defs}
@@ -31,4 +30,5 @@ if [[ $1 == --pinned ]]; then
   tests/formats/object-layout/check.sh --pinned
   scripts/libc-layout/check-reflection.sh
   tests/formats/header-reflection/check.sh "$(gcc -print-file-name=libsqlite3.so)"
+  tests/formats/tar/check.sh
 fi

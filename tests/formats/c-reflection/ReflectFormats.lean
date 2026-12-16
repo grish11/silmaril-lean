@@ -40,10 +40,10 @@ theorem inventory {A : Type} (abi : A) [ABI.Aligned abi Atom] (t : ExtensionABI.
     PointerMeta.FullIn abi (Object t) Atom ∧ PointerMeta.Full V35401.VdbeOp Atom :=
   ⟨inferInstance, inferInstance⟩
 
-theorem sqlitePointers :
+theorem sqlitePointers (n : Nat) :
     PointerMeta.indirect V35401.VdbeOp (0 : Fin 1) = [⟨6, by decide⟩] ∧
     PointerFree (Object (Member.flex Handle.value.pointer)) ∧
-    pointerInfo (Object (Member.array .pointer 2)) = .indirect :=
+    (Member.flex Handle.value.pointer).payloadInfo (n + 1) = .indirect :=
   ⟨rfl, inferInstance, rfl⟩
 
 theorem linux (abi : Target) :

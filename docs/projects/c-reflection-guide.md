@@ -53,7 +53,14 @@ example : PointerFree Raw := pointerFree Raw
 The complete [extension table](formats/sqlite-extension-abi.md) has its own
 `Formats.Sqlite.ExtensionABI.Reflection.Defs` import. It leaves the header's
 opaque handle incomplete. A flexible C array has zero elements in the base
-object. Pointer freedom there says nothing about an allocated tail.
+object. Use `Member.payloadInfo count` once you know the allocated count.
+A flexible array of pointers is free only when that count is zero.
+
+For actual database bytes, see the [record snapshots](../../Silmaril/Formats/Sqlite/Record/Wire/Thms.lean),
+[checked images](../../Silmaril/Formats/Sqlite/File/Image/Blob/Thms.lean) and
+[B-tree pages](../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/Thms.lean).
+These APIs relate reads to byte ranges. An in-memory C layout cannot validate
+a row or locate a page in a database file.
 
 ## Deriving and inspecting declarations
 
@@ -74,7 +81,8 @@ uses the exported declarations.
 
 ## Pointer queries
 
-Import `Prelude.PointerMeta.Shape`. For variant `v`, `PointerMeta.direct T v`
+See the [pointer metadata guide](pointer-metadata.md). Import
+`Prelude.PointerMeta.Shape`. For variant `v`, `PointerMeta.direct T v`
 lists pointer slots. `indirect` lists fields containing pointers by value.
 `either` combines both in declaration order. `unknown` lists unresolved
 fields. A known pointer can coexist with unknown fields. An empty `either`
@@ -106,6 +114,7 @@ RUSTUP_TOOLCHAIN=1.100.1 tests/formats/c-reflection/check.sh --pinned
 The Lean check builds with warnings as errors, audits the fixture and consumers
 and replays them over their imports. The pinned check also replays the import
 closure in a fresh kernel and runs the [compiler probes](object-layout.md)
-and real ELF and SQLite header checks. Native tests require Linux x86-64,
-GCC, Clang, Python with SQLite, the SQLite development library, Docker and
-network access. Cross-target layout checks do not execute foreign binaries.
+and the [Linux](formats/libc-reflection.md), [header](formats/header-reflection.md)
+and [tar](formats/tar.md) suites. Native tests require Linux x86-64, GCC,
+Clang, GNU tar, Python with SQLite, the SQLite development library, Docker
+and network access. Cross-target layout checks do not execute foreign binaries.
