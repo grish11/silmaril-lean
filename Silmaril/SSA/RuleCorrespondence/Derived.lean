@@ -44,4 +44,39 @@ theorem dead_store (eff : BaseStructure.EffectSubst E)
     Der (baseSpecs 𝔸) E (.eqReg L (.op SEOp.write (.pair l v) r.wk) r ((ptAny l).star F)) :=
   Proofs.dead_store v eff h
 
+/-- (E5) Agreement of two contents in a heap keeps the *second* frame intact. -/
+theorem cell_unique (l : Tm sig .pure Γ (.base .loc)) (a b : Tm sig .pure Γ (.base .val))
+    (F : Assn (model 𝔸) Γ) :
+    (((pt l a).star .top).and ((pt l b).star F)).Entails (((Assn.eq a b).and (pt l b)).star F) :=
+  Proofs.cell_unique l a b F
+
+/-- Apply a heap equation under an instruction, at its actual framed
+postcondition. Covers read after read, write, allocation or a disjoint action,
+and writing back the result of a read. -/
+theorem after_action (f : SEOp) (x : Tm sig .pure Γ (sig.esrc f)) (e : Tm sig .pure Γ ((specs 𝔸).sp f).G)
+    {a b : RTm (model 𝔸) (sig.etrg f :: Γ) k .reg}
+    (rule : HeapRule ((((specs 𝔸).sp f).postAt x e).star F.wk) a b)
+    (h : TypReg L.wk a ((((specs 𝔸).sp f).postAt x e).star F.wk))
+    (h' : TypReg L.wk b ((((specs 𝔸).sp f).postAt x e).star F.wk)) :
+    Der (baseSpecs 𝔸) E (.eqReg L (.op f x a) (.op f x b) ((((specs 𝔸).sp f).preAt x e).star F)) :=
+  Proofs.after_action f x e rule h h'
+
+/-- Discard an unused read without choosing a value expressible in the
+original context. Existential elimination introduces the contents. -/
+theorem dead_read (h : TypReg L (.op SEOp.read l r.wk) ((ptAny l).star F))
+    (h' : TypReg L r ((ptAny l).star F)) :
+    Der (baseSpecs 𝔸) E (.eqReg L (.op SEOp.read l r.wk) r ((ptAny l).star F)) :=
+  Proofs.dead_read h h'
+
+/-- A cell inside the frame supplies the read value even if the preceding
+instruction changes its own part. No independence oracle is needed. -/
+theorem across (f : SEOp) (x : Tm sig .pure Γ (sig.esrc f)) (e : Tm sig .pure Γ ((specs 𝔸).sp f).G)
+    (l : Tm sig .pure Γ (.base .loc)) (v : Tm sig .pure Γ (.base .val))
+    (t : RTm (model 𝔸) (.base .val :: sig.etrg f :: Γ) k .reg)
+    (h : TypReg L.wk (.op SEOp.read l.wk t) ((((specs 𝔸).sp f).postAt x e).star ((pt l v).star F).wk))
+    (h' : TypReg L.wk (t.subst₁ v.wk) ((((specs 𝔸).sp f).postAt x e).star ((pt l v).star F).wk)) :
+    Der (baseSpecs 𝔸) E (.eqReg L (.op f x (.op SEOp.read l.wk t)) (.op f x (t.subst₁ v.wk))
+      ((((specs 𝔸).sp f).preAt x e).star ((pt l v).star F))) :=
+  Proofs.across f x e l v t h h'
+
 end SSA.RuleCorrespondence
