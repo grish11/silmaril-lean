@@ -72,7 +72,7 @@ theorem cell_eq (cell : Q.Entails (ptAny x)) (body : D (.reg .part L.wk r F.wk �
 
 -- The body ignores the exhale's unit argument. This is the only
 -- restriction needed to apply the pinned havoc-free axiom.
-private theorem cancel {s : CTm T Γ k .reg} (cell : Q.Entails (ptAny x))
+theorem cancel {s : CTm T Γ k .reg} (cell : Q.Entails (ptAny x))
     (h : D (.reg .part L s F ε)) :
     D (.eqReg b L (CTm.havoc Q (.exhale .unit Q.wk s.wk)) (.exhale .unit Q.wk s.wk)
       ((liftA T Q).star F)) := by

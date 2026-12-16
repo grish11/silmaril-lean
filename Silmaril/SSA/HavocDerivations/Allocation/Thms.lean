@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.HavocDerivations.Response.Thms
+public import Silmaril.SSA.HavocDerivations.Removal.Thms
 import Silmaril.Proofs.SSA.HavocDerivations.Allocation
 
 /-! # Exchange allocation with inhale, then with a single-cell reset -/
