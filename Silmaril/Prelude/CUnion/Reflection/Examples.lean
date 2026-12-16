@@ -84,6 +84,17 @@ example : PointerMeta.Full Cell CScalar := inferInstance
 example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
     PointerMeta.FullIn abi Cell CScalar := inferInstance
 
+@[c_union tagged UInt16 (absent = 0, item = 9)]
+private inductive Entry where
+  | absent
+  | item (sequenceNo : UInt32) (value : Data)
+
+example : PointerMeta.Full Entry CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
+    PointerMeta.FullIn abi Entry CScalar := inferInstance
+example : PointerMeta.indirect Entry (1 : Fin 2) = [(1 : Fin 2)] := rfl
+example : PointerMeta.FullIn Target.i386SysV Entry CScalar := inferInstance
+
 -- C pointer geometry in a 32-bit profile cannot certify a 64-bit address.
 example : CTypeLikeIn Target.i386SysV Data CScalar := inferInstance
 example : True := by
