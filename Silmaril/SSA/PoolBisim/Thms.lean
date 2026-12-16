@@ -5,6 +5,7 @@ public import Silmaril.SSA.Krishnaswami.Conc.EqPoolBridgeFin.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.TEqRefl.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PoolHolesAdequacy.Thms
 import Silmaril.Proofs.SSA.PoolBisim.Refine
+import Silmaril.Proofs.SSA.PoolBisim.Trans
 import Silmaril.Proofs.SSA.PoolBisim.All
 
 /-!
@@ -114,6 +115,29 @@ theorem TRef.thrF (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸
     (hs : M.SafeD sem Q Sp D (Tree.thrF c) p) (hs' : M.SafeD sem Q Sp D (Tree.thrF c') p)
     (href : M.RefNom D c c' p.1) : M.TRef sem Q Sp D (Tree.thrF c) (Tree.thrF c') p :=
   PoolBisim.Proofs.ref_thrF hE hI hW hp hc hc' hs hs' href
+
+variable {Q₁ Q₂ : Finset 𝔸 → Set (X × Part 𝔸 W Fml)} {Sp₁ Sp₂ : Finset 𝔸 → Set (Part 𝔸 W Fml)}
+  {D₁ D₂ : Finset 𝔸} {c'' : Tree (thrSigF 𝔸 Fml S).R X}
+
+/-- Compose simulations at different postconditions and known names.
+The outer trees must be safe at the common target type. -/
+theorem TRef.trans' (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (hsem : ∀ (π : FinPerm 𝔸) (φ : Fml) (p : Part 𝔸 W Fml), p ∈ sem φ → π • p ∈ sem (π • φ))
+    (hsemL : ∀ φ p, p ∈ sem φ → LocksPrecise sem p) (hQ : Monotone Q) (hSp : Monotone Sp)
+    (hD : D ⊆ D₁ ∪ D₂) (hp : supp p ⊆ D) (hL : LocksPrecise sem p)
+    (h₁ : M.TRef sem Q₁ Sp₁ D₁ c c' p) (h₂ : M.TRef sem Q₂ Sp₂ D₂ c' c'' p)
+    (hs : M.SafeD sem Q Sp D c p) (hs'' : M.SafeD sem Q Sp D c'' p) :
+    M.TRef sem Q Sp D c c'' p :=
+  PoolBisim.Proofs.ref_trans hE hI hW hsem hsemL hQ hSp hD hp hL h₁ h₂ hs hs''
+
+/-- Transitivity at a fixed type under the hypotheses of Krishnaswami's `TEq.trans`. -/
+theorem TRef.trans (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    (hsem : ∀ (π : FinPerm 𝔸) (φ : Fml) (p : Part 𝔸 W Fml), p ∈ sem φ → π • p ∈ sem (π • φ))
+    (hsemL : ∀ φ p, p ∈ sem φ → LocksPrecise sem p) (hQ : Monotone Q) (hSp : Monotone Sp)
+    (hL : LocksPrecise sem p) (h₁ : M.TRef sem Q Sp D c c' p) (h₂ : M.TRef sem Q Sp D c' c'' p) :
+    M.TRef sem Q Sp D c c'' p :=
+  TRef.trans' hE hI hW hsem hsemL hQ hSp Finset.subset_union_left h₁.unfold.part hL h₁ h₂
+    h₁.unfold.safe h₂.unfold.safe'
 
 end Machine
 
