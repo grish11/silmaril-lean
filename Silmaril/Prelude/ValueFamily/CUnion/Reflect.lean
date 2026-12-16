@@ -10,7 +10,8 @@ namespace Silmaril.ValueFamily
 open LayoutTree (Tree)
 open CReflect (HasShape shapeOf HasBindingIn HasBinding CTypeLikeIn CTypeLike)
 
-variable {A ι : Type} (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F] [Labels F]
+universe k
+variable {Fam : Type k} {A ι : Type} (abi : A) (F : Fam) [Family.{k,0,0} F] [Ordered F] [Labels F]
     [l : ArmLayouts abi F] [r : ArmTrees abi F ι] {packed payloadPacked : Bool}
 
 namespace CUnion

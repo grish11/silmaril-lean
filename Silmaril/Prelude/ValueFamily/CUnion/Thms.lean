@@ -11,7 +11,8 @@ import Silmaril.Prelude.OffsetSet.Placement.Thms
 public section
 namespace Silmaril.ValueFamily
 
-variable {A : Type} (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F]
+universe k
+variable {Fam : Type k} {A : Type} (abi : A) (F : Fam) [Family.{k,0,0} F] [Ordered F]
 variable (Code : Type) [s : StoredTags F Code]
 
 theorem StoredTags.encode_injective : Function.Injective (encode F Code) :=

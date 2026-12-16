@@ -8,20 +8,21 @@ public import Silmaril.Prelude.LayoutRep.Defs
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A : Type}
+universe k
+variable {Fam : Type k} {A : Type}
 
 /-- The constructor remembers the logical choice. The C payload has no discriminant. -/
-structure CUnion (abi : A) (F : Type) [Family.{0,0,0} F] (packed : Bool := false) where
+structure CUnion (abi : A) (F : Fam) [Family.{k,0,0} F] (packed : Bool := false) where
   tag : Tag F
   value : El F tag
 
 /-- The stored discriminant is computed from the payload's tag, never supplied independently.
 Packing of the outer record and of the payload are separate choices. -/
-structure TaggedUnion (abi : A) (F Code : Type) [Family.{0,0,0} F]
+structure TaggedUnion (abi : A) (F : Fam) (Code : Type) [Family.{k,0,0} F]
     (packed : Bool := false) (payloadPacked : Bool := false) where
   payload : CUnion abi F payloadPacked
 
-variable (abi : A) (F : Type) [Family.{0,0,0} F] {packed payloadPacked : Bool}
+variable (abi : A) (F : Fam) [Family.{k,0,0} F] {packed payloadPacked : Bool}
 
 namespace CUnion
 
@@ -57,9 +58,14 @@ instance : Variant (TaggedUnion abi F Code packed payloadPacked) F := ⟨fun x =
 instance : Coproduct (TaggedUnion abi F Code packed payloadPacked) F :=
   ⟨fun _ _ => rfl, fun _ => rfl⟩
 
+/-- Retain the logical choice even when the source cannot reconstruct values. -/
+def of {T : Type} [GetTag T F] [Variant T F] (x : T)
+    (packed := false) (payloadPacked := false) : TaggedUnion abi F Code packed payloadPacked :=
+  ⟨CUnion.of abi F x payloadPacked⟩
+
 @[instance_reducible] def iso (T : Type) [Union T F] [GetTag T F] [Variant T F] [Coproduct T F]
     (packed := false) (payloadPacked := false) : LayoutIso T (TaggedUnion abi F Code packed payloadPacked) where
-  toFun x := ⟨CUnion.of abi F x payloadPacked⟩
+  toFun x := of abi F Code x packed payloadPacked
   invFun x := inject F x.payload.tag x.payload.value
   left_inv x := Coproduct.inject_unpack (F := F) x
   right_inv x := congrArg (pack F) (Coproduct.unpack_inject (T := T) x.payload.tag x.payload.value)

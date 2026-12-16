@@ -9,11 +9,12 @@ public import Silmaril.Prelude.ValueFamily.StoredTags
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {A : Type} (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F]
+universe k
+variable {Fam : Type k} {A : Type} (abi : A) (F : Fam) [Family.{k,0,0} F] [Ordered F]
 
 /-- Geometry of the declared alternatives, in declaration order. A grouped arm
 can have geometry without its Lean tuple type having a standalone layout. -/
-class ArmLayouts (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F] where
+class ArmLayouts (abi : A) (F : Fam) [Family.{k,0,0} F] [Ordered F] where
   member : Fin (Ordered.count F) → Layout
 
 instance (priority := low) [l : FieldLayouts abi F] : ArmLayouts abi F :=

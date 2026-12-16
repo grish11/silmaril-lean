@@ -82,4 +82,29 @@ example : True := by
   fail_if_success have : HasLayoutIn abi (TaggedUnion abi Reading (Fin 2)) := inferInstance
   trivial
 
+-- Value descriptors can reuse the same tag vocabulary at different widths.
+private inductive Format where | small | large
+
+private instance : FamilyClass Format where
+  Tag _ := Fin 2
+  type d _ := match d with | .small => UInt8 | .large => UInt64
+
+private instance : OrderedFamilyClass Format :=
+  ⟨fun _ => ⟨2, id, id, fun _ => rfl, fun _ => rfl⟩⟩
+
+private instance (d : Format) : FieldLayouts abi d := match d with
+  | .small => ⟨fun _ => inferInstanceAs (HasLayoutIn abi UInt8)⟩
+  | .large => ⟨fun _ => inferInstanceAs (HasLayoutIn abi UInt64)⟩
+
+private instance : StoredTags Format.small UInt8 := ⟨.ofList [31, 2] (by decide)⟩
+
+example : (layoutOf (CUnion abi Format.small)).size = 1 := by decide +kernel
+example : (layoutOf (CUnion abi Format.large)).size = 8 := by decide +kernel
+example : (layoutOf (TaggedUnion abi Format.small UInt8)).size = 2 := by decide +kernel
+example : (inject Format.small hi (23 : UInt8) : TaggedUnion abi Format.small UInt8).code = 2 := rfl
+example : True := by
+  fail_if_success have : StoredTags Format.large UInt8 := inferInstance
+  fail_if_success have : HasLayout (TaggedUnion abi Format.large UInt8) := inferInstance
+  trivial
+
 end Silmaril.ValueFamily.CUnion.Examples

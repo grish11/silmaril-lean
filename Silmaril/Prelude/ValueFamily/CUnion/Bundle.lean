@@ -11,7 +11,8 @@ namespace Silmaril.ValueFamily
 open LayoutTree (Tree)
 open CReflect (Shape Alternatives ArmProviders Binding)
 
-variable {A : Type} (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F] [Labels F]
+universe k
+variable {Fam : Type k} {A : Type} (abi : A) (F : Fam) [Family.{k,0,0} F] [Ordered F] [Labels F]
 
 /-- A selected payload declaration. A grouped arm certifies its ordered tuple and
 the providers of its constituent fields, without a layout dictionary for the tuple. -/
@@ -82,9 +83,9 @@ class ArmTrees (ι : outParam Type) [l : ArmLayouts abi F] where
   bundle : ArmBundle abi F ι
   member_eq : bundle.layouts.member = l.member
 
-@[instance_reducible] def ArmBundle.trees {abi : A} {ι : Type} {F : Type}
-    [Family.{0,0,0} F] [Ordered F] [Labels F] (b : ArmBundle abi F ι) :
-    @ArmTrees _ abi F _ _ _ ι b.layouts := @ArmTrees.mk _ abi F _ _ _ ι b.layouts b rfl
+@[instance_reducible] def ArmBundle.trees {abi : A} {ι : Type} {F : Fam}
+    [Family.{k,0,0} F] [Ordered F] [Labels F] (b : ArmBundle abi F ι) :
+    @ArmTrees _ _ abi F _ _ _ ι b.layouts := @ArmTrees.mk _ _ abi F _ _ _ ι b.layouts b rfl
 
 namespace ArmBundle
 
