@@ -142,23 +142,33 @@ entire input.
 
 ### Verification
 
-Run from the repository root with the pinned Lean toolchain, Bash, GNU tar,
-GCC and Lean's Clang. The probes consume external files by path and check
-their SHA-256 digests. The GNU source and Go archives stay outside the tree.
+Run the [tar suite](../../../tests/formats/tar/check.sh) from the repository
+root. It needs the pinned Lean toolchain and Lake dependencies, Bash, GNU
+tar with xz, GNU coreutils, sed, GCC and Lean's bundled Clang. It runs the
+warning-fatal build, transitive axiom audit, archive and compiler probes, and
+fresh kernel replay. It takes no arguments.
 
 ```sh
-lake build --wfail Silmaril.Formats.Tar.Wire.Examples Silmaril.Formats.Tar.Thms
-lake env lean -DwarningAsError=true tests/formats/tar/Axioms.lean
-lake env leanchecker --fresh Silmaril.Formats.Tar.Wire.Examples
+tests/formats/tar/check.sh
+```
 
-dir=$(mktemp -d)
-curl -fsSL https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz -o "$dir/tar.tar.xz"
-echo "4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16  $dir/tar.tar.xz" | sha256sum -c -
-tar -xJOf "$dir/tar.tar.xz" tar-1.35/src/tar.h > "$dir/tar.h"
-curl -fsSL https://raw.githubusercontent.com/golang/go/go1.23.0/src/archive/tar/testdata/sparse-formats.tar -o "$dir/sparse-formats.tar"
-curl -fsSL https://raw.githubusercontent.com/golang/go/go1.23.0/src/archive/tar/testdata/star.tar -o "$dir/star.tar"
-bash tests/formats/tar/layout.sh "$dir/tar.h"
-bash tests/formats/tar/archives.sh "$dir/sparse-formats.tar" "$dir/star.tar"
+By default the script uses curl over HTTPS. It verifies the SHA-256 pins for
+all three inputs before reading any archive, then checks the extracted
+`src/tar.h` against a separate pin. A missing file or digest mismatch
+fails the suite. All probes use temporary copies.
+
+| Environment variable | Behavior |
+| --- | --- |
+| `TAR_FIXTURES_DIR` | If nonempty, read `tar-1.35.tar.xz`, `sparse-formats.tar` and `star.tar` from this directory. Relative paths resolve from the caller's directory. The same pins apply with no download fallback. |
+| `TMPDIR` | Parent of the temporary directory, which is removed on exit. Defaults to the system temporary directory. |
+| `LEAN_NUM_THREADS` | Passed through to Lean and Lake. |
+| `TAR_OPTIONS` | Cleared so user options cannot change the generated fixtures. |
+
+For offline use, preinstall the toolchain and Lake dependencies and supply
+the pinned files.
+
+```sh
+TAR_FIXTURES_DIR=/path/to/fixtures tests/formats/tar/check.sh
 ```
 
 The compiler probe checks aggregate sizes, alignments, member offsets and

@@ -109,6 +109,6 @@ public def main (args : List String) : IO Unit := do
   testGNU (← load "gnu.tar")
   testLongName (← load "long.tar")
   testStar (← load "star.tar")
-  testSparse (← load "sparse.tar")
+  testSparse (← load "sparse-formats.tar")
   testPax (← load "pax.tar")
   IO.println "V7, ustar, GNU, GNU long name, star, GNU sparse continuation and pax archives passed"
