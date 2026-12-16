@@ -34,6 +34,19 @@ private def testGNU (bytes : ByteArray) : IO Unit := do
   check (uid.data.data.toList == [128, 0, 0, 0, 0, 32, 1, 2] &&
     decodeOctal uid.data.data.toList == some 2097410) "big-endian uid"
 
+private def testLongName (bytes : ByteArray) : IO Unit := do
+  let _ ← expectHeader (blockAt bytes 0) .gnu
+  let some [long, file] := decodeArchive bytes | throw (IO.userError "GNU long name")
+  check (long.typeflag == .other 76 && long.data == List.replicate 120 98 ++ [0] &&
+    file.data == utf8 "data") "GNU long name payload"
+
+private def testStar (bytes : ByteArray) : IO Unit := do
+  for i in [0, 2] do
+    let h ← expectHeader (blockAt bytes i) .star
+    let some a := Star.getter.atime.read? () h.block.data | throw (IO.userError "star atime")
+    let some c := Star.getter.ctime.read? () h.block.data | throw (IO.userError "star ctime")
+    check (a.data.data.toList == utf8 "11213575217 " && c.data == a.data) "star times"
+
 private def testSparse (bytes : ByteArray) : IO Unit := do
   let h ← expectHeader (blockAt bytes 0) .gnu
   check (V7.getter.typeflag.read? () h.block.data == some 83) "GNU sparse flag"
@@ -94,6 +107,8 @@ public def main (args : List String) : IO Unit := do
   check (h.mode? == some 0 && V7.getter.typeflag.read? () h.block.data == some 0) "V7 NUL"
   testUstar (← load "ustar.tar")
   testGNU (← load "gnu.tar")
+  testLongName (← load "long.tar")
+  testStar (← load "star.tar")
   testSparse (← load "sparse.tar")
   testPax (← load "pax.tar")
-  IO.println "V7, ustar, GNU, GNU sparse continuation and pax archives passed"
+  IO.println "V7, ustar, GNU, GNU long name, star, GNU sparse continuation and pax archives passed"

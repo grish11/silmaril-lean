@@ -123,7 +123,7 @@ projection after encoding a C member.
 
 Run from the repository root with the pinned Lean toolchain, Bash, GNU tar,
 GCC and Lean's Clang. The probes consume external files by path and check
-their SHA-256 digests. The GNU source and Go archive stay outside the tree.
+their SHA-256 digests. The GNU source and Go archives stay outside the tree.
 
 ```sh
 lake build --wfail Silmaril.Formats.Tar.Wire.Examples Silmaril.Formats.Tar.Thms
@@ -135,8 +135,9 @@ curl -fsSL https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz -o "$dir/tar.tar.xz"
 echo "4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16  $dir/tar.tar.xz" | sha256sum -c -
 tar -xJOf "$dir/tar.tar.xz" tar-1.35/src/tar.h > "$dir/tar.h"
 curl -fsSL https://raw.githubusercontent.com/golang/go/go1.23.0/src/archive/tar/testdata/sparse-formats.tar -o "$dir/sparse-formats.tar"
+curl -fsSL https://raw.githubusercontent.com/golang/go/go1.23.0/src/archive/tar/testdata/star.tar -o "$dir/star.tar"
 bash tests/formats/tar/layout.sh "$dir/tar.h"
-bash tests/formats/tar/archives.sh "$dir/sparse-formats.tar"
+bash tests/formats/tar/archives.sh "$dir/sparse-formats.tar" "$dir/star.tar"
 ```
 
 The compiler probe checks aggregate sizes, alignments, member offsets and
@@ -145,5 +146,5 @@ It uses 172 static assertions per compiler and target, including the V7
 boundary at `magic`. The archive probe reads newly generated V7, ustar, GNU
 and pax files and the [Go 1.23 sparse fixture](https://github.com/golang/go/blob/go1.23.0/src/archive/tar/testdata/sparse-formats.tar).
 The latter covers 95 extents in the old GNU representation and the bytes of
-pax sparse versions 0.0, 0.1 and 1.0. Star coverage consists of C geometry
-and a synthetic marker. See the [GNU sparse format descriptions](https://www.gnu.org/software/tar/manual/html_node/Sparse-Formats.html).
+pax sparse versions 0.0, 0.1 and 1.0. The [Go star fixture](https://github.com/golang/go/blob/go1.23.0/src/archive/tar/testdata/star.tar)
+exercises the trailer and time fields. Star sparse coverage is geometric. See the [GNU sparse format descriptions](https://www.gnu.org/software/tar/manual/html_node/Sparse-Formats.html).
