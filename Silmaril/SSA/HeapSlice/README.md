@@ -31,6 +31,53 @@ the inverse permutation to the argument and renames the result.
 `Split.supports_sectionAt` works for any support of the parameter.
 `curry_support` gives the least-support bound for infinite names.
 
+## Slice structure and dependent functions
+
+Import [`HeapSlice.Convolution`](Convolution.lean) for §§2.1, 2.4–5.
+[`overEquivalence`](Over.lean) identifies `Family A W` with Mathlib's
+`Over (nominalSet A W)`. The target of the faithful `forget` functor is
+the category of nominal sets, implemented as families over a singleton.
+`forget_mono_iff` and `forget_pullback_iff` show that monomorphisms and
+pullbacks can be checked there.
+
+The [diagonal split](Cartesian.lean) gives the cartesian `product` and
+`exponential` by requiring equal footprints. Choose `cartesian` and
+`cartesianClosed` explicitly to keep the separating tensor as the default.
+[`PB.isPullback`](Limits.lean) constructs pullbacks from pairs with equal
+images. Finite limits, cartesian closure and a subobject classifier give
+the elementary topos structure for all these slices, including nominal sets.
+
+For an equivariant map of bases `f`, [`BaseChange.adjunction`](BaseChange.lean)
+and [`prodAdjunction`](DependentProduct.lean) prove
+`sigma f ⊣ reindex f ⊣ pi f`. The dependent product consists of finitely
+supported sections that return a value above each argument.
+
+**New proof of Krishnaswami's §2.5 conjecture.** Let `R := separation A (SSA.Heap A)`.
+`R.D` records two disjoint heaps and their uniquely determined union.
+Its projections are `R.left` and `R.right`, and `R.merge` returns the union.
+`R.tensorIso X Y` identifies tensor with Σₘ(π₁* X × π₂* Y).
+Transposing this composite and invoking uniqueness of right adjoints gives
+`R.wandIso X Y` with target Π₍π₁₎(π₂* X ⇒ m* Y).
+`R.dependentHomIso X` is natural in the result family. Both formulas
+work for any `Split`, even without the monoid laws.
+
+## Predicates and truth values
+
+Import [`HeapSlice.Separation.Thms`](Separation/Thms.lean) for §§2.1, 2.5–6.
+
+| Statement | API |
+| --- | --- |
+| Examples | [`pts`, `param`, `Spec`, `Split.Monoid.pureTensor`, `pureProduct`](Parameters.lean) |
+| Terminal and classifier | [`terminal`](Cartesian.lean) uses the base with identity footprint. [`classifier`, `classifies`](Classifier.lean) classify every mono by a unique pullback of `truth` into `omega`. |
+| Boolean structure | [`truthValues`, `unary`, `binary`](Truth.lean) describe maps into Ω and fibrewise connectives. [`orbitSubobjects`](Boolean.lean) identifies the subobject order with the powerset of permutation orbits. `subobjectBoolean_le` relates the transported algebra to the original order. |
+| Separation | [`Predicate.rangeIsImage`](Images.lean) gives the universal property of the image. [`Predicate.range_tensor`, `Split.star`, `star_le_iff`](Separation/Defs.lean) give separating conjunction and its residual. `heapStar_iff` computes conjunction by disjoint union. `heap_no_fiberwise_star` rules out implementing it by any single map Ω × Ω → Ω given one location. |
+
+**Correction to §2.1.** Predicate inclusion alone does not make an
+arbitrary function a morphism. `Spec.exists_map_iff` requires equivariance
+on the parameters for which the source predicate has a witness.
+`Spec.constant_name_counterexample` uses a constant name and the swap
+of 0 and 1. `Spec.map_eq_iff` proves the stated equality criterion.
+
 ## Generality and the pinned foundations
 
 - **§1.1.** Krishnaswami’s [nominal theory](../Krishnaswami/Nom/Support/Thms.lean)
@@ -56,13 +103,16 @@ the inverse permutation to the argument and renames the result.
   Infinitude suffices for the least-support and fresh-name arguments.
   The category and adjunction need no infinitude hypothesis.
 
-The focus here is the separating structure. The computation monad,
+The categorical constructions use small carriers (`Type`). The topos
+results concern nominal sets and their slices. They do not assert a
+general slicing theorem for arbitrary toposes. The computation monad,
 locality and commutativity questions in §§4–6 are separate.
 
 ## Checks
 
-[Examples](Tests.lean) check the Mathlib instances, a closure that remembers
-a name even with an empty footprint, and simultaneous freshening.
+[Examples](Tests.lean) check the two closed structures, the dependent
+wand formula, simultaneous freshening, a closure that remembers a name
+at the empty footprint, and separate locations storing the same name.
 
 ```sh
 lake --wfail build Silmaril.SSA.HeapSlice.Tests
