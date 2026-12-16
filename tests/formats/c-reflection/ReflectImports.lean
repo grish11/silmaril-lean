@@ -86,6 +86,9 @@ theorem occurrences :
     PointerMeta.unknown (Slot Handle) (0 : Fin 1) = [Slot.field.item] :=
   ⟨rfl, rfl, rfl, rfl⟩
 
+theorem generic (T : Type) [HasPointerInfo T] [PointerFree T] :
+    PointerFree (Slot T) := inferInstance
+
 theorem selected :
     CReflect.CTypeLike.profile (T := Slot Payload) = .explicit Target.i386SysV ∧
     PointerMeta.Full (Slot Payload) CScalar := ⟨rfl, inferInstance⟩

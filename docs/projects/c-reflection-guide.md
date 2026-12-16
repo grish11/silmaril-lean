@@ -57,8 +57,9 @@ object. Use `Member.payloadInfo count` once you know the allocated count.
 A flexible array of pointers is free only when that count is zero.
 
 For actual database bytes, see the [record snapshots](../../Silmaril/Formats/Sqlite/Record/Wire/Thms.lean),
-[checked images](../../Silmaril/Formats/Sqlite/File/Image/Blob/Thms.lean) and
-[B-tree pages](../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/Thms.lean).
+[checked images](../../Silmaril/Formats/Sqlite/File/Image/Blob/Thms.lean),
+[B-tree pages](../../Silmaril/Formats/Sqlite/BTree/Wire/Blob/Thms.lean)
+and [WAL frames](../../Silmaril/Formats/Sqlite/Wal/Wire/Blob/Thms.lean).
 These APIs relate reads to byte ranges. An in-memory C layout cannot validate
 a row or locate a page in a database file.
 
@@ -114,7 +115,8 @@ RUSTUP_TOOLCHAIN=1.100.1 tests/formats/c-reflection/check.sh --pinned
 The Lean check builds with warnings as errors, audits the fixture and consumers
 and replays them over their imports. The pinned check also replays the import
 closure in a fresh kernel and runs the [compiler probes](object-layout.md)
-and the [Linux](formats/libc-reflection.md), [header](formats/header-reflection.md)
-and [tar](formats/tar.md) suites. Native tests require Linux x86-64, GCC,
+and the [Linux](formats/libc-reflection.md), [header](formats/header-reflection.md),
+[tar](formats/tar.md), [ZIP and gzip](formats/archive-wire.md) and
+[SQLite row](../../tests/formats/sqlite-record-images/check.py) probes. Native tests require Linux x86-64, GCC,
 Clang, GNU tar, Python with SQLite, the SQLite development library, Docker
 and network access. Cross-target layout checks do not execute foreign binaries.

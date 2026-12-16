@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Thms
-public import Silmaril.Prelude.ByteStruct.Array.Defs
 public import Silmaril.Prelude.CUnion.Thms
 public import Silmaril.Prelude.CEnum.Thms
 public import Silmaril.Prelude.Pointer.Defs

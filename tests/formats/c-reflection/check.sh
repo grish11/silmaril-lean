@@ -28,7 +28,13 @@ src=tests/formats/c-reflection
 
 if [[ $1 == --pinned ]]; then
   tests/formats/object-layout/check.sh --pinned
+  tests/formats/c-struct/check.sh
   scripts/libc-layout/check-reflection.sh
   tests/formats/header-reflection/check.sh "$(gcc -print-file-name=libsqlite3.so)"
   tests/formats/tar/check.sh
+  lake build --wfail +Silmaril.Formats.{Compression.Gzip.Wire,Zip}.Examples
+  lake env lean -DwarningAsError=true -DautoImplicit=false scripts/archive-wire/Axioms.lean
+  python3 -I scripts/archive-wire/fixtures.py
+  lake build --wfail +Silmaril.Formats.Sqlite.Record.Row.Axioms
+  python3 -I tests/formats/sqlite-record-images/check.py
 fi
