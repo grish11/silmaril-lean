@@ -14,7 +14,10 @@ See `NOTICES/KrishnaswamiSSA`. There is no new atomic copy primitive.
 namespace Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Copy
 
 open _root_.SSA _root_.SSA.Std _root_.SSA.Ref
-open Silmaril.X86.MemoryModel.Tso (Byte)
+open Silmaril.X86.MemoryModel.Tso (Byte Mem)
+open Silmaril.SSA.SeparationInstitution.ReleaseAcquire (Start)
+open _root_.SSA.Nom _root_.SSA.SepAlg
+open Silmaril.SSA.RangeCSL (In)
 open scoped ProdAlg
 noncomputable section
 
@@ -72,11 +75,6 @@ def loopEffect : Nat → Fx
 def effect (n : Nat) : Fx :=
   Fx.both Fx.nbOnly (Fx.both (loopEffect n) (Fx.both Fx.detNb (Fx.both Fx.none Fx.one)))
 
-open Silmaril.SSA.SeparationInstitution.ReleaseAcquire (Start)
-open _root_.SSA.Nom _root_.SSA.SepAlg
-open Silmaril.X86.MemoryModel.Tso (Mem)
-open Silmaril.SSA.RangeCSL (In)
-
 /-- At this input the standard nominal terms designate the physical locations. -/
 structure Layout (l : Vars Γ) (j : Job) (n : Nat) (γ : (model Nat).env Γ) : Prop where
   src : Bytes.Resolved (terms l) γ j.src n
@@ -109,6 +107,55 @@ the peer's cell, identical values and absence everywhere else. -/
 def updated (j : Job) (n : Nat) (m : Mem) : Mem :=
   fun x => if In j.dst n x then m (j.src + (x - j.dst))
     else if x = j.peer then some j.put else m x
+
+/-- Each request in the witness can name its byte with a 64-bit address. -/
+def Fits (j : Job) (n : Nat) : Prop :=
+  j.src + n ≤ 2 ^ 64 ∧ j.dst + n ≤ 2 ^ 64 ∧ j.peer < 2 ^ 64
+
+def load (j : Job) (t k : Nat) : RaceUB.Action Nat :=
+  .mem (.load t (j.src + k) [j.before (j.src + k)])
+
+def store (j : Job) (t k : Nat) : RaceUB.Action Nat :=
+  .mem (.store t (j.dst + k) [j.before (j.src + k)])
+
+/-- Child turns at the remaining offsets, in descending order. -/
+def moves (j : Job) (t : Nat) : Nat → List (RaceUB.Action Nat)
+  | 0 => []
+  | k + 1 => load j t k :: store j t k :: moves j t k
+
+/-- Witness for a copy of length `k + 1`. The peer writes while the
+child has a loaded value in its continuation. -/
+def word (j : Job) (root t k : Nat) : List (RaceUB.Action Nat) :=
+  .sync root (.spawn t) :: load j t k :: .mem (.store root j.peer [j.put]) ::
+    store j t k :: (moves j t k ++ [.sync t .finish, .sync root (.join t)])
+
+/-! ## A contiguous instance with no input evidence to supply -/
+
+namespace Packed
+
+/-- Variables and their values for addresses `0` up to and including `k`. -/
+def ctx : Nat → Ctx sig
+  | 0 => [.base SBase.loc]
+  | k + 1 => .base SBase.loc :: ctx k
+
+def env : (k : Nat) → (model Nat).env (ctx k)
+  | 0 => (.unit, 0)
+  | k + 1 => (env k, k + 1)
+
+def vars : (k : Nat) → Vars (ctx k)
+  | 0 => fun _ => .z
+  | k + 1 => fun x => if x = k + 1 then .z else (vars k x).s
+
+/-- The peer owns the byte immediately after the destination. -/
+def job (n : Nat) (v : Nat → Byte) (b : Byte) : Job := ⟨0, n, n + n, v, b⟩
+
+def start (n : Nat) (v : Nat → Byte) : Start Nat :=
+  ⟨0, RAModelBridge.Memory.initial (Bytes.heap v 0 (n + n + 1)), emp⟩
+
+def bytes (n : Nat) (v : Nat → Byte) : Mem :=
+  fun x => if In 0 (n + n + 1) x then some (v x) else none
+
+end Packed
 
 end
 end Silmaril.Machine.MemInterface.V2.Sail.RangeOwnership.Copy
