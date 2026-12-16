@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Logic.Hoare.Implementation.Selector
+public import Silmaril.Logic.Hoare.Implementation.Refinement
 public import Silmaril.Logic.Hoare.Transport.Separation
 
 /-! # Extending a state by a saved component and transporting resource splits -/

@@ -13,12 +13,12 @@ theorem installed (f : Single) : Selects f (install f) := rfl
 
 /-- Implement the specification by a single function. -/
 def assemble : Transport.Refinement spec.logic objects.logic :=
-  ofSelector spec objects id id add Prod.fst (fun x y b => y = (b, x.2)) add_sim
+  ofSelector spec objects (Selection.plain add) Prod.fst (fun x y b => y = (b, x.2)) add_sim
 
 /-- A verified selector can choose a different table and slot for each function. -/
 def place (pick : Single → Selected) (ok : ∀ f, Selects f (pick f)) :
     Transport.Refinement objects.logic images.logic :=
-  ofSelector objects images id id pick Prod.fst (fun x y b => y = (b, x.2))
+  ofSelector objects images (Selection.plain pick) Prod.fst (fun x y b => y = (b, x.2))
     (fun f => selected_sim (ok f))
 
 /-- Compose the two arrows in the existing category of typed logics. -/
@@ -39,6 +39,15 @@ theorem implementation_post (q : Nat → Nat → Prop) (x y : State) :
 theorem selected_total {n : Nat} {g : Selected} (ok : Selects (add n) g) :
     Plain.TotalCorrectness (Plain.logicFor Selected images) Set.univ g (contract n) :=
   Proofs.selected_total ok
+
+/-- The same single functions can use the image logic directly,
+with contracts on the larger state space. -/
+abbrev viaImage := (Selection.plain install).logic images.logic
+
+theorem installed_wp (n : Nat) :
+    (Set.univ : Set State) ≤ Plain.wp viaImage (add n) (contract n) :=
+  total_iff_le_wp.mp (show Plain.TotalCorrectness viaImage Set.univ (add n) (contract n)
+    from selected_total (installed (add n)))
 
 /-- An invalid ordinal faults even when the postcondition is true. -/
 theorem missing {g : Selected} (miss : g.image[g.index]? = none) {p : Set State}

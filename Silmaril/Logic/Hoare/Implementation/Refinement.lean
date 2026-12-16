@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Hoare.Implementation.Rules
+public import Silmaril.Logic.Hoare.Implementation.Selection
 public import Silmaril.Logic.Hoare.Transport.Pullback
 
 /-! # Refinements from uniform code selection -/
@@ -18,17 +19,16 @@ def projected {A B X Y : Type*} (π : X → A) (decode : X → Y → B → Prop)
   ⟨fun a x => π x = a, fun _ => decode⟩
 
 variable {P D : Program} (M : Execution P) (N : Execution D)
-  (input : P.Input → D.Input) (output : P.Output → D.Output)
-  (select : ∀ {i o}, P.Code i o → D.Code (input i) (output o))
-  (π : ∀ {i}, N.Input (input i) → M.Input i)
-  (decode : ∀ {i o}, N.Input (input i) → N.Exit (input i) (output o) → M.Exit i o → Prop)
+  (pick : Selection P D)
+  (π : ∀ {i}, N.Input (pick.input i) → M.Input i)
+  (decode : ∀ {i o}, N.Input (pick.input i) → N.Exit (pick.input i) (pick.output o) → M.Exit i o → Prop)
 
 /-- The simulation supplies both safety and progress. A unique
 source input lets the post map omit the precondition guard. -/
 def ofSelector (h : ∀ {i o} (c : P.Code i o),
-    Simulation (projected (@π i) (@decode i o)) (M.eval c) (N.eval (select c))) :
+    Simulation (projected (@π i) (@decode i o)) (M.eval c) (N.eval (pick.code c))) :
     Transport.Refinement M.logic N.logic :=
-  (Transport.pullback M.model N.model input output select π
+  (Transport.pullback M.model N.model pick.input pick.output pick.code π
     (fun q x y => (projected π decode).accepts (π x) (q (π x)) x y)
     (fun le x y => Representation.accepts_mono _ (le (π x)) x y)).refine
     (fun {_ _ p c q} v x hx =>
