@@ -67,12 +67,16 @@ def continueWith (v : Program D g a Γ)
   .case v (.inl (.var .z))
     (.let_ (.pop (S := sig D) (.wire (.resume g a)) (.pair (.var (.s .z)) (.var .z))) k)
 
+/-- Package the result of one isolated activation as an exit or backedge. -/
+def loopBody (t : Program D [a] (.control 2 :: a) (packet a :: Γ)) :
+    SSA.Tm (sig D) .imp (packet a :: Γ) (.sum (outcome a) (packet a)) :=
+  .pop (S := sig D) (.turn a) (.let_ (.pop (S := sig D) (.enter a) (.var .z)) t)
+
 /-- The recursive variable carries only the current tuple and store.
 The loop body has access to its own fresh local group. -/
 def iterate (w : Operands g a)
     (t : Program D [a] (.control 2 :: a) (packet a :: frame g :: Γ)) : Program D g a Γ :=
-  .iter (.pop (S := sig D) (.wire (.read w)) (.var .z))
-    (.pop (S := sig D) (.turn a) (.let_ (.pop (S := sig D) (.enter a) (.var .z)) t))
+  .iter (.pop (S := sig D) (.wire (.read w)) (.var .z)) (loopBody t)
 
 /-- An executable compiler for all four constructors of grouped MLIR.
 It requires neither a model nor a termination certificate. -/
