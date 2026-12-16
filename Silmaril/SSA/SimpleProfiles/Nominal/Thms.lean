@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.SimpleProfiles.Nominal.SQLite
 public import Silmaril.SSA.SimpleProfiles.Thms
 import Silmaril.Proofs.SSA.SimpleProfiles.Nominal.Execution
+import Silmaril.Proofs.SSA.SimpleProfiles.Nominal.Views
 
 /-! # Checked object views and compatibility with the scalar profiles -/
 
@@ -13,6 +14,12 @@ open SQLite.CallsABI (Model)
 open SQLite.CallsABI.Nominal (Extent eraseArgs eraseRet wrapRet erase_wrap)
 
 variable {s : Schema} {α W E : Type}
+
+/-- The two lowering paths give identical SSA terms, including the
+operation metadata. This holds under every binder and branch. -/
+theorem viaVoid_eq {k : Kind} {ε : _root_.SSA.Eff} {Γ : List (TypeCode s)} {a : TypeCode s}
+    (t : _root_.SSA.Tm (s.typed k) ε Γ a) : viaVoid t = eraseTerm t :=
+  eq_of_heq ((cast_heq ..).trans (Proofs.SSA.SimpleProfiles.Nominal.lower_void t))
 
 /-- Complete for metadata describing an actual cell of this schema. -/
 theorem recoverCell_complete (ok : s.WF) (c : Cell s) :

@@ -1,7 +1,6 @@
 module
 
-public import Silmaril.SSA.SimpleProfiles.Nominal.Defs
-public import Silmaril.SSA.SQLite.CallsABI.Nominal.Thms
+public import Silmaril.SSA.SimpleProfiles.Nominal.Views
 
 /-! # Erase all typed binders into Neel Krishnaswami's scalar λ_iter -/
 
@@ -9,7 +8,7 @@ public import Silmaril.SSA.SQLite.CallsABI.Nominal.Thms
 
 namespace Silmaril.SSA.SimpleProfiles.Nominal
 
-open SQLite.CallsABI.Nominal (eraseType)
+open SQLite.CallsABI.Nominal (View eraseType)
 open SQLite.CallsABI (argTy retTy)
 
 variable {s : Schema} {k : Kind}
@@ -25,11 +24,11 @@ theorem Op.trg_bits (op : Op s k) : eraseType op.trg = retTy op.bits.result := b
   cases op <;> try rfl
   case invoke site => exact SQLite.CallsABI.Nominal.erase_trg _ site.wf
 
-def eraseVar {Γ : List (TypeCode s)} {a : TypeCode s} :
-    _root_.SSA.Var (S := s.typed k) Γ a →
+def lowerVar (v : View) {Γ : _root_.SSA.Ctx (s.signature k v)} {a : (s.signature k v).Ty} :
+    _root_.SSA.Var (S := s.signature k v) Γ a →
       _root_.SSA.Var (S := (s.opaque k).ssa) (Γ.map eraseType) (eraseType a)
   | .z => .z
-  | .s x => .s (eraseVar x)
+  | .s x => .s (lowerVar v x)
 
 /-- Transport between propositionally equal result types. -/
 def asResult {ε : _root_.SSA.Eff} {d : Dialect} {Γ : List Code} {a b : Code}
@@ -38,35 +37,55 @@ def asResult {ε : _root_.SSA.Eff} {d : Dialect} {Γ : List Code} {a b : Code}
 
 /-- Change base types throughout the syntax, preserving de Bruijn
 indices and keeping *the same* effectful symbol at each request. -/
-def eraseTerm {ε : _root_.SSA.Eff} {Γ : List (TypeCode s)} {a : TypeCode s} :
-    _root_.SSA.Tm (s.typed k) ε Γ a →
+def lower (v : View) {ε : _root_.SSA.Eff}
+    {Γ : _root_.SSA.Ctx (s.signature k v)} {a : (s.signature k v).Ty} :
+    _root_.SSA.Tm (s.signature k v) ε Γ a →
       _root_.SSA.Tm (s.opaque k).ssa ε (Γ.map eraseType) (eraseType a)
-  | .var x => .var (eraseVar x)
+  | .var x => .var (lowerVar v x)
   | .unit => .unit
   | .pop op x =>
     let p : Pure s := op
-    asResult p.trg_bits.symm (.pop (S := (s.opaque k).ssa) p.bits (asResult p.src_bits (eraseTerm x)))
+    let arg := asResult ((erase_viewType v p.src).trans p.src_bits) (lower v x)
+    asResult ((erase_viewType v p.trg).trans p.trg_bits).symm
+      (.pop (S := (s.opaque k).ssa) p.bits arg)
   | .eop op x =>
     let p : Op s k := op
-    asResult p.trg_bits.symm (.eop (S := (s.opaque k).ssa) p (asResult p.src_bits (eraseTerm x)))
-  | .let_ x y => .let_ (eraseTerm x) (eraseTerm y)
-  | .pair x y => .pair (eraseTerm x) (eraseTerm y)
-  | .letpair x y => .letpair (eraseTerm x) (eraseTerm y)
-  | .inl x => .inl (eraseTerm x)
-  | .inr x => .inr (eraseTerm x)
-  | .case x l r => .case (eraseTerm x) (eraseTerm l) (eraseTerm r)
-  | .abort x => .abort (eraseTerm x)
-  | .iter x y => .iter (eraseTerm x) (eraseTerm y)
+    let arg := asResult ((erase_viewType v p.src).trans p.src_bits) (lower v x)
+    asResult ((erase_viewType v p.trg).trans p.trg_bits).symm
+      (.eop (S := (s.opaque k).ssa) p arg)
+  | .let_ x y => .let_ (lower v x) (lower v y)
+  | .pair x y => .pair (lower v x) (lower v y)
+  | .letpair x y => .letpair (lower v x) (lower v y)
+  | .inl x => .inl (lower v x)
+  | .inr x => .inr (lower v x)
+  | .case x l r => .case (lower v x) (lower v l) (lower v r)
+  | .abort x => .abort (lower v x)
+  | .iter x y => .iter (lower v x) (lower v y)
 
 private theorem asResult_acyclic {ε : _root_.SSA.Eff} {d : Dialect} {Γ : List Code}
     {a b : Code} (e : a = b) (x : _root_.SSA.Tm d.ssa ε Γ a) :
     acyclic (asResult e x) = acyclic x := by cases e; rfl
 
-theorem erase_acyclic {ε : _root_.SSA.Eff} {Γ : _root_.SSA.Ctx (s.typed k)} {a : (s.typed k).Ty}
-    (t : _root_.SSA.Tm (s.typed k) ε Γ a) : acyclic (eraseTerm t) = acyclic t := by
-  induction t <;> simp only [eraseTerm, acyclic, *]
+theorem lower_acyclic (v : View) {ε : _root_.SSA.Eff} {Γ : _root_.SSA.Ctx (s.signature k v)} {a : (s.signature k v).Ty}
+    (t : _root_.SSA.Tm (s.signature k v) ε Γ a) : acyclic (lower v t) = acyclic t := by
+  induction t <;> simp only [lower, acyclic, *]
   all_goals try erw [asResult_acyclic, acyclic, asResult_acyclic]
   all_goals first | assumption | congr 1 <;> assumption
+
+abbrev eraseTerm {ε : _root_.SSA.Eff} {Γ : List (TypeCode s)} {a : TypeCode s}
+    (t : _root_.SSA.Tm (s.typed k) ε Γ a) :=
+  lower (s := s) (k := k) .typed t
+
+/-- Lower via the void-pointer SSA form, at the original storage endpoints. -/
+def viaVoid {ε : _root_.SSA.Eff} {Γ : List (TypeCode s)} {a : TypeCode s}
+    (t : _root_.SSA.Tm (s.typed k) ε Γ a) :
+    _root_.SSA.Tm (s.opaque k).ssa ε (Γ.map eraseType) (eraseType a) :=
+  cast (congr (congrArg (_root_.SSA.Tm (s.opaque k).ssa ε) (erase_voidContext Γ))
+    (erase_voidType a)) (lower .voidPtr (voidTerm t))
+
+theorem erase_acyclic {ε : _root_.SSA.Eff} {Γ : List (TypeCode s)} {a : TypeCode s}
+    (t : _root_.SSA.Tm (s.typed k) ε Γ a) : acyclic (eraseTerm t) = acyclic t :=
+  lower_acyclic (s := s) (k := k) .typed t
 
 /-- The entry is a single parameter tuple, as in CallsABI.Nominal.Body.Term. -/
 structure Program (s : Schema) (k : Kind) (ε : _root_.SSA.Eff) where
