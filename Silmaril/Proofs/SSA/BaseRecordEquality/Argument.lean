@@ -261,4 +261,20 @@ theorem meet_recoverable (g : EffectSubst E) {ε : E.E Γ} (ro : E.pred .ro ε)
       · exact .inl ⟨x, hx⟩
       · exact .inr ⟨x, hx⟩
 
+/-- A heap entry can take an arbitrary argument whose encoding is stored
+at a known address. No precision is needed for the rest of the heap.
+The address and encoding are proof data, not additional pure operations. -/
+theorem recover_from_cell {Δ : Ctx Std.sig} {C : Std.sig.Ty}
+    {U : LTyR (Std.model 𝔸) Δ (.arr C)}
+    (key : (Std.model 𝔸).env Δ → 𝔸)
+    (value : (Std.model 𝔸).ty C → Val 𝔸) (inj : Function.Injective value)
+    (stored : ∀ γ x p, p ∈ U.at γ x → p.val (key γ) = some (value x)) :
+    Recoverable U := by
+  cases U with
+  | arr _ P φ =>
+    intro γ w a p b q x y j k hp hq
+    have hx := Heap.join_val (join_comm j) (stored γ x p hp)
+    have hy := Heap.join_val (join_comm k) (stored γ y q hq)
+    exact inj (Option.some.inj (hx.symm.trans hy))
+
 end SSA.BaseRecordEquality.Proofs
