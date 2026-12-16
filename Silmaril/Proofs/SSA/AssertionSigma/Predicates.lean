@@ -33,31 +33,48 @@ theorem enumerable_union (h : P ∈ enumerable X) (k : Q ∈ enumerable X) :
 
 /-- Search over pairs consisting of a candidate witness code and a time
 budget. No single failed semidecision can block this search. -/
-theorem enumerable_exists {R : Set (X × Y)} (h : R ∈ enumerable (X × Y)) :
-    {x | ∃ y, (x, y) ∈ R} ∈ enumerable X := by
+theorem enumerable_select {R : Set (X × Y)} (h : R ∈ enumerable (X × Y)) :
+    ∃ f : X →. Y, Partrec f ∧ (∀ x y, y ∈ f x → (x, y) ∈ R) ∧
+      (∀ x, (f x).Dom ↔ ∃ y, (x, y) ∈ R) := by
   obtain ⟨c, hc⟩ := Code.exists_code.mp h
   let probe (x : X) (n : ℕ) := Code.evaln n.unpair.1 c (encode (x, n.unpair.2))
   have hp : Computable₂ probe := by
     have t : Primrec (fun a : X × ℕ => a.2.unpair) := Primrec.unpair.comp Primrec.snd
     exact (Code.primrec_evaln.comp (((Primrec.fst.comp t).pair (Primrec.const c)).pair
       (Primrec.encode.comp (Primrec.fst.pair (Primrec.snd.comp t))))).to_comp
-  apply (Partrec.rfindOpt hp).dom_re.of_eq
-  intro x
-  rw [Nat.rfindOpt_dom]
-  constructor
-  · rintro ⟨n, v, k⟩
+  let test (x : X) (n : ℕ) := (probe x n).bind fun _ => decode (α := Y) n.unpair.2
+  have ht : Computable₂ test := Computable.option_bind hp
+    (Computable.decode.comp (Computable.snd.comp (Primrec.unpair.to_comp.comp
+      (Computable.snd.comp Computable.fst)))).to₂
+  have sound (x : X) (y : Y) (n : ℕ) (hy : y ∈ test x n) : (x, y) ∈ R := by
+    obtain ⟨v, k, e⟩ := Option.mem_bind_iff.mp hy
     have a := Code.evaln_sound k
     rw [hc] at a
-    simp [encode_prod_val, decode_prod_val, Part.mem_bind_iff, Part.mem_map_iff] at a
-    obtain ⟨y, _, hy, _⟩ := a
-    exact ⟨y, hy⟩
-  · rintro ⟨y, k⟩
-    have a : encode () ∈ c.eval (encode (x, y)) := by
-      rw [hc]
-      simp [k]
-      exact ⟨(), rfl⟩
-    obtain ⟨n, hn⟩ := Code.evaln_complete.mp a
-    exact ⟨Nat.pair n (encode y), encode (), by simpa [probe] using hn⟩
+    change decode (α := Y) n.unpair.2 = some y at e
+    simp [encode_prod_val, decode_prod_val, Part.mem_map_iff, e] at a
+    exact a.1
+  refine ⟨fun x => Nat.rfindOpt (test x), Partrec.rfindOpt ht, ?_, ?_⟩
+  · intro x y k
+    obtain ⟨n, m⟩ := Nat.rfindOpt_spec k
+    exact sound x y n m
+  · intro x
+    rw [Nat.rfindOpt_dom]
+    constructor
+    · exact fun ⟨n, y, k⟩ => ⟨y, sound x y n k⟩
+    · rintro ⟨y, k⟩
+      have a : encode () ∈ c.eval (encode (x, y)) := by
+        rw [hc]
+        simp [k]
+        exact ⟨(), rfl⟩
+      obtain ⟨n, hn⟩ := Code.evaln_complete.mp a
+      refine ⟨Nat.pair n (encode y), y, Option.mem_bind_iff.mpr ⟨encode (), ?_, ?_⟩⟩
+      · simpa [probe] using hn
+      · simp
+
+theorem enumerable_exists {R : Set (X × Y)} (h : R ∈ enumerable (X × Y)) :
+    {x | ∃ y, (x, y) ∈ R} ∈ enumerable X := by
+  obtain ⟨_, f, _, k⟩ := enumerable_select h
+  exact f.dom_re.of_eq k
 
 open _root_.SSA.SepAlg
 

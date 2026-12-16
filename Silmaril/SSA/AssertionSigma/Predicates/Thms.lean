@@ -23,6 +23,12 @@ theorem enumerable_union (h : P ∈ enumerable X) (k : Q ∈ enumerable X) :
     P ∪ Q ∈ enumerable X :=
   Proofs.enumerable_union h k
 
+/-- A partial recursive choice of a witness, defined exactly on the projection. -/
+theorem enumerable_select {R : Set (X × Y)} (h : R ∈ enumerable (X × Y)) :
+    ∃ f : X →. Y, Partrec f ∧ (∀ x y, y ∈ f x → (x, y) ∈ R) ∧
+      (∀ x, (f x).Dom ↔ ∃ y, (x, y) ∈ R) :=
+  Proofs.enumerable_select h
+
 /-- Existential quantification over any effectively coded type. Joint
 semidecidability gives the uniformity missing from arbitrary countable unions. -/
 theorem enumerable_exists {R : Set (X × Y)} (h : R ∈ enumerable (X × Y)) :
