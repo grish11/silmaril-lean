@@ -114,4 +114,36 @@ noncomputable def aimed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     RTm (Std.model 𝔸) [.base .loc] (.arr (.base .val)) .reg :=
   .slet (.lam (.app .stoup (.var .z))) (.new (storeLoad (.s .z)))
 
+/-- Return a fresh pointer without storing it. -/
+noncomputable def direct (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    RTm (Std.model 𝔸) [] (.arr (.base .val)) .reg :=
+  .new (.app .stoup (ptr .z))
+
+/-- Branch on the standard scheduler action, keeping the two bodies independent of its result. -/
+noncomputable def branch (r s : RTm (Std.model 𝔸) Γ (.arr (.base .val)) .reg) :
+    RTm (Std.model 𝔸) Γ (.arr (.base .val)) .reg :=
+  .op Std.SEOp.ch .unit (.case (.var .z) r.wk.wk s.wk.wk)
+
+def forward (r : RTm (Std.model 𝔸) Γ (.arr (.base .val)) .reg) :
+    RTm (Std.model 𝔸) Γ (.arr (.base .val)) .reg :=
+  .slet (.lam (.app .stoup (.var .z))) r
+
+/-- The two ways of producing a fresh pointer agree in the empty context. -/
+noncomputable def program (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    RTm (Std.model 𝔸) [] (.arr (.base .val)) .reg :=
+  forward (branch (code 𝔸) (direct 𝔸))
+
+noncomputable def regionTyping (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (m : Mode) (ε : Fx) :
+    Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸) :=
+  .reg m (.arr (.base Std.SBase.val) .top Fx.one) (program 𝔸) .emp ε
+
+noncomputable def labelTyping (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (m : Mode) (ε : Fx) :
+    Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸) :=
+  .lab m (.arr (.base Std.SBase.val) .top Fx.one) (.lam (program 𝔸).wk) (.arr .unit .emp ε)
+
+noncomputable def labelEquation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸) :=
+  .eqLab (.arr (.base Std.SBase.val) .top Fx.one)
+    (.lam (forward (code 𝔸)).wk) (.lam (RTm.specTm .emp (result 𝔸)).wk) (.arr .unit .emp Fx.none)
+
 end SSA.BaseStructure.Weakening

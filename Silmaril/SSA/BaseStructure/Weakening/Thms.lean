@@ -5,6 +5,8 @@ import Silmaril.Proofs.SSA.BaseStructure.Weakening.Terms
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Rules
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Code
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Failure
+import Silmaril.Proofs.SSA.BaseStructure.Weakening.Determinism
+import Silmaril.Proofs.SSA.BaseStructure.Weakening.Semantics
 
 /-!
 # Weakening and the freshness condition in replace
@@ -27,6 +29,11 @@ variable {Δ : Ctx Std.sig} {A : Std.sig.Ty} {l : Std.sig.LTy} {P : Std.sig.CTy}
 theorem specs_valid (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (f : Std.SEOp) :
     ((specs 𝔸).sp f).Valid ((specs 𝔸).fresh f) :=
   Proofs.specs_valid 𝔸 f
+
+/-- The standard machine validates every derivation for the weaker contracts. -/
+theorem sound {j : Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸)}
+    (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) j) : j.Valid :=
+  Proofs.sound d
 
 theorem val_ptr (x : Var Γ (.base .loc)) (γ : (Std.model 𝔸).env Γ) :
     (Std.model 𝔸).val (ptr x) γ = Val.name ((Std.model 𝔸).var x γ) :=
@@ -89,6 +96,24 @@ theorem exact_left (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
       (aimed 𝔸) .emp ε :=
   Proofs.exact_left 𝔸
 
+theorem direct_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ∃ ε : Fx, ValidReg (I := Std.model 𝔸) .tot (.arr (.base Std.SBase.val) .top Fx.one)
+      (forward (direct 𝔸)) .emp ε :=
+  Proofs.direct_total 𝔸
+
+/-- Replacement identifies both closed implementations with the same specification. -/
+theorem region_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (regionTyping 𝔸 .tot Fx.detNb) :=
+  Proofs.region_total 𝔸
+
+theorem label_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelTyping 𝔸 .tot Fx.detNb) :=
+  Proofs.label_total 𝔸
+
+theorem closed_label_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelEquation 𝔸) :=
+  Proofs.closed_label_equation 𝔸
+
 /-- No weakening of a closed region agrees with the redirected implementation. -/
 theorem separates (r : RTm (Std.model 𝔸) [] (.arr (.base .val)) .reg) :
     ¬ AgreeReg (aimed 𝔸) (r.wk (A := .base Std.SBase.loc)) .emp :=
@@ -108,5 +133,39 @@ theorem open_equation_valid (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
 theorem replace_needed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
     ¬ On (specs 𝔸) (HeapTypicality.effects 𝔸) NoReplace (equation 𝔸) :=
   Proofs.replace_needed 𝔸
+
+/-- No weakened region typing in either mode can retain determinism. -/
+theorem no_region_det (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (m : Mode) (ε : Fx)
+    (hd : ε.det) :
+    ¬ Der (specs 𝔸) (HeapTypicality.effects 𝔸) (wk (.base Std.SBase.loc) (regionTyping 𝔸 m ε)) :=
+  Proofs.no_region_det 𝔸 m ε hd
+
+/-- Abstracting an unused unit argument gives the same failure for labels. -/
+theorem no_label_det (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (m : Mode) (ε : Fx)
+    (hd : ε.det) :
+    ¬ Der (specs 𝔸) (HeapTypicality.effects 𝔸) (wk (.base Std.SBase.loc) (labelTyping 𝔸 m ε)) :=
+  Proofs.no_label_det 𝔸 m ε hd
+
+/-- Weakening the equation between the two abstractions also fails. -/
+theorem open_label_equation_underivable (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ¬ Der (specs 𝔸) (HeapTypicality.effects 𝔸) (wk (.base Std.SBase.loc) (labelEquation 𝔸)) :=
+  Proofs.open_label_equation_underivable 𝔸
+
+/-- The excluded rule in the positive weakening theorem can be needed even for a total label. -/
+theorem label_replace_needed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ¬ On (specs 𝔸) (HeapTypicality.effects 𝔸) NoReplace (labelTyping 𝔸 .tot Fx.detNb) :=
+  Proofs.label_replace_needed 𝔸
+
+variable {S : Sig} {W : Type} [NomSepAlg 𝔸 W] {I : Model 𝔸 S W} {𝓔 : EffAlg I} {Θ : Ctx S}
+
+/-- Semantic substitution for all four judgments, with no equality of supports. -/
+theorem valid_subst (g : EffectSubst 𝓔) {j : Judg I 𝓔} (h : j.Valid) (σ : Subst (ctx j) Θ) :
+    (subst g j σ).Valid :=
+  Proofs.valid_subst g h σ
+
+/-- Semantic weakening also allows variables that carry names. -/
+theorem valid_wk (g : EffectSubst 𝓔) {j : Judg I 𝓔} (h : j.Valid) (A : S.Ty) :
+    (wk A j).Valid :=
+  Proofs.valid_wk g h A
 
 end SSA.BaseStructure.Weakening

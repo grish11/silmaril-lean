@@ -81,7 +81,7 @@ be the new variable, invalidating the exit's freshness promise.
 ### Counterexample to general weakening (§1.3)
 
 Import [`Silmaril.SSA.BaseStructure.Weakening.Thms`](../../../Silmaril/SSA/BaseStructure/Weakening/Thms.lean).
-This new counterexample refutes S2 for region equations in the pinned
+This new counterexample refutes S2 for all four forms of the pinned
 judgment with general valid specifications. It uses Krishnaswami’s
 standard machine, `HeapTypicality.effects` and the empty region axiom
 set. Only the allocation postcondition changes. The allocated cell
@@ -114,10 +114,47 @@ outcome. A closed region on the empty heap has no free names in
 any outcome. Soundness would require agreement.
 
 `Weakening.replace_needed` applies positive weakening to rule out
-any proof of the closed equation omitting `replace`. The example
-leaves open S2 for the unchanged `Std.specs` and for typings
-alone. It also leaves open whether the restriction on the inserted
-typing in S4 can be relaxed.
+any proof of the closed equation omitting `replace`.
+
+#### Typings can lose determinism
+
+Let the scheduler choose between the code above and a direct return
+of a newly generated pointer. Both branches meet the closed
+one-name postcondition. The choice is total and nonblocking, so
+`replace` equates it to the same specification. Transitivity and
+`eqEffectReg` give the choice the deterministic effect of the
+first implementation.
+
+After redirection, the first branch returns the added name and the
+second still returns a private name. Both branches have an exit.
+The scheduler can step to either branch without binding any names.
+Determinism of the choice would force agreement of the branches
+in every frame, contradicting `separates`. Abstraction over a unit
+argument gives the two label examples.
+
+| Judgment | Derivable in the empty context | Excluded after adding a location |
+| --- | --- | --- |
+| Region equation | `closed_equation` | `open_equation_underivable` |
+| Label equation | `closed_label_equation` | `open_label_equation_underivable` |
+| Region typing | `region_total` | `no_region_det` |
+| Label typing | `label_total` | `no_label_det` |
+
+These names are in `SSA.BaseStructure.Weakening`. The two typing
+conclusions exclude every effect promising determinism in either
+mode. `label_replace_needed` shows that even the closed total label
+has no proof at its stated effect omitting `replace`.
+
+For any `EffectSubst`, `valid_subst` and `valid_wk` transport
+**semantic validity** of all four judgments without requiring
+equality of supports. Apply them to `sound` of a closed derivation
+to recover validity of the original weakened judgment. The
+nondeterministic behavior above concerns the modified program.
+
+Unrestricted S2 for the unchanged `Std.specs` remains open. See
+[weakening through allocation](#weakening-through-allocation-13-s2) below. The typing
+examples do not rule out weakening with a loss of effect information.
+For the standard effect table, the next results cover inserted typings
+that use `replace` and omit `roInv`.
 
 Build with `lake build --wfail +Silmaril.SSA.BaseStructure.Weakening.Thms`
 and replay with `lake env leanchecker --fresh Silmaril.SSA.BaseStructure.Weakening.Thms`.
@@ -233,3 +270,128 @@ recursive type. Substitute the pair of the input label and the
 original total loop using S4. Intersections, subtyping and outer
 existentials follow by induction on `GenLab`. Well-foundedness
 and equivariance still come from the original total introduction.
+
+## Exact effects with replacement (§§1.6 and 1.8, S4 and S7)
+
+Import [`Silmaril.SSA.BaseStructure.Standard.Thms`](../../../Silmaril/SSA/BaseStructure/Standard/Thms.lean).
+The following are new proofs in `SSA.BaseStructure.Standard`. They use
+Krishnaswami’s standard model and `HeapTypicality.effects`. They quantify
+over the action contracts and region axioms, so in particular apply to
+the original `Std.specs` with its exact allocation postcondition.
+
+`NoInv` permits 122 base rules, including `replace`, `eqEffectReg`
+and `eqEffectLab`. It excludes only `roInv`.
+
+* `ssubst_reg` and `ssubst_lab` take a `NoInv` typing for the inserted
+  label and a `Scoped … True` typing for the receiver. Only the latter’s
+  active stoup is restricted. The result retains the exact effect or
+  label type. Both premises can be total. `ssubst_eqReg` and
+  `ssubst_eqLab` also take the two unrestricted equations.
+* `reg_beta`, `arr_beta` and `lab_beta` take just a `NoInv` typing of
+  the redex. Each returns **both** the typing at the original mode and
+  effect and the equation, in ordinary `Ref.Der`. These cover the same
+  root contractions as the table above, including total fix unfolding.
+
+The proof avoids weakening an equation about a fresh allocation.
+`erase_reg` and `erase_lab` take a typing to `Regular` by forgetting all
+three effect guarantees in the exits and conclusion. In a change of
+effect by equality, the first typing premise suffices. The regular
+typing can now move under binders. In S4 the receiver also gets a
+suffix `Fx.none`. The stoup-let with its original effects is equal by β
+to the substitution at the looser effects. Symmetry and the two
+effect-change rules restore the guarantees. Label equations explicitly
+identify types after setting all effects to `Fx.none`. In S7 the original
+redex supplies the stronger typing directly.
+
+This argument does not move the original effect proof under a binder
+or prove unrestricted S2. An inserted typing needing both replacement
+and read-only invariance is outside the two S4 results.
+
+### Standard allocation contract and total substitution
+
+```lean
+import Silmaril.SSA.BaseStructure.Standard.Thms
+
+open SSA SSA.Ref SSA.BaseStructure
+
+example {Γ : Ctx SSA.Std.sig} {l k : SSA.Std.sig.LTy} {L : LTyR (SSA.Std.model ℕ) Γ l}
+    {M : LTyR (SSA.Std.model ℕ) Γ k} {t : RTm (SSA.Std.model ℕ) Γ l (.lab k)}
+    {r : RTm (SSA.Std.model ℕ) Γ k .reg} {P : Assn (SSA.Std.model ℕ) Γ} {ε : Fx}
+    (hr : On (SSA.Std.specs ℕ) (HeapTypicality.effects ℕ) Standard.NoInv (.reg .tot M r P ε))
+    (ht : On (SSA.Std.specs ℕ) (HeapTypicality.effects ℕ) Standard.NoInv (.lab .tot L t M)) :
+    Der (SSA.Std.specs ℕ) (HeapTypicality.effects ℕ) (.reg .tot L (r.ssubst t) P ε) :=
+  Standard.ssubst_reg (on_scoped (fun h => h rfl) hr) (Mode.Below.refl _) ht
+```
+
+Build with `lake build --wfail +Silmaril.SSA.BaseStructure.Standard.Thms`
+and replay with `lake env leanchecker --fresh Silmaril.SSA.BaseStructure.Standard.Thms`.
+
+## Weakening through allocation (§1.3, S2)
+
+The same `Standard.Thms` header proves a new positive result for
+**unchanged** `Std.specs`, including the original allocation contract,
+and `HeapTypicality.effects`. It allows all four judgments, exact
+effects, both modes, arbitrary added sorts and simultaneous value
+substitution with no restriction on environment support.
+
+The restriction is local to `replace`. Its first premise types a
+producer that returns to a single exit. `Producer.block` takes its
+ordinary total, nonblocking certificate and evidence that the code
+is a [deterministic heap block](../../../Silmaril/SSA/HeapTypicality/Blocks/Defs.lean).
+The code can branch, bind values, read, write, free and allocate
+arbitrarily many times. There is no one-allocation bound.
+The certificate can use **all 123 rules**, including further replacements.
+
+`WithProducers.replace` takes that certificate and the original
+uniqueness premises and two endpoint typings. `step` admits all
+other base inferences without restriction on their code, including
+read-only invariance, both equality-based effect changes, loops and
+ghost commands. `of_noReplace` embeds the earlier fragment.
+`producer_der`, `producer_wk` and `producer_subst` conclude in the
+original base judgment with its empty set of region axioms.
+
+### Why the old exit can be strengthened
+
+`freshExit Q` is the assertion ∃y. Q(y, result) ∧ y fresh for Γ.
+Substituting into this assertion preserves its reference to the
+**old** environment. Replacement in the new context needs freshness
+for the **new** environment.
+
+* `freshExit_move` adapts the witness swap in Krishnaswami’s
+  `lean/SSA/Ref/Replace.lean`. If the witness collides with a newly
+  visible name absent from the result and returned heap, exchange it
+  with a name outside all their supports. Equivariance preserves Q.
+* `fresh_post` justifies this step on every unframed run with bound
+  names chosen away from the new environment. The unique initial heap
+  is supported by the old environment. The final value and heap use
+  only these names and the names bound by the run. This semantic lemma
+  accepts **arbitrary** producer syntax and even partial typings.
+* `block_producer` applies `HeapTypicality.block_total` to recover a
+  total deterministic, nonblocking typing at the new fresh exit.
+  The block proof reconstructs allocation as a real step with a
+  bound name. A criterion requiring the bound set to be empty would
+  exclude allocation.
+
+To reuse the base substitution induction, the proof temporarily
+collects region equations with a standard derivation for **every**
+substitution. Each replacement contributes one such equation. Each
+use of this auxiliary schema is eliminated by the supplied derivation
+and framing. No equation oracle or validity premise is added to the
+public theorems.
+
+### Allocating a live cell
+
+`allocate_producer` and `allocation_equation` take any pure argument.
+Their certificate identifies both the returned address and the
+contents of its singleton heap. This example extends the closed
+equation by a location variable.
+
+```lean
+import Silmaril.SSA.BaseStructure.Standard.Thms
+
+open SSA SSA.Ref SSA.BaseStructure
+
+example : Der (SSA.Std.specs ℕ) (HeapTypicality.effects ℕ)
+    (wk (.base SSA.Std.SBase.loc) (Standard.allocationEquation (Γ := []) (.pop (SSA.Std.SPOp.num 0) .unit))) :=
+  Standard.producer_wk (Standard.allocation_equation _) _
+```
