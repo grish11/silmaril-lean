@@ -19,7 +19,7 @@ private theorem jump (v : Tm S .pure Γ A) {m : Mode} :
     Der sg e (.reg m (.arr A .top .one) (.app .stoup v) P e.one) :=
   (Der.app .stoup v (Fx.one_le _)).conseq (fun _ _ _ => trivial)
 
-private theorem jump_control {v u : Tm S .pure Γ A}
+theorem jump_control {v u : Tm S .pure Γ A}
     (h : ∀ γ, (P.sat γ).Nonempty → I.val v γ = I.val u γ) :
     ∃ d : Der sg e (.eqReg (.arr A .top .one) (.app .stoup v) (.app .stoup u) P),
       ControlEq d := by
