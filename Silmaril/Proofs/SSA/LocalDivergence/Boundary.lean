@@ -37,8 +37,7 @@ private theorem prefix_div {u v : St S E} (hr : (sys M sem E).Reach u v)
   exact ⟨K, w, hr.trans hv, hd⟩
 
 variable {origin : Finset A × Cfg A S W F X × E.Q}
-variable
-    (hno : ∀ D σ a p, (sys M sem E).Reach origin (D, σ, q') →
+variable (hno : ∀ D σ a p, (sys M sem E).Reach origin (D, σ, q') →
       ¬ Separation M sem J sd c c' τ E t D σ q' a p)
 
 include H origin hno in

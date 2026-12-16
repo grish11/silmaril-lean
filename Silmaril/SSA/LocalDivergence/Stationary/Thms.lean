@@ -73,4 +73,14 @@ theorem stationary_cuts (hsd : sd ⊆ D)
     (sys M sem E).Div (D, σ.setThr t (Tree.cutOff c' (fun _ => ⊥) n (τ a)) p, q) :=
   Proofs.stationary_cuts H hle hsd ha hj ht hk hg hd n
 
+include H hle in
+/-- A necessary obstruction under all-actions locality. With one and
+the same set of known names and residual pool, every target bottom cut
+diverges autonomously, but its uncut limit does not. -/
+theorem autonomous_cuts (hl : ∀ x, M.LocalAct x) (h : Separation M sem J sd c c' τ E t D σ q a p) :
+    (autonomous M sem).Div (D, σ) ∧
+    (∀ n, (autonomous M sem).Div (D, σ.setThr t (Tree.cutOff c' (fun _ => ⊥) n (τ a)) p)) ∧
+    ¬ (autonomous M sem).Div (D, σ.setThr t (Tree.dagger c' (τ a)) p) :=
+  Proofs.autonomous_cuts H hle hl h
+
 end SSA.LocalDivergence

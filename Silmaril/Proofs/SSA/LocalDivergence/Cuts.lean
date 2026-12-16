@@ -131,4 +131,22 @@ theorem stationary_cuts (hsd : sd ⊆ D)
     (hk.setThr ht hc.safe.supports) (hg.setThr ht hc.safe subset_rfl (stopOk_empty _)) hd'
   rwa [Cfg.setThr_setThr] at hv
 
+include H hle in
+theorem autonomous_cuts (hl : ∀ x, M.LocalAct x) (h : Separation M sem J sd c c' τ E t D σ q a p) :
+    (autonomous M sem).Div (D, σ) ∧
+    (∀ n, (autonomous M sem).Div (D, σ.setThr t (Tree.cutOff c' (fun _ => ⊥) n (τ a)) p)) ∧
+    ¬ (autonomous M sem).Div (D, σ.setThr t (Tree.dagger c' (τ a)) p) := by
+  have frame := h.known.env.supp_part subset_rfl h.known.state
+  have change_tree {u : Tree (thrSigF A F S).R X} (hs : SafeRet M sem D u p) :=
+    suffix H.hW hl (h.good.setThr h.thread hs subset_rfl (stopOk_empty _))
+      (h.known.setThr h.thread hs.supports).pool frame
+  refine ⟨(suffix H.hW hl h.good h.known.pool frame).mp h.diverges, ?_, ?_⟩
+  · intro n
+    exact (change_tree (cut_order H hle n h.params h.entry h.inv).safe').mp
+      (stationary_cuts H hle h.params h.entry h.inv h.thread h.known h.good h.diverges n)
+  intro hv
+  have hs := Machine.SafeD.dagger H.hcs' H.hc' h.params
+    (supports_ret_image H.hτs h.params h.entry) (H.hτJ D a p h.inv)
+  exact h.fails ⟨_, _, .refl _, (change_tree hs).mpr hv⟩
+
 end SSA.LocalDivergence.Proofs
