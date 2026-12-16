@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Prelude.ValueFamily.CUnion.Defs
-public import Silmaril.Prelude.ValueFamily.CStruct.Layout
+public import Silmaril.Prelude.ValueFamily.FieldLayouts
 public import Silmaril.Prelude.CUnion.Defs
 
 /-! # Overlapping payloads and separately stored codes -/
