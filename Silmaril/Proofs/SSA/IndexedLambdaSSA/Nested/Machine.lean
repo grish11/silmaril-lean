@@ -34,7 +34,7 @@ theorem prepend_run (h : Run I a s b t) (g : Forever I b t) : Forever I a s := b
 
 /-- A positive segment may skip a whole operand or a returning child.
 Saturating by finite prefixes gives a one-step coinduction. -/
-private theorem segments (R : Control α Φ → σ → Prop) (init : R a s)
+theorem segments (R : Control α Φ → σ → Prop) (init : R a s)
     (advance : ∀ x m, R x m → ∃ y t z u, Step I x m y t ∧ Run I y t z u ∧ R z u) :
     Forever I a s := by
   let P := fun x m => ∃ y t, Run I x m y t ∧ R y t
