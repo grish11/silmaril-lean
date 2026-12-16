@@ -1,8 +1,9 @@
 module
 
-public import Silmaril.SSA.AddressSimulation.Transport.Thms
+public import Silmaril.SSA.AddressSimulation.Cut.Thms
 import Silmaril.Proofs.SSA.AddressSimulation.Loop
-import Silmaril.Proofs.SSA.AddressSimulation.Transport
+import Silmaril.Proofs.SSA.AddressSimulation.Factor
+import Silmaril.Proofs.SSA.AddressSimulation.Insert
 
 /-! New M9 derivation for Neel Krishnaswami's λ_lab at typed endpoints.
 Composition by stoup let avoids weakening the body and the handler.
@@ -51,6 +52,17 @@ private theorem use_local {i j : S.LTy} {M : LTyR I Γ i} {R : LTyR I Γ j}
     Der Sg E (.eqLab L (.slet (.slet v a) b) (.slet v c) R) := by
   exact (associate dv da db).symmLab.transLab
     (Der.congSletLab dv.reflLab ((Der.stoupBetaLab (da.sletLab db) dab).transLab eq))
+
+include g hq in
+private theorem factor_insert (d : On Sg E WithoutReplaceInv (.lab .part L u (inv P Q))) :
+    Der Sg E (.eqLab L (remove Q (refill Q u)) (hv Q u) (inv P Q)) := by
+  have j := toDer (call g (refill_insert g d))
+  have swap : (Q.star P).Entails (P.star Q) :=
+    fun _ _ ⟨p, q, hp, hq, e⟩ => ⟨q, p, hq, hp, SepAlg.join_comm e⟩
+  have z := (toDer (call (P := P.star Q) g d)).conseq swap
+  have h : Der Sg E (.reg .part L.wk (.inhale .unit Q.wk (RTm.app u.wk (.var .z)).wk)
+      P (E.seq E.inhale E.inhale)) := Der.inhale (weaken_nameFree g z .unit Std.supp_punit)
+  exact factor_of_beta g hq (contract_of_type j h)
 
 variable {t : RTm I Γ (.prod k (.arr A)) (.lab (.arr A))} {s : RTm I Γ l (.lab k)}
 
@@ -109,6 +121,20 @@ theorem fix_endpoints
   have close := Der.stoupBetaLab ((Der.fix hs ht).sletLab reset) hr
   rw [entry_cut] at close
   exact orig.transLab (keep.symmLab.transLab (go.transLab close))
+
+include g hq in
+/-- With name-free arguments only one back-edge typing is needed.
+The handler and body still admit all the base rules. -/
+theorem fix_nameFree (hA : ∀ x : I.ty A, supp (𝔸 := N) x = ∅)
+    (det : (E.fx (E.seq (Γ := A :: Γ) E.exhale E.one)).det)
+    (absorb : Der Sg E (.eqLab (rest P) (hv Q (remove Q .stoup)) (remove Q .stoup) (inv P Q)))
+    (hs : Der Sg E (.lab .part L s K))
+    (ht : Der Sg E (.lab .part (.prod K (inv P Q)) t (inv P Q)))
+    (hb : Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)))
+    (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
+    Der Sg E (.eqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q)) := by
+  exact fix_endpoints g hq det absorb hs ht hb (hv_of_typed g hq hA hb)
+    (hv_of_typed g hq hA (Der.fix hs ht)) eq
 
 end General
 

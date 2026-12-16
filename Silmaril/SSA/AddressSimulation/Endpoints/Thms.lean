@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.AddressSimulation.Transport.Thms
+public import Silmaril.SSA.AddressSimulation.Cut.Thms
 
 import Silmaril.Proofs.SSA.AddressSimulation.Endpoints
 
@@ -38,6 +38,19 @@ theorem fix_endpoints
     (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
     Der Sg E (.eqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q)) :=
   Proofs.fix_endpoints g hq det absorb hs ht hb hb' hr eq
+
+include g hq in
+/-- With name-free arguments only one back-edge typing is needed.
+The handler and body still admit all the base rules. -/
+theorem fix_nameFree (hA : ∀ x : I.ty A, supp (𝔸 := N) x = ∅)
+    (det : (E.fx (E.seq (Γ := A :: Γ) E.exhale E.one)).det)
+    (absorb : Der Sg E (.eqLab (rest P) (hv Q (remove Q .stoup)) (remove Q .stoup) (inv P Q)))
+    (hs : Der Sg E (.lab .part L s K))
+    (ht : Der Sg E (.lab .part (.prod K (inv P Q)) t (inv P Q)))
+    (hb : Der Sg E (.lab .part (.prod K (inv P Q)) (onBack Q t) (inv P Q)))
+    (eq : Der Sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q))) :
+    Der Sg E (.eqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q)) :=
+  Proofs.fix_nameFree g hq hA det absorb hs ht hb eq
 
 end General
 

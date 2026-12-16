@@ -1,6 +1,5 @@
 module
 
-public import Silmaril.SSA.AddressSimulation.Endpoints.Thms
 public import Silmaril.SSA.AddressSimulation.Silent.Thms
 public import Silmaril.SSA.AddressSimulation.Validity.Thms
 
