@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.SSA.RAOrder.Defs
+public import Silmaril.SSA.SeparationComparison.History.Thms
+import Silmaril.Proofs.SSA.RAOrder.Shared
 import Silmaril.Proofs.SSA.RAOrder.Frames
 import Silmaril.Proofs.SSA.RAOrder.Contracts
 import Silmaril.Proofs.SSA.RAOrder.Composition
@@ -101,5 +103,23 @@ theorem refines_iff_peers (sc : Tree.FinSupp A c) (sd : Tree.FinSupp A d)
         Tree.FinSupp A p → ¬ (raW A V).Faults p k → Join h k w →
         Contracts (raWSched.inter c p) (raWSched.inter d p) w :=
   Proofs.refines_iff_peers sc sd safe
+
+open SeparationComparison
+variable {τ ρ x : A}
+
+/-- Even agreement along every moving frame allows a fault-free, terminating parallel
+context to distinguish the two programs if it accesses their history. -/
+theorem shared_history (hn : τ ≠ ρ) (ht : τ ≠ x) (hr : ρ ≠ x) {m n : ℕ} (diff : m ≠ n)
+    {g w : WStore A (Val A)} (frame : Join (History.initial τ ρ x m) g w) :
+    let M := raW A (Val A)
+    let h := History.initial τ ρ x m
+    let c := Tree.op (⟨.read, (ρ, x)⟩ : (raSig A (Val A)).Act)
+    let d := Tree.ret (.num m : Val A)
+    let t := Tree.op (⟨.write, (τ, x, .num n)⟩ : (raSig A (Val A)).Act)
+    M.Agree c d {h} ∧ M.AgreeAlong c d h ∧
+      ¬ M.Faults (raWSched.inter t c) w ∧ ¬ M.Faults (raWSched.inter t d) w ∧
+      ¬ M.Diverges (raWSched.inter t c) w ∧ ¬ M.Diverges (raWSched.inter t d) w ∧
+      ¬ M.RefAt (raWSched.inter t c) (raWSched.inter t d) w :=
+  Proofs.shared_history hn ht hr diff frame
 
 end SSA.RAOrder
