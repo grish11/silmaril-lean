@@ -42,25 +42,20 @@ def group {A : Type} (abi : A) [ABI.Aligned abi CScalar]
     exact ⟨rfl, rfl⟩
   names _ := rfl
 
-abbrev Evidence (P : Type → Type) (fs : List (ReflectedField T)) :=
-  (i : Fin fs.length) → P (fs.get i).type
+/-- Keep the runtime table flat while type-checking every slot against its own provider. -/
+abbrev info (f : ReflectedField T) (x : HasPointerInfo f.type) : PointerMeta.Info := x.info
 
-def Evidence.nil (P : Type → Type) (T : Type) : Evidence P ([] : List (ReflectedField T)) :=
-  fun i => Fin.elim0 i
+abbrev children (ms : Fin n → ReflectedField T) (xs : Fin n → PointerMeta.Info) :
+    @PointerMeta.Children T ⟨.record T (structLike ms).fields⟩ :=
+  @PointerMeta.Children.mk T ⟨.record T (structLike ms).fields⟩ (fun _ i => ⟨xs i⟩) .payloads
 
-def Evidence.cons {P : Type → Type} (f : ReflectedField T) {fs : List (ReflectedField T)}
-    (x : P f.type) (xs : Evidence P fs) : Evidence P (f :: fs) :=
-  Fin.cases x xs
+abbrev AllFree (xs : List PointerMeta.Info) : Prop :=
+  ∀ i, xs.get i = .free
 
-abbrev Evidence.AllFree {fs : List (ReflectedField T)} (xs : Evidence HasPointerInfo fs) : Prop :=
-  ∀ i, (xs i).info = .free
+theorem nil_free : AllFree [] := fun i => Fin.elim0 i
 
-theorem Evidence.nil_free (T : Type) : (nil HasPointerInfo T).AllFree :=
-  fun i => Fin.elim0 i
-
-theorem Evidence.cons_free (f : ReflectedField T) {fs : List (ReflectedField T)}
-    (x : HasPointerInfo f.type) (xs : Evidence HasPointerInfo fs)
-    (h : @PointerFree f.type x) (hs : xs.AllFree) : (cons f x xs).AllFree :=
+theorem cons_free (f : ReflectedField T) (x : HasPointerInfo f.type) (xs : List PointerMeta.Info)
+    (h : @PointerFree f.type x) (hs : AllFree xs) : AllFree (info f x :: xs) :=
   Fin.cases (@PointerFree.free _ x h) hs
 
 theorem freeOfChildren (T : Type) [CReflect.HasShape T] [c : PointerMeta.Children T]
@@ -100,14 +95,16 @@ def checked (U : Type) [CLayout.HasType U] [HasLayoutIn abi U]
 abbrev Table (ms : Fin n → ReflectedField T) (tags : Fin n → CLayout.Ty CScalar) :=
   (i : Fin n) → Checked abi (ms i).type (tags i)
 
-def Table.nil (T : Type) : Table abi ([] : List (ReflectedField T)).get ([] : List (CLayout.Ty CScalar)).get :=
-  fun i => Fin.elim0 i
+/-- The list representation avoids a chain of dependent functions at runtime. -/
+structure Entry (T : Type) where
+  slot : ReflectedField T
+  tag : CLayout.Ty CScalar
+  value : Checked abi slot.type tag
 
-def Table.cons (m : ReflectedField T) (tag : CLayout.Ty CScalar)
-    {ms : List (ReflectedField T)} {ts : List (CLayout.Ty CScalar)} {h : ms.length = ts.length}
-    (x : Checked abi m.type tag) (xs : Table abi ms.get (fun i => ts.get (i.cast h))) :
-    Table abi (m :: ms).get (fun i => (tag :: ts).get (i.cast (congrArg Nat.succ h))) :=
-  Fin.cases x xs
+def entryTable (xs : List (Entry abi T)) : Table abi
+    (fun i : Fin xs.length => (xs.map Entry.slot)[i.val]'(by simp))
+    (fun i : Fin xs.length => (xs.map Entry.tag)[i.val]'(by simp)) :=
+  fun i => by simpa only [List.getElem_map] using xs[i.val].value
 
 variable (ms : Fin n → ReflectedField T) (packed : Bool)
     (tags : Fin n → CLayout.Ty CScalar) (kids : Fin n → LayoutTree.Names) (table : Table abi ms tags)

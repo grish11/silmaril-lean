@@ -226,22 +226,23 @@ private def singletonFn (body : Expr) : Expr :=
   mkLambda `variant .default (mkApp (mkConst ``Fin) (mkNatLit 1)) body
 
 private def childTable (r : Record) (fields : List Expr) (free : Bool) : MetaM Expr := do
-  let mut table ← mkAppM ``ReflectedField.Evidence.nil #[mkConst ``HasPointerInfo [.zero], r.type]
-  let mut proof ← mkAppM ``ReflectedField.Evidence.nil_free #[r.type]
+  let mut table ← mkListLit (mkConst ``PointerMeta.Info) []
+  let mut proof := mkConst ``ReflectedField.nil_free
   for (slot, f) in (fields.zip r.fields.toList).reverse do
     let ev ← mkAppOptM ``PointerMeta.Child.evidence #[some f.type, none]
     if free then
       let h ← synthInstance (← mkAppOptM ``PointerFree #[some f.type, some ev])
-      proof ← mkAppM ``ReflectedField.Evidence.cons_free #[slot, ev, table, h, proof]
-    table ← mkAppM ``ReflectedField.Evidence.cons #[slot, ev, table]
-  return singletonFn (if free then proof else table)
+      proof ← mkAppM ``ReflectedField.cons_free #[slot, ev, table, h, proof]
+    table ← mkAppM ``List.cons #[← mkAppM ``ReflectedField.info #[slot, ev], table]
+  if free then return singletonFn proof
+  mkAppM ``List.get #[table]
 
-private def pointerChildren (r : Record) (fields : List Expr) : MetaM Unit := do
+private def pointerChildren (r : Record) (ms : Expr) (fields : List Expr) : MetaM Unit := do
   let types := (r.fields.toList.map Field.type).eraseDups
   let policy := mkConst ``PointerMeta.Policy.payloads
   withProviders r ``PointerMeta.Child types fun r => do
     let table ← childTable r fields false
-    let inst ← mkAppOptM ``PointerMeta.Children.mk #[some r.type, none, some table, some policy]
+    let inst ← mkAppM ``ReflectedField.children #[ms, table]
     discard <| emit r `instPointerChildren inst true
   let params := types.filter Expr.hasFVar
   unless params.isEmpty do
@@ -270,7 +271,7 @@ private def reflectFields (r : Record) : MetaM Expr := do
   let index ← mkAppM ``Fin #[mkNatLit fields.length]
   let ms ← emit r `reflectedFields get (bodyType? := some (← mkArrow index ty))
   discard <| emit r `instStructLike (← mkAppM ``ReflectedField.structLike #[ms]) true
-  pointerChildren r fields
+  pointerChildren r ms fields
   return ms
 
 private def withMatches (r : Record) (abi : Expr) (types : List Expr)
@@ -288,23 +289,14 @@ private def withMatches (r : Record) (abi : Expr) (types : List Expr)
           withMatches { r with params := r.params ++ #[l, tr, h] } abi rest k
 
 private def checkedTable (r : Record) (abi : Expr) : MetaM Expr := do
-  let slotTy ← mkAppM ``ReflectedField #[r.type]
-  let tagTy ← mkAppM ``CLayout.Ty #[mkConst ``ScalarABI.CScalar]
-  let mut slots ← mkListLit slotTy []
-  let mut tags ← mkListLit tagTy []
-  let mut table ← mkAppM ``ReflectedField.Table.nil #[abi, r.type]
-  for f in r.fields.reverse do
+  let entries ← r.fields.toList.mapM fun f => do
     let slot ← reflectedSlot r f
     let tag ← mkAppOptM ``CLayout.HasType.ty #[some f.type, none]
     let child ← mkAppOptM ``ReflectedField.checked
       #[none, some abi, none, some f.type, none, none, none, none]
-    let h ← mkEqRefl (← mkAppM ``List.length #[slots])
-    table ← mkAppOptM ``ReflectedField.Table.cons
-      #[some r.type, none, some abi, none, some slot, some tag, some slots, some tags, some h,
-        some child, some table]
-    slots ← mkAppM ``List.cons #[slot, slots]
-    tags ← mkAppM ``List.cons #[tag, tags]
-  return table
+    mkAppM ``ReflectedField.Entry.mk #[slot, tag, child]
+  let ty ← mkAppM ``ReflectedField.Entry #[abi, r.type]
+  mkAppM ``ReflectedField.entryTable #[abi, ← mkListLit ty entries]
 
 private def cBindingIn (r : Record) (abi ms tags kids : Expr) (packed : Bool) : MetaM Unit := do
   let group ← mkAppM ``ReflectedField.group #[abi, ms, toExpr packed, tags, kids]

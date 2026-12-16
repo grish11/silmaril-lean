@@ -4,6 +4,8 @@ public import Silmaril.Prelude.ByteStruct.Thms
 import Silmaril.Prelude.ByteStruct.Derive
 public import Silmaril.Prelude.ByteStruct.PrivateImport
 import Silmaril.Prelude.CReflect.Thms
+meta import Silmaril.Prelude.CReflect.Projection
+meta import Silmaril.Prelude.ByteStruct.Reflection.Defs
 
 /-! Type and projection recovery without a byte provider for the payload. -/
 
@@ -162,6 +164,11 @@ example : (StructLike.fields Block).equivFin Block.field.d7 = 31 := rfl
 example : HasConjLayoutTree Block CScalar := inferInstance
 example : CTypeLike Block CScalar := inferInstance
 example : (PointerMeta.fields Block (0 : Fin 1)).unknown.length = 32 := by decide +kernel
+
+#guard (PointerMeta.fields Block (0 : Fin 1)).unknown == List.finRange 32
+#guard ((List.finRange 32).map fun (i : Fin 32) =>
+    ((bindingOf Block).fieldProvider (CTypeLike.providers (T := Block)) (0 : Fin 1) i).layout.size)
+    == List.replicate 32 8
 
 inductive Uniform where
   | slot
