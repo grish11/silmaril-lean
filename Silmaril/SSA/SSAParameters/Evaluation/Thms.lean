@@ -40,4 +40,12 @@ theorem run_eq (h : P.flow.live none = ∅) (m : Nat) {t : Expr B C 0} (he : P.b
     (ρ : P.Env) : P.run m (ρ none) = P.eval m ρ Fin.elim0 t :=
   Proofs.run_eq P h m he ρ
 
+/-- One call resumes the callee's captured environment. -/
+theorem eval_app {m : Nat} {ρ : P.Env} {locals : Fin d → Value P} {f a : Expr B C d}
+    {b : B} {saved : {x // x ∈ P.flow.live (some b)} → Value P} {v : Value P}
+    {body : Expr B C 0} (hf : P.eval m ρ locals f = some (.closure b saved))
+    (ha : P.eval m ρ locals a = some v) (hb : P.body (some b) = some body) :
+    P.eval (m + 1) ρ locals (.app f a) = P.eval m (P.resume saved v) Fin.elim0 body := by
+  simp only [eval, hf, ha, hb, Option.bind_eq_bind, Option.bind_some]
+
 end SSA.Parameters.Higher.Program

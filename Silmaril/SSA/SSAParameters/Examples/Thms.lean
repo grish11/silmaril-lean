@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.SSAParameters.Examples.Defs
+public import Silmaril.SSA.SSAParameters.Examples.Higher.Thms
 
 /-! Regression checks for parameter changes and infeasible edges. -/
 
