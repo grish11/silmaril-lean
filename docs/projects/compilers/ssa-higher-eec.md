@@ -340,6 +340,43 @@ sets are small.
   out **any** iterator on an indexed fragment equivalent to total
   commands when `X` has an element.
 
+### Typed heap programs
+
+[HeapTerms](../../../Silmaril/SSA/HigherEEC/HeapTerms.lean) applies the
+copower bijection `indexedProcedure` to both fragments.
+
+* `heapRet` and `heapLab` interpret procedures as functions of the
+  context and input payload returning a heap command. The label types
+  appear in reverse order. For each interpretation and environment,
+  `heapRet_eq_iff` and `heapLab_eq_iff` reflect equality of the EEC†
+  denotations. The two `_map` lemmas give pure lifts. The `_seq`
+  lemmas pass the resulting heap and tag to the next procedure.
+  `heapRet_iter` and `heapLab_fix` give the actual local iteration.
+* `interp_direct`, `interp_label` and `interp_region` identify
+  first-order λ_iter terms, λ_lab labels and regions with their
+  translations into this model, using Krishnaswami’s
+  `lean/SSA/Model/{KleisliFragments,Transport}.lean`.
+  Heterogeneous equality accounts for the interpreted type and context
+  equalities. `heapInterp` installs a common instruction assignment.
+  `heapInterp_direct` and `heapInterp_label` recover that assignment.
+
+In [HeapPrograms](../../../Silmaril/SSA/HigherEEC/HeapPrograms.lean),
+`runStored` is a term whose value context supplies the loop body.
+It has no primitive effects in its syntax. `stored_call` proves that
+passing a semantic command family as this value recovers the original
+commands. `runStored_apply` computes the resulting loop.
+
+The [cell example](../../../Silmaril/SSA/HigherEEC/HeapExample.lean)
+uses Krishnaswami’s points-to family. Supply a procedure that takes a
+count and an owned cell. At zero it returns the unit. Otherwise it
+uses `HeapLocal.write` to change a numeric value by a function
+`u : ℕ → ℕ`, decrements the count and jumps back.
+`Cell.repeatWrite_run` proves that after `n` passes the restricted
+outcome is the same cell with the original number transformed `n`
+times and no fresh names. `Cell.double_twice` computes 3 → 6 → 12.
+The command is supplied through a semantic input. This example makes
+no claim that a closed term without instructions can synthesize a write.
+
 ## References and checks
 
 Krishnaswami’s notes draw on Egger, Møgelberg and Simpson,
@@ -350,8 +387,8 @@ The source models and soundness theorems are in
 `lean/SSA/Model/{RelEEC,ConsistentEEC}.lean` and `EEC/Purity.lean`.
 
 ```sh
-make check CHECK_TARGETS="+Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples +Silmaril.SSA.HigherEEC.Realization +Silmaril.SSA.HigherEEC.ObstructionsThms +Silmaril.SSA.HigherEEC.HeapModel"
-for entry in Thms Examples Realization ObstructionsThms HeapModel; do
+make check CHECK_TARGETS="+Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples +Silmaril.SSA.HigherEEC.Realization +Silmaril.SSA.HigherEEC.ObstructionsThms +Silmaril.SSA.HigherEEC.HeapExample"
+for entry in Thms Examples Realization ObstructionsThms HeapExample; do
   lake env leanchecker --fresh "Silmaril.SSA.HigherEEC.$entry" || exit 1
 done
 ```
