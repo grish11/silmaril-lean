@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Prelude.ValueFamily.CUnion.Defs
 public import Silmaril.Prelude.ValueFamily.FieldLayouts
-public import Silmaril.Prelude.CUnion.Defs
+public import Silmaril.Prelude.ValueFamily.StoredTags
 
 /-! # Overlapping payloads and separately stored codes -/
 
@@ -18,10 +18,6 @@ class ArmLayouts (abi : A) (F : Type) [Family.{0,0,0} F] [Ordered F] where
 
 instance (priority := low) [l : FieldLayouts abi F] : ArmLayouts abi F :=
   ⟨fun j => (l.atTag (fromFin F j)).layout⟩
-
-/-- An injective code table indexed by declaration order, independent of ABI. -/
-class StoredTags (Code : Type) where
-  tags : Silmaril.CUnion.Tags Code (Ordered.count F)
 
 variable (Code : Type)
 
