@@ -122,3 +122,59 @@ It does not translate arbitrary unguarded label recursion. Decision 44
 defers havoc and replacement. Neither is a constructor here.
 
 Build with `lake build --wfail +Silmaril.SSA.ExecGhost.Code.Thms`.
+
+## Closed programs with tokens
+
+The main entry point is
+[`typed_erasure`](../../Silmaril/SSA/ExecGhost/Closed/Thms.lean).
+For an executable graph over an equivariant base machine, supply the pinned
+`Machine.SafeD` at the initial part, with no main-thread stop postcondition,
+and `Pool.FitsAt` at the initial whole and frame. The known names include
+the main id and the run-token ids. The theorem assumes inhabited observation
+sorts. It derives nominal support, observation validity and termination of
+consecutive observation prefixes. `typed_graph_runs` instead accepts finite
+support of the target and allows empty sorts. `local_graph_runs` uses
+`withGhost` and the local witness premise.
+
+[Corresponds](../../Silmaril/SSA/ExecGhost/Closed/Defs.lean) compares
+the original annotated tree in `Pool.Cfg.closed` with the erased tree in
+`St.init`. The four observations have the following meanings.
+
+* Exit iff a `Pool.RunG` empties the pool, places the result in the
+  main outbox and fits the final physical state with some residual tokens.
+  Only the value, physical state and private-name restriction are reported.
+* Fault iff a token run reaches `Pool.Fault`. Both are impossible for a
+  safe fitting source. The separate `same_runs` theorem compares actual
+  faults even without visible-action safety.
+* Blocking iff a token run reaches `TokenStuck`. The new
+  [table test](../../Silmaril/SSA/ExecGhost/Parts/Defs.lean) admits either
+  an action with no outcome or an unfinished pool with every thread
+  disabled. `settle` first lets returns and stops deposit their resources
+  and consumes the corresponding run tokens. Then a join waits exactly
+  for a handle still running, and an acquire waits exactly for a held lock.
+* Divergence iff `Pool.DivG`, including bottom and infinite executions.
+
+Krishnaswami's `lean/SSA/Thread/PoolClosed{2,3,4,5}.lean` supplies P5
+for exits and divergence and the correspondence `Pool.Rel`. The new
+[`token_block_iff` and `no_scheduler_fault`](../../Silmaril/SSA/ExecGhost/Parts/Thms.lean)
+use the table agreement with handles and fractional lock cells.
+`erase_token_path` and `restore_token_path` also relate unfinished
+finite paths in both directions up to fresh names.
+[`erases_unique` and `erases_supports`](../../Silmaril/SSA/ExecGhost/Support/Thms.lean)
+explain the role of inhabited sorts.
+
+For the [pinned region bridge](../../Silmaril/SSA/ExecGhost/Regions/Thms.lean),
+`region_erasure` uses `CValidReg`. `derivation_erasure` takes an actual
+partial `CDerOn` derivation and the hypotheses of `CDerOn.valid_std`,
+including the two excluded effect-equality rules. Supply a state satisfying
+the precondition and a structural erasure of that region's denotation.
+The older syntax can read an observed value in a computation. Consequently
+the old judgement alone does not establish the new separation discipline.
+
+## Checking the whole extension
+
+```sh
+lake build --wfail +Silmaril.SSA.ExecGhost.Thms
+make check CHECK_TARGETS=+Silmaril.SSA.ExecGhost.Thms
+lake env leanchecker --fresh Silmaril.SSA.ExecGhost.Thms
+```
