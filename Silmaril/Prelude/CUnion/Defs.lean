@@ -3,6 +3,9 @@ module
 public import Silmaril.Prelude.LayoutTree.Named.Defs
 public import Silmaril.Prelude.CReflect.Typed
 public import Silmaril.Prelude.PointerMeta.Shape
+public import Silmaril.Prelude.ValueFamily.Slots
+public import Silmaril.Prelude.ValueFamily.Thms
+public import Silmaril.Prelude.ValueFamily.Metadata
 
 /-! # C union declarations
 

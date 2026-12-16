@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.CUnion.Derive.Binding
+public import Silmaril.Prelude.CUnion.Derive.Value
 public meta import Lean.Meta.Constructions
 public meta import Lean.Meta.Instances
 public meta import Lean.Elab.SyntheticMVars
@@ -201,10 +202,16 @@ private def variantTag (name tag : Name) (keys : Array Name) : MetaM Unit :=
     let wrap : Constructor := {name := atName, type := ← mkArrow (fin keys.size) ty}
     addDecl (.inductDecl [] 0 [{name := tag, type := mkSort 1, ctors := [wrap]}] false)
     mkCasesOn tag
-    compileDecls #[tag]
+    compileDecls #[key, tag]
     discard <| emit indexName (mkLambda `t .default ty (mkProj tag 0 (mkBVar 0)))
     for i in List.finRange keys.size do
       discard <| emit (tag ++ keys[i]) (mkApp (mkConst atName) (toExpr i))
+    for (suffix, term) in ← valueInstances name tag do
+      let e ← Elab.Term.TermElabM.run' do
+        let value ← Elab.Term.withoutErrToSorry <| Elab.Term.elabTerm term none
+        Elab.Term.synthesizeSyntheticMVarsNoPostponing
+        instantiateMVars value
+      install (name ++ suffix) e
 
 private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit := do
   let ind ← getConstInfoInduct name
