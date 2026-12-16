@@ -19,7 +19,7 @@ def ReturnsAs (f : Beh H X) (j : X → Z) (h : H) (z : Z) : Prop :=
 
 /-- The value returned by this call is stable but its effects are not
 idempotent. It preserves the footprint of the cell. -/
-noncomputable def flip {L : Type} [DecidableEq L] (l : L) : Beh (Heap L Bool) Unit :=
+noncomputable def flipCell {L : Type} [DecidableEq L] (l : L) : Beh (Heap L Bool) Unit :=
   seq (Heap.read l) fun v => Heap.write l (!v)
 
 end Silmaril.SSA.AssertionIdeas

@@ -78,4 +78,58 @@ theorem spec_stable {R : Post H Y} (first : P ⊆ raw c Q)
   refine (Equation.of_left first (fun _ _ => rfl)).seq fun x => ?_
   exact Equation.symm (Equation.of_left (next x) fun h m => (replace_then (stable x h m) (k x)).symm)
 
+/-- No partial-correctness postcondition can force a return (§5.11). -/
+theorem no_return (h : H) (z : X) :
+    (∀ R, h ∈ raw (⊥ : Beh H X) R) ∧ ¬ ReturnsAs (⊥ : Beh H X) id h z := by
+  exact ⟨fun _ => Catastrophic.wp_bot, fun ⟨_, _, m⟩ => m⟩
+
+variable {L V : Type} [DecidableEq L]
+
+/-- Hiding the result of allocation still leaves a visible cell. -/
+theorem leak (h : Heap L V) (v : V) :
+    seq (Heap.alloc v) (fun _ => ret ()) h ≠ ret () h := by
+  intro e
+  obtain ⟨_, a, fr, ha⟩ := (returnsAs_iff (fun _ : L => ()) h ()).mpr e
+  change h = h.put a (some v) at ha
+  change h.get a = none at fr
+  have eq : h.get a = some v := by rw [ha, Heap.get_put]
+  rw [fr] at eq
+  cases eq
+
+theorem flip_on {l : L} {h : Heap L Bool} {b : Bool} (hit : h.get l = some b) :
+    flipCell l h = Catastrophic.pure ((), h.put l (some (!b))) := by
+  rw [flipCell, Heap.read_known hit, Heap.write, hit]
+
+theorem flip_local (l : L) : Local (flipCell l) := by
+  intro h safe g w j
+  cases hit : h.get l with
+  | none => simp [flipCell, seq, Heap.read, hit] at safe
+  | some b =>
+    obtain ⟨fr, keep⟩ := (j l).resolve_left (by simp [hit])
+    rw [flip_on (keep.trans hit), Catastrophic.wp_pure]
+    exact ⟨_, by simp [Out, flip_on hit, Catastrophic.pure], Heap.union_put j fr _⟩
+
+/-- The proposed postcondition preserves ownership and the returned
+value. Both calls are deterministic and terminate. -/
+theorem flip_valid (l : L) :
+    Triple (Set.range (Heap.cell l)) (flipCell l) (fun y => {h | y = () ∧ h ∈ Set.range (Heap.cell l)}) := by
+  rw [Triple, ← (local_iff _).mp (flip_local l)]
+  rintro _ ⟨b, rfl⟩
+  have hit : (Heap.cell l b).get l = some b := Heap.get_put ..
+  simp only [raw, Set.mem_ofPred_eq, flip_on hit, Catastrophic.wp_pure]
+  exact ⟨True.intro, !b, (Heap.put_put ..).symm⟩
+
+/-- The §5.6 inference fails even under a valid framed specification. -/
+theorem flip_not_stable (l : L) (Q : Post (Heap L Bool) Unit) :
+    ¬ Equation (Set.range (Heap.cell l)) (seq (flipCell l) (fun _ => flipCell l)) (flipCell l) Q := by
+  intro e
+  have eq := e.agrees (Set.mem_range_self false)
+  have step (v : Bool) : flipCell l (Heap.cell l v) = Catastrophic.pure ((), Heap.cell l (!v)) := by
+    unfold Heap.cell
+    rw [flip_on (Heap.get_put ..), Heap.put_put]
+  simp [seq, step] at eq
+  simp [Catastrophic.pure, Catastrophic.defined] at eq
+  have diff := congrArg (fun a : Heap L Bool => a.get l) eq
+  simp [Heap.cell, Heap.get_put] at diff
+
 end Silmaril.Proofs.SSA.AssertionIdeas
