@@ -90,6 +90,11 @@ def Block.effect {H : Type} : Block 𝔸 S El W F C G X H → Set (Generator S)
   | .thread k _ _ _ _ => {.thread k}
   | .observe _ _ body => insert .observe body.effect
 
+def Bare.effect : Bare 𝔸 S C X → Set (Generator S)
+  | .bot | .ret _ => ∅
+  | .act k _ _ => {.action k}
+  | .thread k _ _ => {.thread k}
+
 def Graph.effect (r : Graph 𝔸 S El W F C G X) : Set (Generator S) :=
   ⋃ c, (r c).effect
 

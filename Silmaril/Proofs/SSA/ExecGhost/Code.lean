@@ -71,4 +71,27 @@ theorem graph_erases {r : Graph 𝔸 S El W F C G X} (he : Exec exec r.effect) (
   rw [Tree.dagger_fix, Tree.dagger_fix]
   exact hn h
 
+/-- Dropping the observation generator is the exact effect of erasure.
+In particular no specification action is removed. -/
+theorem erase_effect (b : Block 𝔸 S El W F C G X H) :
+    b.erase.effect = b.effect \ {.observe} := by
+  induction b with
+  | observe _ _ body ih =>
+    rw [Block.erase, ih, Block.effect]
+    ext a
+    simp only [Set.mem_sdiff, Set.mem_singleton_iff, Set.mem_insert_iff]
+    tauto
+  | bot | ret _ | act _ _ _ _ | thread _ _ _ _ _ =>
+    ext a
+    cases a <;> simp [Bare.effect, Block.effect, Block.erase]
+
+theorem erase_attributes (b : Block 𝔸 S El W F C G X H) :
+    Real b.erase.effect ∧ (Exec exec b.erase.effect ↔ Exec exec b.effect) := by
+  rw [erase_effect]
+  simp [Real, Exec]
+
+variable [DecidableEq 𝔸] [Infinite 𝔸] [∀ k, Nominal 𝔸 (S.Arg k)]
+  [∀ k, Nominal 𝔸 (S.Ret k)] [Nominal 𝔸 X]
+  {M : Machine 𝔸 (ghostSig 𝔸 S El W) W} {r : Graph 𝔸 S El W F C G X} {c : C} {g : G} {w : W}
+
 end SSA.ExecGhost.Proofs

@@ -37,4 +37,26 @@ theorem graph_erases {r : Graph 𝔸 S El W F C G X} (he : Exec exec r.effect) (
     Erases (kinds exec) (Tree.forget (r.den (c, g))) (r.bare c) :=
   Proofs.graph_erases he c g
 
+/-- Dropping the observation generator is the exact effect of erasure.
+In particular no specification action is removed. -/
+theorem erase_effect (b : Block 𝔸 S El W F C G X H) :
+    b.erase.effect = b.effect \ {.observe} :=
+  Proofs.erase_effect b
+
+theorem erase_attributes (b : Block 𝔸 S El W F C G X H) :
+    Real b.erase.effect ∧ (Exec exec b.erase.effect ↔ Exec exec b.effect) :=
+  Proofs.erase_attributes b
+
+variable [DecidableEq 𝔸] [Infinite 𝔸] [∀ k, Nominal 𝔸 (S.Arg k)]
+  [∀ k, Nominal 𝔸 (S.Ret k)] [Nominal 𝔸 X]
+  {M : Machine 𝔸 (ghostSig 𝔸 S El W) W} {r : Graph 𝔸 S El W F C G X} {c : C} {g : G} {w : W}
+
+/-- No explicit structural relation or ranking assumption is needed
+for graphs. The source and target must fit the nominal scheduler. -/
+theorem graph_runs (hM : M.Equivariant) (he : Exec exec r.effect)
+    (ht : HasSupp (Tree.forget (r.den (c, g)))) (hu : HasSupp (r.bare c))
+    (hv : Valid (kinds exec) M (St.init (Tree.forget (r.den (c, g)))) w) :
+    SameRuns M (St.init (Tree.forget (r.den (c, g)))) (St.init (r.bare c)) w :=
+  same_runs hM (link_init ht hu (graph_erases he c g)) hv
+
 end SSA.ExecGhost

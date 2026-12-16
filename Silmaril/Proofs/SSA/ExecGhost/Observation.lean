@@ -86,4 +86,27 @@ theorem valid_of_no_fault [Nominal 𝔸 X] (exec : S.Kind → Prop) {σ : St �
       obtain ⟨b, _, hb⟩ := typed_observe hk
       exact ⟨b, hb⟩
 
+/-- Agreement with pure return includes the absence of extra exits,
+divergence and blocking beside fitting frames. -/
+theorem observe_agrees (D : Finset 𝔸) {v : W} {e : El s}
+    (h : ∀ g w, Join v g w → Determines P w e) :
+    (M.withGhost El).AgreeNom D (observeT S s P) (Tree.ret e) v := by
+  exact (agreeAlong_op_ret (a := obsA S s P) (b := e) fun g w hj =>
+    observe_step (h g w hj)).agreeNom D
+
+/-- Precondition-local functionality suffices on the unrestricted machine. -/
+theorem valid_of_determines [Nominal 𝔸 X] (exec : S.Kind → Prop)
+    {σ : St 𝔸 (ghostSig 𝔸 S El W) X}
+    (h : ∀ τ v, (M.withGhost El).PoolReaches σ w τ v →
+      ∀ i s (P : Fam 𝔸 (El s) W) f, τ.tree i = some (Tree.node ⟨.inl (.inr (.observe s)), P⟩ f) →
+        ∃ e, Determines P v e) :
+    Valid (kinds exec) (M.withGhost El) σ w := by
+  rintro τ v hr i (k | k) a f ht hp
+  · by_cases h : exec k <;> simp [kinds, h] at hp
+  · cases k with
+    | inhale _ | exhale _ | new => cases hp
+    | observe s =>
+      obtain ⟨b, hb⟩ := h τ v hr i s a f ht
+      exact ⟨b, observe_step hb⟩
+
 end SSA.ExecGhost.Proofs
