@@ -167,4 +167,19 @@ def LogRefAt (shift : Bool) (c d : Tree (raSig A V).R X) (h : WStore A V) : Prop
     (∀ o, (raW A V).ExitsTo c h o → ∃ p, (raW A V).ExitsTo d h p ∧ LogOrder shift o p) ∧
     ((raW A V).Diverges c h → (raW A V).Diverges d h))
 
+/-- Read a value and discard it. -/
+noncomputable def ignoreRead (τ x : A) (c : Tree (raSig A V).R X) : Tree (raSig A V).R X :=
+  Tree.node (⟨.read, (τ, x)⟩ : (raSig A V).Act) (fun _ => c)
+
+/-- Some readable message carries no information beyond the reader's view. -/
+def QuietRead (w : Store A V) (τ x : A) : Prop :=
+  ∃ U H t v M, w.val τ = some (.view U) ∧ w.val x = some (.hist H) ∧
+    U.ts x ≤ t ∧ H.msg t = some (v, M) ∧ ∀ y, M.ts y ≤ U.ts y
+
+/-- On top of WF, require every thread and message view to dominate the
+view of the message it points to at each present history. -/
+def Downward (w : Store A V) : Prop :=
+  ∀ a c U, w.val a = some c → c.HasView U → ∀ x H v M,
+    w.val x = some (.hist H) → H.msg (U.ts x) = some (v, M) → ∀ y, M.ts y ≤ U.ts y
+
 end Silmaril.SSA.RAMovingFrame
