@@ -33,6 +33,33 @@ instance : Nominal A (Global A U) where
 theorem Global.eval_smul (π : FinPerm A) (c : Global A U) (w : Heap A) :
     (π • c).val (π • w) = π • c.val w := by rw [Global.apply_smul, inv_smul_smul]
 
+variable {V : Type} [Nominal A V]
+
+/-- Uncurry a finitely supported function into global computations. -/
+def StateK.ofSupported (f : U → Global A V) (hf : FsFun A f) : StateK A U V :=
+  ⟨fun p => (f p.2).val p.1, ⟨hf.choose, fun π h p => by
+    change _ = (f (π • p.2)).val (π • p.1)
+    rw [← hf.choose_spec π h, Global.eval_smul]⟩⟩
+
+theorem StateK.at_supported (k : StateK A U V) : FsFun A k.at :=
+  ⟨k.property.choose, fun π h x => Subtype.ext (funext fun w => by
+    change π • k.val (π⁻¹ • w, x) = k.val (w, π • x)
+    rw [k.property.choose_spec π h]; simp)⟩
+
+/-- Joint finite support in the state-passing presentation is exactly finite support
+of the curried function for the conjugation action. -/
+noncomputable def StateK.curryEquiv : StateK A U V ≃ {f : U → Global A V // FsFun A f} where
+  toFun k := ⟨k.at, k.at_supported⟩
+  invFun f := StateK.ofSupported f.val f.property
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+theorem realises_continuation {X Y : Obj A} {b : Bool} {a : T b X} {c : Global A X}
+    {f : Hom X (T b Y)} (k : X → Global A Y) (hs : FsFun A k)
+    (hc : Realises c a) (hk : ∀ x, Realises (k x) (f x)) :
+    Realises (c.bind (StateK.ofSupported k hs)) (extend f a) :=
+  realises_extend hc hk
+
 variable {X Y Z : NomSet A}
 
 /-- The global state object with the conjugation action. -/
