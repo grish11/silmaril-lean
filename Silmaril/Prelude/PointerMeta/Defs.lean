@@ -58,18 +58,19 @@ def summary : Info :=
 
 end Fields
 
-/-- Instance search proposes true. The result must unify with the actual
-decision in Check before a proof of the query can be recovered. -/
-class CheckResult (query : Prop) (result : outParam Bool) : Prop where
-  success : result = true
+/-- The inferred answer carries a proof for its branch of the decision. -/
+class CheckResult (query : Prop) (answer : outParam Bool) : Prop where
+  agrees : if answer then query else ¬query
 
-instance (priority := low) (query : Prop) : CheckResult query true := ⟨rfl⟩
+instance (priority := low) (query : Prop) [Decidable query] : CheckResult query (decide query) :=
+  ⟨by split <;> simp_all⟩
 
-abbrev Check (query : Prop) [Decidable query] := CheckResult query (decide query)
+/-- Only a positive answer unifies with Check. Abstract queries can also
+supply a proof directly without reducing a decision procedure. -/
+abbrev Check (query : Prop) := CheckResult query true
 
-theorem Check.proof {q : Prop} [Decidable q] (h : Check q) : q := of_decide_eq_true h.success
-
-theorem Check.ofProof {q : Prop} [Decidable q] (h : q) : Check q := ⟨decide_eq_true h⟩
+theorem Check.proof {q : Prop} (h : Check q) : q := h.agrees
+theorem Check.ofProof {q : Prop} (h : q) : Check q := ⟨h⟩
 
 instance (q : Prop) [Decidable q] : Decidable (Check q) :=
   decidable_of_iff q ⟨Check.ofProof, Check.proof⟩

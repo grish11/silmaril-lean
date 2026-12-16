@@ -63,6 +63,34 @@ def indirect (v : (shapeOf T).variants.Index) := select T v (· == .indirect)
 def either (v : (shapeOf T).variants.Index) := select T v Info.hasPointer
 def unknown (v : (shapeOf T).variants.Index) := select T v (· == .unknown)
 
+/-- One source field, retaining its variant and that variant's index type. -/
+abbrev Path := (v : (shapeOf T).variants.Index) × ((shapeOf T).fields v).Index
+
+def Path.ordinal (x : Path T) : Nat × Nat :=
+  (((shapeOf T).variants.toFin x.1).val, (((shapeOf T).fields x.1).toFin x.2).val)
+
+def Path.Before (x y : Path T) : Prop :=
+  (x.ordinal T).1 < (y.ordinal T).1 ∨
+    ((x.ordinal T).1 = (y.ordinal T).1 ∧ (x.ordinal T).2 < (y.ordinal T).2)
+
+def Policy.storesPayload : Policy → Bool
+  | .payloads | .tagged _ => true
+  | .tagOnly _ => false
+
+/-- All stored payload positions in variant order, then field order.
+An enclosing tag is separate from the payload and has no source field index. -/
+def paths (p : Info → Bool) : List (Path T) :=
+  if c.policy.storesPayload then
+    (List.finRange (shapeOf T).variants.count).flatMap fun j =>
+      let v := (shapeOf T).variants.fromFin j
+      (select T v p).map fun i => ⟨v, i⟩
+  else []
+
+def directPaths := paths T (· == .direct)
+def indirectPaths := paths T (· == .indirect)
+def eitherPaths := paths T Info.hasPointer
+def unknownPaths := paths T (· == .unknown)
+
 def stored : Info := c.policy.summary (variants T).summary
 
 instance (priority := low) : HasPointerInfo T := ⟨stored T⟩
