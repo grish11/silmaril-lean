@@ -35,12 +35,15 @@ def of {T : Type} [GetTag T F] [Variant T F] (x : T) (packed := false) : CUnion 
   pack F (unpack F x)
 
 /-- Value equivalence only. The source may have completely different storage. -/
-instance iso (T : Type) [Union T F] [GetTag T F] [Variant T F] [Coproduct T F] :
-    LayoutIso T (CUnion abi F packed) where
+@[instance_reducible] def iso (T : Type) [Union T F] [GetTag T F] [Variant T F] [Coproduct T F]
+    (packed := false) : LayoutIso T (CUnion abi F packed) where
   toFun x := of abi F x packed
   invFun x := inject F x.tag x.value
   left_inv x := Coproduct.inject_unpack (F := F) x
   right_inv x := congrArg (pack F) (Coproduct.unpack_inject (T := T) x.tag x.value)
+
+instance (priority := low) (T : Type) [Union T F] [GetTag T F] [Variant T F] [Coproduct T F] :
+    LayoutIso T (CUnion abi F packed) := iso abi F T packed
 
 end CUnion
 
@@ -54,12 +57,15 @@ instance : Variant (TaggedUnion abi F Code packed payloadPacked) F := ⟨fun x =
 instance : Coproduct (TaggedUnion abi F Code packed payloadPacked) F :=
   ⟨fun _ _ => rfl, fun _ => rfl⟩
 
-instance iso (T : Type) [Union T F] [GetTag T F] [Variant T F] [Coproduct T F] :
-    LayoutIso T (TaggedUnion abi F Code packed payloadPacked) where
+@[instance_reducible] def iso (T : Type) [Union T F] [GetTag T F] [Variant T F] [Coproduct T F]
+    (packed := false) (payloadPacked := false) : LayoutIso T (TaggedUnion abi F Code packed payloadPacked) where
   toFun x := ⟨CUnion.of abi F x payloadPacked⟩
   invFun x := inject F x.payload.tag x.payload.value
   left_inv x := Coproduct.inject_unpack (F := F) x
   right_inv x := congrArg (pack F) (Coproduct.unpack_inject (T := T) x.payload.tag x.payload.value)
+
+instance (priority := low) (T : Type) [Union T F] [GetTag T F] [Variant T F] [Coproduct T F] :
+    LayoutIso T (TaggedUnion abi F Code packed payloadPacked) := iso abi F Code T packed payloadPacked
 
 end TaggedUnion
 end Silmaril.ValueFamily
