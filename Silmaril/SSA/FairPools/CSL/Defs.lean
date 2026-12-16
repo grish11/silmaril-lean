@@ -58,4 +58,20 @@ variable {M sem} {g : Part A W F}
 def Execution.fair (e : Execution M sem g X) (m : Mode) : Prop :=
   m.fair (fun k => Ready M sem g (e.known k) (e.pool k)) e.pick
 
+open SepAlg
+open scoped ProdAlg
+
+/-- A waiting thread took the lock. Its held share and the precise
+invariant resource are now joined to its residual part. -/
+def Execution.acquired (e : Execution M sem g X) (t ℓ : A)
+    (κ : (thrSigF A F S).R ⟨.inr .acquire, ℓ⟩ → Tree (thrSigF A F S).R X)
+    (p : Part A W F) (k : ℕ) : Prop :=
+  e.pick k = t ∧ (e.pool k).pool.val t = some (Tree.node ⟨.inr .acquire, ℓ⟩ κ,p) ∧
+    ∃ (cl : LCell F) (q r q' p' : Part A W F),
+      cl.held = false ∧ Join q (cell W ℓ cl) p ∧ Precise sem cl.fml ∧ r ∈ sem cl.fml ∧
+      (e.pool k).lk.val ℓ = some (cl.fml, .free r) ∧
+      Join q (cell W ℓ (cl.setHeld true)) q' ∧ Join q' r p' ∧
+      (e.pool (k+1)).lk.val ℓ = some (cl.fml, .held) ∧
+      (e.pool (k+1)).pool.val t = some (κ PUnit.unit,p')
+
 end SSA.FairPools.CSL

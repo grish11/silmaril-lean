@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.CSL.Defs
 import Silmaril.Proofs.SSA.FairPools.CSL.Soundness
+import Silmaril.Proofs.SSA.FairPools.CSL.Waiting
 import Silmaril.Proofs.SSA.FairPools.CSL.Rules
 
 /-!
@@ -66,5 +67,24 @@ theorem Duty.base {b : S.Kind} {v : S.Arg b}
       (∀ σ, σ.pool.val t = some (κ r,(h,p.2)) → G σ) ∨ Duty M sem G n t (κ r) (h,p.2)) :
     Duty M sem G (n+1) t (Tree.node ⟨.inl b, v⟩ κ) p :=
   Proofs.base can after
+
+variable {κ : (thrSigF A F S).R ⟨.inr .acquire, ℓ⟩ → Tree (thrSigF A F S).R X}
+
+/-- Under contention, provide a live publication duty whenever the lock is unavailable. -/
+theorem Execution.acquire_strong (hf : e.fair .strong)
+    (ht : (e.pool k).pool.val t = some (Tree.node ⟨.inr .acquire, ℓ⟩ κ,p))
+    (backed : ∀ j, k ≤ j → (e.pool j).pool.val t = some (Tree.node ⟨.inr .acquire, ℓ⟩ κ,p) →
+      Published sem ℓ (e.pool j) ∨ Owed M sem (Published sem ℓ) (e.pool j)) :
+    ∃ j, k ≤ j ∧ e.acquired t ℓ κ p j :=
+  Proofs.acquire_strong hf ht backed
+
+/-- A single duty suffices if competitors respect the first free interval. -/
+theorem Execution.acquire_weak (hf : e.fair .weak)
+    (ht : (e.pool k).pool.val t = some (Tree.node ⟨.inr .acquire, ℓ⟩ κ,p))
+    (backed : Published sem ℓ (e.pool k) ∨ Owed M sem (Published sem ℓ) (e.pool k))
+    (reserved : ∀ j, k ≤ j → (e.pool j).pool.val t = some (Tree.node ⟨.inr .acquire, ℓ⟩ κ,p) →
+      Published sem ℓ (e.pool j) → e.pick j ≠ t → Published sem ℓ (e.pool (j+1))) :
+    ∃ j, k ≤ j ∧ e.acquired t ℓ κ p j :=
+  Proofs.acquire_weak hf ht backed reserved
 
 end SSA.FairPools.CSL
