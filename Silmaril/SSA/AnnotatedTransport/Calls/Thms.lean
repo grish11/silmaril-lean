@@ -51,4 +51,26 @@ theorem Fits.eqReg {b : Bool}
     CDerOn G H Ax R (.eqReg b L (.op f w r) (.op f w s) P) :=
   Proofs.eqReg hc hm hr
 
+variable {K : OpSpecs T} {permit : Prop}
+
+/-- A bound on the action implies a bound after any common continuation. -/
+theorem GradeFits.seq {P : CAssn T Γ} {ε δ : H.E Γ}
+    (h : GradeFits H permit P ε δ) (w : H.E Γ) :
+    GradeFits H permit P (H.seq ε w) (H.seq δ w) := by
+  rcases h with rfl | ⟨hp, hd⟩
+  · exact .inl rfl
+  · exact .inr ⟨hp, H.seq_mono hd (H.le_refl _ _)⟩
+
+/-- A fieldwise test with unchanged frame and rest. The target takes enough
+for the source exchange and needs no more than the source puts. -/
+theorem Call.fits_of (a : Call G f v fresh) (b : (K.sp f).AnnIn Γ)
+    (e : Tm S .pure Γ (K.sp f).G) (side : ∀ γ, (K.sp f).side (b.at γ))
+    (hf : fresh = true → K.fresh f)
+    (hp : Adapts permit (OpSpec.preAt a.ann v a.ghost) (OpSpec.preAt b v e))
+    (hq : Adapts permit (OpSpec.postAt b v e) (OpSpec.postAt a.ann v a.ghost))
+    (ht : (OpSpec.takeAt b v e).Entails (OpSpec.takeAt a.ann v a.ghost))
+    (hu : (OpSpec.putAt a.ann v a.ghost).Entails (OpSpec.putAt b v e)) :
+    Fits K f v fresh permit a.pre a.post :=
+  Proofs.fits_of a b e side hf hp hq ht hu
+
 end SSA.AnnotatedTransport

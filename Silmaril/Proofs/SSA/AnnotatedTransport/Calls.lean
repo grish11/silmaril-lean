@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.AnnotatedTransport.Calls.Defs
+import Silmaril.SSA.KrishnaswamiDesignations.Conc.AssnLaws.Thms
 
 /-!
 # Transporting annotated operation rules
@@ -77,5 +78,31 @@ theorem eqReg {b : Bool}
   cases fresh with
   | false => exact .congOp hc a.ann w a.ghost a.side a.exch hs
   | true => exact .congOpFresh hc a.ann w a.ghost (a.freshOp rfl) a.side a.exch hs
+
+variable {K : OpSpecs T} {permit : Prop}
+
+/-- A fieldwise test with unchanged frame and rest. The target takes enough
+for the source exchange and needs no more than the source puts. -/
+theorem fits_of (a : Call G f v fresh) (b : (K.sp f).AnnIn Γ)
+    (e : Tm S .pure Γ (K.sp f).G) (side : ∀ γ, (K.sp f).side (b.at γ))
+    (hf : fresh = true → K.fresh f)
+    (hp : Adapts permit (OpSpec.preAt a.ann v a.ghost) (OpSpec.preAt b v e))
+    (hq : Adapts permit (OpSpec.postAt b v e) (OpSpec.postAt a.ann v a.ghost))
+    (ht : (OpSpec.takeAt b v e).Entails (OpSpec.takeAt a.ann v a.ghost))
+    (hu : (OpSpec.putAt a.ann v a.ghost).Entails (OpSpec.putAt b v e)) :
+    Fits K f v fresh permit a.pre a.post := by
+  have hx : OpSpec.Exch b v e a.frame a.rest := fun γ _ h =>
+    star_mono hu (entails_refl _) γ (a.exch γ (star_mono (entails_refl _) ht γ h))
+  refine ⟨⟨b, e, a.frame, a.rest, side, hx, hf⟩, ?_, ?_⟩
+  · rcases hp with eq | ⟨ok, he⟩
+    · exact .inl (congrArg (fun P : CAssn T Γ => P.star a.frame) eq)
+    · exact .inr ⟨ok, star_mono he (entails_refl _)⟩
+  · rcases hq with eq | ⟨ok, he⟩
+    · exact .inl (by simp only [Call.post, eq])
+    · refine .inr ⟨ok, ?_⟩
+      have h := star_mono he (entails_refl a.rest)
+      cases fresh with
+      | false => exact h
+      | true => exact fun γ _ hx => ⟨h γ hx.1, hx.2⟩
 
 end SSA.AnnotatedTransport.Proofs
