@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Prelude.PointerMeta.Full
-public import Silmaril.Prelude.PointerMeta.ShapeThms
+public import Silmaril.Prelude.PointerMeta.Paths
 
 /-! # Automatic proofs and rejected declarations -/
 
@@ -68,4 +68,59 @@ example : Full (Cell UInt32) CScalar := inferInstance
 example : FullIn abi (Cell (Cell (TypedPtr Opaque))) CScalar := inferInstance
 
 end Profiles
+
+/-- One pointer arm and one by-value, single-pointer record arm. -/
+inductive Choice where
+  | callback (p : Callback)
+  | cell (r : Cell Callback)
+
+abbrev arg (v : Fin 2) := if v = 0 then Callback else Cell Callback
+
+instance : HasShape Choice := ⟨.union (.ofFin 2 ["callback", "cell"].get arg)
+  fun v => .single "arg" (arg v)⟩
+
+instance : Children Choice where
+  child v _ := by
+    change HasPointerInfo (arg v)
+    unfold arg
+    split <;> infer_instance
+  policy := .payloads
+
+example : (directPaths Choice).map (Path.ordinal Choice) = [(0, 0)] := by decide +kernel
+example : (indirectPaths Choice).map (Path.ordinal Choice) = [(1, 0)] := by decide +kernel
+example : (eitherPaths Choice).map (Path.ordinal Choice) = [(0, 0), (1, 0)] := by decide +kernel
+example : (eitherPaths Choice).Nodup := paths_nodup Choice _
+example : pointerInfo Choice = .indirect := by decide +kernel
+
+-- The same source fields need not occupy any storage in a tag-only representation.
+section Erasure
+
+local instance : Children Choice := { (inferInstance : Children Choice) with
+  policy := .tagOnly .free }
+
+example : eitherPaths Choice = [] := rfl
+example : PointerFree Choice := inferInstance
+
+end Erasure
+
+section Override
+
+local instance : Overrides (Cell Opaque) := ⟨fun _ _ => .direct, fun _ _ => .inl rfl⟩
+
+example : pointerInfo (Cell Opaque) = .indirect := by decide +kernel
+example : ¬Info.Refines .direct .free := by simp [Info.Refines]
+
+end Override
+
+section Conflict
+
+-- Matching the number of fields cannot hide a discrepancy with the chosen provider.
+local instance : Children (Cell UInt32) := ⟨fun _ _ => ⟨.direct⟩, .payloads⟩
+
+example : True := by
+  fail_if_success have _ : Full (Cell UInt32) CScalar := inferInstance
+  trivial
+
+end Conflict
+
 end Silmaril.PointerMeta.Examples
