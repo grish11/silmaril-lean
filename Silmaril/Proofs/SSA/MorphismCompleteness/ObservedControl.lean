@@ -47,11 +47,11 @@ theorem preserves {j : Judg model (Grades.blind model)} {d : Der specs (Grades.b
   | narrowEq _ ih | effEq _ ih => exact ih
   | orEq _ _ a b => exact fun γ p => p.elim (a γ) (b γ)
   | exEq _ ih =>
-    rintro γ ⟨x,p⟩
-    have h := ih (γ,x) p
+    rintro γ ⟨x, p⟩
+    have h := ih (γ, x) p
     rwa [see_wk, see_wk] at h
   | botEq => exact fun _ hp => hp.elim
-  | frameEq _ ih => exact fun γ ⟨_,_,p,_⟩ => ih γ p
+  | frameEq _ ih => exact fun γ ⟨_, _, p, _⟩ => ih γ p
   | reflLab => exact fun _ _ _ => rfl
   | symmLab _ ih => exact fun γ x p => (ih γ x p).symm
   | transLab _ _ a b => exact fun γ x p => (a γ x p).trans (b γ x p)
@@ -60,7 +60,7 @@ theorem preserves {j : Judg model (Grades.blind model)} {d : Der specs (Grades.b
   | frameEqLab _ ih =>
     intro γ x hp
     rw [LTyR.at_star] at hp
-    obtain ⟨_,_,p,_⟩ := hp
+    obtain ⟨_, _, p, _⟩ := hp
     exact ih γ x p
   | @effEqLab _ _ _ _ _ _ _ _ _ _ _ h _ ih =>
     intro γ x hp
@@ -69,10 +69,10 @@ theorem preserves {j : Judg model (Grades.blind model)} {d : Der specs (Grades.b
   | congFst _ ih => exact fun γ x => ih γ (.inl x)
   | congSnd _ ih => exact fun γ x => ih γ (.inr x)
   | congPair _ _ a b =>
-    rintro γ (x|y)
+    rintro γ (x | y)
     · exact a γ x
     · exact b γ y
-  | congLam _ ih => exact fun γ x => ih (γ,x)
+  | congLam _ ih => exact fun γ x => ih (γ, x)
   | @congFix _ _ _ _ _ _ _ _ _ _ _ _ dt _ _ a b =>
     exact cong_fix (eqLab_iff.mp (sound dt)).1 a b
   | @congSletLab _ _ _ _ _ _ _ _ _ _ _ _ ds _ _ a b =>
@@ -86,28 +86,28 @@ theorem preserves {j : Judg model (Grades.blind model)} {d : Der specs (Grades.b
   | @congLet _ _ _ _ _ v _ _ _ h _ _ ih =>
     intro γ p
     simp only [see, ← h γ]
-    exact ih (γ,model.val v γ) ⟨p,rfl⟩
+    exact ih (γ, model.val v γ) ⟨p, rfl⟩
   | @congLetpair _ _ _ _ _ _ v _ _ _ h _ _ ih =>
     intro γ p
     simp only [see, ← h γ]
-    exact ih ((γ,(model.val v γ).1),(model.val v γ).2) ⟨p,rfl⟩
+    exact ih ((γ, (model.val v γ).1), (model.val v γ).2) ⟨p, rfl⟩
   | @congOp _ _ _ _ _ _ _ _ _ _ h _ _ ih =>
-    rintro γ ⟨_,_,_,hf,_⟩
+    rintro γ ⟨_, _, _, hf, _⟩
     simp only [see, ← h γ]
-    exact Obs.bind_congr fun y _ => ih (γ,y) ⟨.unit,.unit,rfl,hf,trivial⟩
+    exact Obs.bind_congr fun y _ => ih (γ, y) ⟨.unit, .unit, rfl, hf, trivial⟩
   | @congCase _ _ _ _ _ _ v _ _ _ _ _ h _ _ _ _ a b =>
     intro γ p
     simp only [see, ← h γ]
     cases hv : model.val v γ with
-    | inl x => exact a (γ,x) ⟨p,hv⟩
-    | inr x => exact b (γ,x) ⟨p,hv⟩
+    | inl x => exact a (γ, x) ⟨p, hv⟩
+    | inr x => exact b (γ, x) ⟨p, hv⟩
   | @congSletReg _ _ _ _ _ _ _ _ r _ _ dr _ _ a b =>
     intro γ p
     simp only [see, ← b γ p]
     exact Obs.bind_congr fun y hy => a γ y
       (post ((eqReg_iff.mp (sound dr)).1 γ) p (((correct r γ).exits y).mp hy))
   | andBeta1 | andBeta2 => exact fun _ _ _ => rfl
-  | andEta => rintro γ (x|y) _ <;> rfl
+  | andEta => rintro γ (x | y) _ <;> rfl
   | topEta => exact fun _ x => x.elim
   | arrEta =>
     intro γ x _
@@ -124,7 +124,7 @@ theorem preserves {j : Judg model (Grades.blind model)} {d : Der specs (Grades.b
   | @zeroEta _ _ _ _ _ _ _ _ u => exact fun γ => (model.val u γ).elim
   | @rewrite _ _ _ _ _ _ _ _ _ _ h =>
     intro γ p
-    rw [see_one, see_one, h γ ⟨.unit,p⟩]
+    rw [see_one, see_one, h γ ⟨.unit, p⟩]
   | fixBeta => exact fun γ x _ => congrFun (beta γ _ _) x
   | fixNat => exact fun γ x _ => congrFun (natural γ _ _ _) x
   | fixDiag => exact fun γ x _ => congrFun (diagonal γ _ _) x

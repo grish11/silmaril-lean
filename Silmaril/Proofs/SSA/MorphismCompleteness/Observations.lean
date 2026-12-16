@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Proofs.SSA.MorphismCompleteness.Recurrence
 
-/-! Auxiliary graph arguments for Neel Krishnaswami's iteration rules. -/
+/-! Neel Krishnaswami's C3. Unfolding, naturality and the diagonal for finite divergence witnesses. -/
 
 @[expose] public section
 
@@ -53,14 +53,14 @@ theorem unroll : iter f x = (f x).bind (Sum.elim ret (iter f)) := by
   apply ext
   · intro y
     constructor
-    · rintro ⟨a,h,p⟩
-      rcases h.cases_head with rfl|⟨b,q,r⟩
-      · exact ⟨.inl y,p,rfl⟩
-      · exact ⟨.inr b,q,a,r,p⟩
-    · rintro ⟨y'|b,h,p⟩
-      · exact ⟨_,.refl, (show y' = y from p) ▸ h⟩
-      · obtain ⟨a,r,q⟩ := p
-        exact ⟨a,r.head h,q⟩
+    · rintro ⟨a, h, p⟩
+      rcases h.cases_head with rfl | ⟨b, q, r⟩
+      · exact ⟨.inl y, p, rfl⟩
+      · exact ⟨.inr b, q, a, r, p⟩
+    · rintro ⟨y'|b, h, p⟩
+      · exact ⟨_, .refl, (show y' = y from p) ▸ h⟩
+      · obtain ⟨a, r, q⟩ := p
+        exact ⟨a, r.head h, q⟩
   · change Regular _ _ _ ↔ _
     rw [Regular.unroll]
     simp [bind, back, ret, iter, Sum.exists]
@@ -80,17 +80,17 @@ theorem iter_congr {f g : X → Obs (Y ⊕ X)} {I : X → Prop} {x : X}
     have step (a b) (h : I a) (p : back f a b) : I b ∧ back g a b :=
       ⟨inv _ _ h p, by rwa [back, ← eq _ h]⟩
     constructor
-    · rintro y ⟨a,r,h⟩
+    · rintro y ⟨a, r, h⟩
       have m : Star (back g) x a := by
         clear h
         induction r with
         | refl => exact .refl
         | tail r e ih => exact ih.tail (step _ _ (star_inv inv hx r) e).2
-      exact ⟨a,m,by rwa [← eq _ (star_inv inv hx r)]⟩
+      exact ⟨a, m, by rwa [← eq _ (star_inv inv hx r)]⟩
     · exact Regular.restrict hx (fun a ha p => by rwa [← eq a ha]) step
   have a := move f g inv eq
   have b := move g f (fun u v h r => inv u v h (by rwa [back, eq u h])) (fun u h => (eq u h).symm)
-  exact ext (fun y => ⟨a.1 y,b.1 y⟩) ⟨a.2,b.2⟩
+  exact ext (fun y => ⟨a.1 y, b.1 y⟩) ⟨a.2, b.2⟩
 
 /-- Naturality pushes an exit continuation inside each round. -/
 def liftExit (g : Y → Obs Z) : Y ⊕ X → Obs (Z ⊕ X) :=
@@ -137,27 +137,27 @@ theorem diagonal (d : X → Obs ((Y ⊕ X) ⊕ X)) :
       | refl => exact .refl
       | tail _ e ih => exact ih.tail (.inl e)
     constructor
-    · rintro ⟨a,p,b,q,r⟩
+    · rintro ⟨a, p, b, q, r⟩
       have u : Star E x a := by
         clear q
         induction p with
         | refl => exact .refl
         | tail _ e ih =>
-          obtain ⟨c,u,v⟩ := e
+          obtain ⟨c, u, v⟩ := e
           exact (ih.trans (incl u)).tail (.inr v)
-      exact ⟨b,u.trans (incl q),r⟩
-    · rintro ⟨b,p,r⟩
+      exact ⟨b, u.trans (incl q), r⟩
+    · rintro ⟨b, p, r⟩
       have split : ∃ a, Star (back (iter d)) x a ∧ Star R a b := by
         clear r
         induction p with
-        | refl => exact ⟨x,.refl,.refl⟩
+        | refl => exact ⟨x, .refl, .refl⟩
         | tail _ e ih =>
-          obtain ⟨a,h,q⟩ := ih
+          obtain ⟨a, h, q⟩ := ih
           cases e with
-          | inl e => exact ⟨a,h,q.tail e⟩
-          | inr e => exact ⟨_,h.tail ⟨_,q,e⟩,.refl⟩
-      obtain ⟨a,u,v⟩ := split
-      exact ⟨a,u,b,v,r⟩
+          | inl e => exact ⟨a, h, q.tail e⟩
+          | inr e => exact ⟨_, h.tail ⟨_, q, e⟩, .refl⟩
+      obtain ⟨a, u, v⟩ := split
+      exact ⟨a, u, b, v, r⟩
   · simp only [iter, step, localD]
     exact Regular.diagonal
 

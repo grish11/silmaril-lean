@@ -30,23 +30,23 @@ private theorem finite_iff {X : Type} (F : X → X) (a : X) :
     Regular (fun x y => F x = y) (fun _ => False) a ↔
       (Set.range fun n => F^[n] a).Finite := by
   constructor
-  · rintro ⟨U,hu,hx,h⟩
+  · rintro ⟨U, hu, hx, h⟩
     apply hu.subset
-    rintro x ⟨n,rfl⟩
+    rintro x ⟨n, rfl⟩
     induction n with
     | zero => exact hx
     | succ n ih =>
-      obtain ⟨_,hm,rfl⟩ := (h _ ih).resolve_left id
+      obtain ⟨_, hm, rfl⟩ := (h _ ih).resolve_left id
       change F^[n.succ] a ∈ U
       rwa [Function.iterate_succ_apply']
   · intro hu
-    refine ⟨_,hu,⟨0,rfl⟩,?_⟩
-    rintro x ⟨n,rfl⟩
-    exact .inr ⟨_,⟨n+1,rfl⟩,(Function.iterate_succ_apply' ..).symm⟩
+    refine ⟨_, hu, ⟨0, rfl⟩, ?_⟩
+    rintro x ⟨n, rfl⟩
+    exact .inr ⟨_, ⟨n + 1, rfl⟩, (Function.iterate_succ_apply' ..).symm⟩
 
 private theorem update_iff :
     (see (realize model (update (l := l) f v)) γ).marked ↔ (orbit model f v γ).Finite := by
-  let F := fun a => model.val f (γ,a)
+  let F := fun a => model.val f (γ, a)
   let t : model.ty A → Obs (model.lab l ⊕ model.ty A) := fun a => Obs.ret (.inr (F a))
   have e : Obs.back t = fun a b => F a = b := by
     funext a b
@@ -61,8 +61,7 @@ private theorem loop_mark : (see (realize model (loop (l := l) w)) γ).marked :=
   let t : model.ty B → Obs (model.lab l ⊕ model.ty B) := fun a => Obs.ret (.inr a)
   change ((Obs.iter t (model.val w γ)).bind Obs.ret).marked
   rw [Obs.bind_ret]
-  exact ⟨{model.val w γ},Set.finite_singleton _,rfl,fun a h => .inr ⟨a,h,rfl⟩⟩
-
+  exact ⟨{model.val w γ}, Set.finite_singleton _, rfl, fun a h => .inr ⟨a, h, rfl⟩⟩
 
 /-- Every control equation between two such loops preserves finiteness
 of the orbit at each admitted environment. The types may differ. -/
@@ -83,7 +82,7 @@ theorem finite_of_control
 /-- At zero and successor the orbit is the entire infinite data sort. -/
 theorem growing_orbit : orbit model next start .unit = Set.univ := by
   have h (n : ℕ) :
-      (fun a => model.val next (.unit,a))^[n] (model.val start .unit) = Value.mk n := by
+      (fun a => model.val next (.unit, a))^[n] (model.val start .unit) = Value.mk n := by
     induction n with
     | zero => simp only [Function.iterate_zero_apply, start, Model.val.eq_2]
     | succ n ih =>
@@ -106,7 +105,7 @@ theorem not_control :
 context, no exits, no actions and trivial assertions. -/
 theorem not_C3At : ¬ (language sig).C3At [] .top world specs (blind model) := by
   intro h
-  exact not_control (h () growing stationary () ⟨trivial,trivial,trivial⟩
-    ⟨trivial,trivial,trivial⟩ Counter.valid)
+  exact not_control (h () growing stationary () ⟨trivial, trivial, trivial⟩
+    ⟨trivial, trivial, trivial⟩ Counter.valid)
 
 end Silmaril.SSA.MorphismCompleteness.Counter.Proofs

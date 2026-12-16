@@ -5,7 +5,7 @@ public import Silmaril.SSA.MorphismCompleteness.Orbit
 import Silmaril.Proofs.SSA.MorphismCompleteness.Separation
 
 /-!
-# All-partial C3 fails for the bare effect algebra
+# All-partial C3 fails for a bare effect algebra
 
 New results on Neel Krishnaswami's control rules in *ssa-v2* §6.4.
 See `NOTICES/KrishnaswamiSSA` and the guide
@@ -45,6 +45,14 @@ theorem finite_of_control
 /-- At zero and successor the orbit is the entire infinite data sort. -/
 theorem growing_orbit : orbit model next start .unit = Set.univ :=
   Proofs.growing_orbit
+
+/-- Both endpoints have the required independent typings, in fact
+at every grade of every effect algebra of this model. -/
+theorem typed (e : EffAlg model) (ε : e.E []) :
+    Der specs e (.reg .part .top (realize model growing) .top ε) ∧
+    Der specs e (.reg .part .top (realize model stationary) .top ε) :=
+  ⟨Grades.update_typed next start specs e .top .top ε,
+   (Der.fix (M := .arr .unit .top .one) .stoup (.snd .stoup)).app .unit (Fx.one_le _)⟩
 
 /-- Neither structural rules nor indirect uses of the fix rules can
 prove the closed equation in the blind algebra. -/

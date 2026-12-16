@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Proofs.SSA.MorphismCompleteness.Guard
 
-/-! Auxiliary graph arguments for Neel Krishnaswami's iteration rules. -/
+/-! Neel Krishnaswami's C3. The fix rules on terms, including the well-founded variant rule. -/
 
 @[expose] public section
 
@@ -50,7 +50,7 @@ theorem cong_fix {s' t'} (ht : TypLab (.prod K M) t M)
   simp only [see]
   rw [← Obs.iter_congr inv (he γ) hx]
   apply Obs.bind_congr
-  rintro y ⟨a,r,p⟩
+  rintro y ⟨a, r, p⟩
   exact hs γ y (lab_post ht (Obs.star_inv (I := I) inv hx r) p)
 
 theorem unique {O : sig.Ty} {V : LTyR model (O :: Γ) j} {u : RTm model Γ l (.lab j)}
@@ -59,18 +59,18 @@ theorem unique {O : sig.Ty} {V : LTyR model (O :: Γ) j} {u : RTm model Γ l (.l
     (hu : LabSame V.ex u (t.ssubst (.pair s u))) : LabSame V.ex u (.fix s t) := by
   intro γ x hx
   rw [LTyR.at_ex] at hx
-  obtain ⟨n,hn⟩ := hx
+  obtain ⟨n, hn⟩ := hx
   induction n using wf.induction generalizing x with
   | h n ih =>
-    have hm : PUnit.unit ∈ V.ex.at γ x := by rw [LTyR.at_ex]; exact ⟨n,hn⟩
+    have hm : PUnit.unit ∈ V.ex.at γ x := by rw [LTyR.at_ex]; exact ⟨n, hn⟩
     rw [hu γ x hm, beta γ s t, see_stoup, see_stoup]
     apply Obs.bind_congr
-    rintro (y|a) r
+    rintro (y | a) r
     · rfl
-    · have step : (see t.wk (γ,n) x).out (.inr a) := by rwa [see_wk]
-      have q : PUnit.unit ∈ (V.lower ρ e).at (γ,n) a := lab_post ht hn step
+    · have step : (see t.wk (γ, n) x).out (.inr a) := by rwa [see_wk]
+      have q : PUnit.unit ∈ (V.lower ρ e).at (γ, n) a := lab_post ht hn step
       rw [LTyR.at_lower] at q
-      obtain ⟨m,p,q⟩ := q
+      obtain ⟨m, p, q⟩ := q
       exact ih m p a q
 
 theorem sim {u : RTm model Γ (.prod k i) (.lab i)} {h : RTm model Γ i (.lab j)}

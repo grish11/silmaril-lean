@@ -4,7 +4,7 @@ public import Silmaril.Proofs.SSA.MorphismCompleteness.ObservedSquare
 public import Silmaril.Proofs.SSA.MorphismCompleteness.Correspondence
 public import Silmaril.Proofs.SSA.MorphismCompleteness.RigidLabels
 
-/-! Auxiliary graph arguments for Neel Krishnaswami's iteration rules. -/
+/-! Neel Krishnaswami's C3. Both simulation guards supply the size bounds and forward steps needed for cycle transport. -/
 
 @[expose] public section
 
@@ -78,13 +78,13 @@ private theorem no_div (dh : Der specs (Grades.blind model) (.lab .tot (M'.set .
   have dl := (e.2 nf).2.mpr dr
   rw [left, RTm.den_sim_left] at dl
   have hr := (lab_out.mp r).choose_spec
-  rcases Machine.Diverges.of_bind equiv ((label_sup t γ).apply a) dl ∅ with bad|⟨_,z,_,s,_,bad⟩
-  · rcases one.2 with ⟨_,no⟩|⟨_,_,no,_⟩
-    · exact no _ ⟨_,_,_,hr,rfl⟩
+  rcases Machine.Diverges.of_bind equiv ((label_sup t γ).apply a) dl ∅ with bad | ⟨_, z, _, s, _, bad⟩
+  · rcases one.2 with ⟨_, no⟩ | ⟨_, _, no, _⟩
+    · exact no _ ⟨_, _, _, hr, rfl⟩
     · exact no bad
   · have e : z = .inr c := same_value (one.exits_eq s hr)
     subst z
-    rcases Machine.Diverges.of_bind equiv ((label_sup h γ).apply c) bad ∅ with bad|⟨_,_,_,_,_,bad⟩
+    rcases Machine.Diverges.of_bind equiv ((label_sup h γ).apply c) bad ∅ with bad | ⟨_, _, _, _, _, bad⟩
     · exact (((validLab_one_iff.mp (sound dh) γ c).1.2 _ hc .unit .unit trivial).1) bad
     · exact model.M.not_diverges_ret bad
 
@@ -100,34 +100,34 @@ theorem guarded {a} (ha : PUnit.unit ∈ M.at γ a) :
   have med {a b} (ia : I a) (p : (see h γ a).out b) : PUnit.unit ∈ M'.at γ b :=
     post (hh γ a).triple ia (lab_out.mp p)
   have total (a) (ia : I a) : ∃ b, (see h γ a).out b := by
-    obtain ⟨b,p⟩ := total_return dh ia
-    exact ⟨b,lab_out.mpr p⟩
+    obtain ⟨b, p⟩ := total_return dh ia
+    exact ⟨b, lab_out.mpr p⟩
   have none (a) (ia : I a) : ¬ (see h γ a).marked :=
     fun p => ((hh γ a).1.2 _ ia .unit .unit trivial).1 ((correct h γ a).diverges p)
   have s := observed_square (γ := γ) eq
   apply s.iterate ha inv (size j.erase) (size i.erase) (finite_size _) (finite_size _) total none
   · intro a b c ia p r
     have ic := inv a c ia r
-    rcases guard with det|⟨det,nb⟩
-    · obtain ⟨d,q⟩ := total c ic
-      obtain ⟨b',p',u'⟩ := (s.step ia d).mp ⟨c,r,q⟩
+    rcases guard with det | ⟨det, nb⟩
+    · obtain ⟨d, q⟩ := total c ic
+      obtain ⟨b', p', u'⟩ := (s.step ia d).mp ⟨c, r, q⟩
       have o := (hh γ a).2.2.1 det _ ia .unit .unit trivial
       obtain rfl := unique_out o p' p
-      exact ⟨d,u',q⟩
+      exact ⟨d, u', q⟩
     · have o := (ht γ a).2.2.1 det _ ia .unit .unit trivial
       have n := (hu γ b).2.2.2 nb _ (med ia p) .unit .unit trivial
-      obtain ⟨_,_,y,_,q,_⟩ := n.2.1.resolve_left (no_div dh sq ia ic o r p)
-      have ret : (see u γ b).out y := lab_out.mpr ⟨_,q⟩
+      obtain ⟨_, _, y, _, q, _⟩ := n.2.1.resolve_left (no_div dh sq ia ic o r p)
+      have ret : (see u γ b).out y := lab_out.mpr ⟨_, q⟩
       cases y with
       | inl y =>
-        have exit := (s.exit ia y).mpr ⟨b,p,ret⟩
+        have exit := (s.exit ia y).mpr ⟨b, p, ret⟩
         exact (Sum.inl_ne_inr (unique_out o exit r)).elim
       | inr d =>
-        obtain ⟨v,r',p'⟩ := (s.step ia d).mpr ⟨b,p,ret⟩
+        obtain ⟨v, r', p'⟩ := (s.step ia d).mpr ⟨b, p, ret⟩
         obtain rfl := Sum.inr.inj (unique_out o r' r)
-        exact ⟨d,ret,p'⟩
+        exact ⟨d, ret, p'⟩
   · intro a b c d ia p r v q
-    rcases guard with det|⟨det,nb⟩
+    rcases guard with det | ⟨det, nb⟩
     · exact .inl (size_eq dh (π := .det) det (inv _ _ ia r) q).symm
     · exact .inr ⟨size_eq dt (π := .det) det ia r, size_eq du (π := .nb) nb (med ia p) v⟩
 

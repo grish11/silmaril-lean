@@ -33,7 +33,7 @@ noncomputable def see : {Γ : Ctx sig} → {l : sig.LTy} → {p : sig.CTy} →
   | _, _, _, .fix s t, γ => fun x => (Obs.iter (see t γ) x).bind (see s γ)
   | _, _, _, .app t v, γ => see t γ (model.val v γ)
   | _, _, _, .let_ v r, γ => see r (γ, model.val v γ)
-  | _, _, _, .op f v r, γ => (atom (model.act f (model.val v γ))).bind fun a => see r (γ,a)
+  | _, _, _, .op f v r, γ => (atom (model.act f (model.val v γ))).bind fun a => see r (γ, a)
   | _, _, _, .letpair v r, γ => see r ((γ, (model.val v γ).1), (model.val v γ).2)
   | _, _, _, .case v r s, γ => match model.val v γ with
     | .inl a => see r (γ, a)
@@ -41,12 +41,12 @@ noncomputable def see : {Γ : Ctx sig} → {l : sig.LTy} → {p : sig.CTy} →
   | _, _, _, .abort v, γ => (model.val v γ).elim
   | _, _, .lab _, .slet t u, γ => fun x => (see u γ x).bind (see t γ)
   | _, _, .reg, .slet t u, γ => (see u γ).bind (see t γ)
-  | _, _, _, .inhale A P r, γ => (atom (model.inhale A (P.fam γ))).bind fun a => see r (γ,a)
-  | _, _, _, .exhale A P r, γ => (atom (model.exhale A (P.fam γ))).bind fun a => see r (γ,a)
-  | _, _, _, .observe A P r, γ => (atom (model.observe A (P.fam γ))).bind fun a => see r (γ,a)
-  | _, _, _, .new r, γ => (atom model.new).bind fun a => see r (γ,model.ofName a)
+  | _, _, _, .inhale A P r, γ => (atom (model.inhale A (P.fam γ))).bind fun a => see r (γ, a)
+  | _, _, _, .exhale A P r, γ => (atom (model.exhale A (P.fam γ))).bind fun a => see r (γ, a)
+  | _, _, _, .observe A P r, γ => (atom (model.observe A (P.fam γ))).bind fun a => see r (γ, a)
+  | _, _, _, .new r, γ => (atom model.new).bind fun a => see r (γ, model.ofName a)
   | _, _, _, .par r s u, γ =>
-    (atom (model.sch.inter (r.den γ) (s.den γ))).bind fun p => see u ((γ,p.1),p.2)
+    (atom (model.sch.inter (r.den γ) (s.den γ))).bind fun p => see u ((γ, p.1), p.2)
 
 variable {Γ Δ : Ctx sig} {l k : sig.LTy} {p : sig.CTy} {A B : sig.Ty}
 
@@ -65,7 +65,7 @@ theorem see_subst (t : RTm model Γ l p) (σ : Subst Γ Δ) (γ : model.env Δ) 
   all_goals simp -index only [Model.substEnv_lift]
 
 theorem see_wk (t : RTm model Γ l p) (γ : model.env Γ) (a : model.ty A) :
-    see (t.wk (A := A)) (γ,a) = see t γ := by
+    see (t.wk (A := A)) (γ, a) = see t γ := by
   rw [RTm.wk, see_ren, Model.renEnv_wk]
 
 theorem see_one (t : RTm model (A :: Γ) l p) (v : Tm sig .pure Γ A) (γ : model.env Γ) :
@@ -91,7 +91,7 @@ theorem see_stoup (t : RTm model Γ k p) (s : RTm model Γ l (.lab k)) (γ : mod
   case slet t u a b => cases ‹sig.CTy› <;> simp only [RTm.ssubst, see, compose, a, Obs.assoc]
   case «case» v t u a b =>
     simp only [RTm.ssubst, see, compose]
-    cases model.val v γ <;> simp only [a,b,compose] <;> simp -index only [see_wk]
+    cases model.val v γ <;> simp only [a, b, compose] <;> simp -index only [see_wk]
   all_goals simp only [RTm.ssubst, see, compose, *, Obs.ret_bind, Obs.assoc]
   all_goals simp -index only [see_wk]
 

@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Proofs.SSA.MorphismCompleteness.Observations
 
-/-! Auxiliary graph arguments for Neel Krishnaswami's iteration rules. -/
+/-! Neel Krishnaswami's C3. Pulling back finite divergence witnesses along a relation with bounded fibers. -/
 
 @[expose] public section
 
@@ -22,19 +22,19 @@ with the new vertex. Thus only finitely many sizes can occur. -/
 theorem lift_cycle (f : X → ℕ) (g : Z → ℕ) (fin : ∀ n, {a | g a ≤ n}.Finite)
     (step : ∀ a b c, H a b → R a c → ∃ d, S b d ∧ H c d ∧ (g d = g b ∨ g d = f c))
     (h : H x z) (r : Regular R (fun _ => False) x) : Regular S Q z := by
-  obtain ⟨U,hu,hx,ok⟩ := r
+  obtain ⟨U, hu, hx, ok⟩ := r
   let N := insert (g z) (f '' U)
   have hn : N.Finite := (hu.image f).insert _
   let V := {b | g b ∈ N ∧ ∃ a ∈ U, H a b}
   have hv : V.Finite := by
     apply (Set.Finite.biUnion hn (fun n _ => fin n)).subset
-    exact fun b hb => Set.mem_iUnion₂.mpr ⟨g b,hb.1,Nat.le_refl (g b)⟩
-  refine ⟨V,hv,⟨.inl rfl,x,hx,h⟩,?_⟩
-  rintro b ⟨n,a,ha,hab⟩
-  obtain ⟨c,hc,p⟩ := (ok a ha).resolve_left id
-  obtain ⟨d,q,hcd,e|e⟩ := step a b c hab p
-  · exact .inr ⟨d,⟨e.symm ▸ n,c,hc,hcd⟩,q⟩
-  · exact .inr ⟨d,⟨.inr ⟨c,hc,e.symm⟩,c,hc,hcd⟩,q⟩
+    exact fun b hb => Set.mem_iUnion₂.mpr ⟨g b, hb.1, Nat.le_refl (g b)⟩
+  refine ⟨V, hv, ⟨.inl rfl, x, hx, h⟩, ?_⟩
+  rintro b ⟨n, a, ha, hab⟩
+  obtain ⟨c, hc, p⟩ := (ok a ha).resolve_left id
+  obtain ⟨d, q, hcd, e | e⟩ := step a b c hab p
+  · exact .inr ⟨d, ⟨e.symm ▸ n, c, hc, hcd⟩, q⟩
+  · exact .inr ⟨d, ⟨.inr ⟨c, hc, e.symm⟩, c, hc, hcd⟩, q⟩
 
 /-- The forward path to a local mark is reconstructed backwards:
 the square need only produce *some* related intermediate output. -/
@@ -49,36 +49,36 @@ theorem transport {I : X → Prop} (f : X → ℕ) (g : Z → ℕ)
     (hx : I x) : Regular R P x ↔ ∃ z, H x z ∧ Regular S Q z := by
   constructor
   · intro h
-    rcases cases.mp h with cycle|⟨a,p,ha⟩
-    · obtain ⟨b,hb⟩ := total x hx
-      refine ⟨b,hb,lift_cycle (H := fun a b => I a ∧ H a b) f g fz ?_ ⟨hx,hb⟩ cycle⟩
-      rintro a b c ⟨i,m⟩ r
-      obtain ⟨d,s,n⟩ := forward a b c i m r
-      rcases cap _ _ _ _ i m r s n with e|e
-      · exact ⟨d,s,⟨inv _ _ i r,n⟩,.inr e.symm⟩
-      · exact ⟨d,s,⟨inv _ _ i r,n⟩,.inl e.2⟩
+    rcases cases.mp h with cycle | ⟨a, p, ha⟩
+    · obtain ⟨b, hb⟩ := total x hx
+      refine ⟨b, hb, lift_cycle (H := fun a b => I a ∧ H a b) f g fz ?_ ⟨hx, hb⟩ cycle⟩
+      rintro a b c ⟨i, m⟩ r
+      obtain ⟨d, s, n⟩ := forward a b c i m r
+      rcases cap _ _ _ _ i m r s n with e | e
+      · exact ⟨d, s, ⟨inv _ _ i r, n⟩, .inr e.symm⟩
+      · exact ⟨d, s, ⟨inv _ _ i r, n⟩, .inl e.2⟩
     · clear h
       induction p using Relation.ReflTransGen.head_induction_on with
       | refl =>
-        obtain ⟨b,m,q⟩ := (loc _ hx).mp ha
-        exact ⟨b,m,here q⟩
+        obtain ⟨b, m, q⟩ := (loc _ hx).mp ha
+        exact ⟨b, m, here q⟩
       | head r _ ih =>
-        obtain ⟨d,n,q⟩ := ih (inv _ _ hx r)
-        obtain ⟨b,m,s⟩ := (square _ _ hx).mp ⟨_,r,n⟩
-        exact ⟨b,m,head s q⟩
-  · rintro ⟨b,m,h⟩
-    rcases cases.mp h with cycle|⟨d,p,hd⟩
-    · refine lift_cycle (H := fun b a => I a ∧ H a b) g f fx ?_ ⟨hx,m⟩ cycle
-      rintro b a d ⟨i,n⟩ s
-      obtain ⟨c,r,m⟩ := (square _ _ i).mpr ⟨b,n,s⟩
-      rcases cap _ _ _ _ i n r s m with e|e
-      · exact ⟨c,r,⟨inv _ _ i r,m⟩,.inr e⟩
-      · exact ⟨c,r,⟨inv _ _ i r,m⟩,.inl e.1⟩
+        obtain ⟨d, n, q⟩ := ih (inv _ _ hx r)
+        obtain ⟨b, m, s⟩ := (square _ _ hx).mp ⟨_, r, n⟩
+        exact ⟨b, m, head s q⟩
+  · rintro ⟨b, m, h⟩
+    rcases cases.mp h with cycle | ⟨d, p, hd⟩
+    · refine lift_cycle (H := fun b a => I a ∧ H a b) g f fx ?_ ⟨hx, m⟩ cycle
+      rintro b a d ⟨i, n⟩ s
+      obtain ⟨c, r, m⟩ := (square _ _ i).mpr ⟨b, n, s⟩
+      rcases cap _ _ _ _ i n r s m with e | e
+      · exact ⟨c, r, ⟨inv _ _ i r, m⟩, .inr e⟩
+      · exact ⟨c, r, ⟨inv _ _ i r, m⟩, .inl e.1⟩
     · clear h
       induction p using Relation.ReflTransGen.head_induction_on generalizing x with
-      | refl => exact here ((loc _ hx).mpr ⟨_,m,hd⟩)
+      | refl => exact here ((loc _ hx).mpr ⟨_, m, hd⟩)
       | head s _ ih =>
-        obtain ⟨c,r,n⟩ := (square _ _ hx).mpr ⟨_,m,s⟩
+        obtain ⟨c, r, n⟩ := (square _ _ hx).mpr ⟨_, m, s⟩
         exact head r (ih (inv _ _ hx r) n)
 
 end Regular

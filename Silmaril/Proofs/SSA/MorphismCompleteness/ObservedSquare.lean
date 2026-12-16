@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Proofs.SSA.MorphismCompleteness.CycleTransport
 
-/-! Auxiliary graph arguments for Neel Krishnaswami's iteration rules. -/
+/-! Neel Krishnaswami's C3. Transport of marked divergence and finite returns from a commuting square. -/
 
 @[expose] public section
 
@@ -40,27 +40,27 @@ theorem Square.local_mark (none : ∀ a, I a → ¬ (h a).marked) :
     (f a).marked ↔ ∃ b, (h a).out b ∧ (g b).marked := by
   have e := congrArg marked (sq a ha)
   have no : ¬ ∃ c, (f a).out (.inr c) ∧ (h c).marked :=
-    fun ⟨c,r,m⟩ => none c (inv _ _ ha r) m
+    fun ⟨c, r, m⟩ => none c (inv _ _ ha r) m
   simpa [bind, hat, ret, Sum.exists, no, none a ha] using iff_of_eq e
 
 theorem Square.returns (y : Y) : (iter f a).out y ↔ ((h a).bind (iter g)).out y := by
   constructor
-  · rintro ⟨c,p,q⟩
+  · rintro ⟨c, p, q⟩
     induction p using Relation.ReflTransGen.head_induction_on with
     | refl =>
-      obtain ⟨b,m,s⟩ := (sq.exit ha y).mp q
-      exact ⟨b,m,b,.refl,s⟩
+      obtain ⟨b, m, s⟩ := (sq.exit ha y).mp q
+      exact ⟨b, m, b, .refl, s⟩
     | head r _ ih =>
-      obtain ⟨d,n,b,v,s⟩ := ih (inv _ _ ha r)
-      obtain ⟨z,m,u⟩ := (sq.step ha d).mp ⟨_,r,n⟩
-      exact ⟨z,m,b,v.head u,s⟩
-  · rintro ⟨b,m,d,p,s⟩
+      obtain ⟨d, n, b, v, s⟩ := ih (inv _ _ ha r)
+      obtain ⟨z, m, u⟩ := (sq.step ha d).mp ⟨_, r, n⟩
+      exact ⟨z, m, b, v.head u, s⟩
+  · rintro ⟨b, m, d, p, s⟩
     induction p using Relation.ReflTransGen.head_induction_on generalizing a with
-    | refl => exact ⟨_,.refl,(sq.exit ha y).mpr ⟨_,m,s⟩⟩
+    | refl => exact ⟨_, .refl, (sq.exit ha y).mpr ⟨_, m, s⟩⟩
     | head r _ ih =>
-      obtain ⟨c,u,n⟩ := (sq.step ha _).mpr ⟨_,m,r⟩
-      obtain ⟨x,v,q⟩ := ih (inv _ _ ha u) n
-      exact ⟨x,v.head u,q⟩
+      obtain ⟨c, u, n⟩ := (sq.step ha _).mpr ⟨_, m, r⟩
+      obtain ⟨x, v, q⟩ := ih (inv _ _ ha u) n
+      exact ⟨x, v.head u, q⟩
 
 theorem Square.iterate (sizeX : X → ℕ) (sizeZ : Z → ℕ)
     (fx : ∀ n, {a | sizeX a ≤ n}.Finite) (fz : ∀ n, {b | sizeZ b ≤ n}.Finite)
