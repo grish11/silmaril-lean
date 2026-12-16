@@ -58,7 +58,7 @@ theorem reset_thr : (reset 𝔸).Thr :=
 
 theorem release_thr : (release 𝔸).Thr := RTm.Wf.thr Std.localAct trivial
 
-private theorem reset_typed : ∃ ε, Der (specs 𝔸) (observationEffects (model 𝔸))
+theorem reset_typed : ∃ ε, Der (specs 𝔸) (observationEffects (model 𝔸))
     (.reg .part (.arr .unit (alternatives 𝔸).wk Fx.one) (reset 𝔸) (first 𝔸) ε) := by
   let sg := specs 𝔸
   let E := observationEffects (model 𝔸)
@@ -74,7 +74,7 @@ private theorem reset_typed : ∃ ε, Der (specs 𝔸) (observationEffects (mode
   apply Der.conseq (Der.exhale .unit determinate inhale)
   exact fun _ h hh => ⟨h, emp, Or.inl hh, rfl, join_emp h⟩
 
-private theorem release_typed : ∃ ε, Der (specs 𝔸) (observationEffects (model 𝔸))
+theorem release_typed : ∃ ε, Der (specs 𝔸) (observationEffects (model 𝔸))
     (.reg .part (.arr .unit .emp Fx.one) (release 𝔸) (ptAny (.var .z)) ε) := by
   let E := observationEffects (model 𝔸)
   let L : LTyR (model 𝔸) context (.arr .unit) := .arr .unit .emp Fx.one
