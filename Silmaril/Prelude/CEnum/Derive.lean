@@ -99,6 +99,20 @@ private def casesFn (name : Name) (level : Level) (motive : Expr) (branches : Ar
 private def reflexive (ty : Expr) : MetaM Expr :=
   withLocalDeclD `x ty fun x => do mkLambdaFVars #[x] (← mkEqRefl x)
 
+/-- Retain the nominal tag as the semantic index. Only the nullary carrier
+gets these names, leaving a payload source's union declarations independent. -/
+private def finiteInstance (tag : Name) : MetaM Unit := do
+  let ty := mkConst tag
+  let inv ← reflexive ty
+  let finite ← mkAppOptM ``Finite.mk
+    #[some ty, none, none, none, some (mkApp (mkConst ``id [1]) ty), some inv, some inv]
+  install (tag ++ `instFinite) finite
+  for (suffix, value) in [(`VariantTag, ty), (`VariantFamily, mkApp (mkConst ``Variants) ty)] do
+    let name := tag ++ suffix
+    addAndCompile (.defnDecl { name, type := mkSort 1, value, levelParams := [],
+                               safety := .safe, hints := .abbrev })
+    setReducibleAttribute name
+
 /-- Use declaration order for both directions. The kernel checks the
 inverse laws independently of the integer table and its numeric order. -/
 private def ordinalInstance (tag : Name) (ctors : List Name) (tags : List Expr) : MetaM Unit := do
@@ -194,6 +208,7 @@ private def generate (name : Name) (stx : Syntax) : MetaM Unit := do
   let tags := (← getConstInfoInduct tag).ctors.map (mkConst ·)
   tableInstance tag kind tags values width (!stx[5].isNone)
   ordinalInstance tag ctors tags
+  finiteInstance tag
   if payload then
     -- A private instance is opaque to the compiler's exported view. Inline
     -- the table so both views reduce the equality arguments to the same tag.
