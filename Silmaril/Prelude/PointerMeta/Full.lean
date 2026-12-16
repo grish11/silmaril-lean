@@ -49,14 +49,32 @@ theorem Agrees.field {b : Binding (shapeOf T) t} {r : b.Providers p} (h : Agrees
   dsimp only at hv; rw [Slots.from_to] at hv
   simpa only [Slots.from_to] using hv (((shapeOf T).fields v).toFin i)
 
-class Full (T : Type) (ι : outParam Type)
-    [HasShape T] [HasLayout T] [HasLayoutTree T ι] [HasBinding T ι] [a : CTypeLike T ι]
-    [Leaves ι] [Children T] [Overrides T] [HasPointerInfo T] : Prop where
-  agrees : Agrees T (bindingOf T) a.providers
+section Default
 
-class FullIn {A : Type} (abi : A) (T : Type) (ι : outParam Type)
-    [HasShape T] [HasLayoutIn abi T] [HasLayoutTreeIn abi T ι] [HasBindingIn abi T ι]
-    [a : CTypeLikeIn abi T ι] [Leaves ι] [Children T] [Overrides T] [HasPointerInfo T] : Prop where
-  agrees : Agrees T (bindingIn abi T) a.providers
+variable (ι : Type) [Leaves ι] [HasLayout T] [HasLayoutTree T ι] [HasBinding T ι]
+  [a : CTypeLike T ι]
 
+abbrev Full := Check (Agrees T (bindingOf T) a.providers)
+
+theorem Full.agrees [h : Full T ι] : Agrees T (bindingOf T) a.providers := Check.proof h
+
+theorem Full.ofAgrees (h : Agrees T (bindingOf T) a.providers) : Full T ι := Check.ofProof h
+
+end Default
+
+section Explicit
+
+variable {A : Type} (abi : A) (X ι : Type) [HasShape X] [HasLayoutIn abi X]
+  [HasLayoutTreeIn abi X ι] [HasBindingIn abi X ι] [a : CTypeLikeIn abi X ι]
+  [Leaves ι] [Children X] [Overrides X] [HasPointerInfo X]
+
+abbrev FullIn := Check (Agrees X (bindingIn abi X) a.providers)
+
+theorem FullIn.agrees [h : FullIn abi X ι] : Agrees X (bindingIn abi X) a.providers :=
+  Check.proof h
+
+theorem FullIn.ofAgrees (h : Agrees X (bindingIn abi X) a.providers) : FullIn abi X ι :=
+  Check.ofProof h
+
+end Explicit
 end Silmaril.PointerMeta

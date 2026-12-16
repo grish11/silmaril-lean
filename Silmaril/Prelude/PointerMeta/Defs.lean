@@ -57,6 +57,23 @@ def summary : Info :=
   else .unknown
 
 end Fields
+
+/-- Instance search proposes true. The result must unify with the actual
+decision in Check before a proof of the query can be recovered. -/
+class CheckResult (query : Prop) (result : outParam Bool) : Prop where
+  success : result = true
+
+instance (priority := low) (query : Prop) : CheckResult query true := ⟨rfl⟩
+
+abbrev Check (query : Prop) [Decidable query] := CheckResult query (decide query)
+
+theorem Check.proof {q : Prop} [Decidable q] (h : Check q) : q := of_decide_eq_true h.success
+
+theorem Check.ofProof {q : Prop} [Decidable q] (h : q) : Check q := ⟨decide_eq_true h⟩
+
+instance (q : Prop) [Decidable q] : Decidable (Check q) :=
+  decidable_of_iff q ⟨Check.ofProof, Check.proof⟩
+
 end PointerMeta
 
 universe u
@@ -68,7 +85,13 @@ class HasPointerInfo (T : Type u) where
 abbrev pointerInfo (T : Type u) [HasPointerInfo T] := HasPointerInfo.info T
 
 /-- Positive evidence is required. Failure to find metadata is never evidence. -/
-abbrev PointerFree (T : Type u) [HasPointerInfo T] : Prop := pointerInfo T = .free
+abbrev PointerFree (T : Type u) [HasPointerInfo T] := PointerMeta.Check (pointerInfo T = .free)
+
+theorem PointerFree.free (T : Type u) [HasPointerInfo T] [h : PointerFree T] :
+    pointerInfo T = .free := PointerMeta.Check.proof h
+
+theorem PointerFree.ofFree (T : Type u) [HasPointerInfo T] (h : pointerInfo T = .free) :
+    PointerFree T := PointerMeta.Check.ofProof h
 
 /-- Discharge a closed pointer-freedom query by kernel reduction. -/
 theorem pointerFree (T : Type u) [HasPointerInfo T] (h : PointerFree T := by decide +kernel) :
