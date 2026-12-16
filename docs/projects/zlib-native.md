@@ -69,6 +69,12 @@ search reuse a checked proof for each large record at an abstract ABI.
 Each proof uses Lean's `mkDecideProof` to construct a term that the
 kernel checks with the ABI still a parameter. This agreement concerns
 pointer classification. Carrier widths require separate ABI evidence.
+The [single-import checks](../../Silmaril/Formats/Compression/Zlib/Native/V1_4/Linux64/Checks.lean)
+use only the versioned theorem header. They check both callback pointer
+widths through `target`, infer `FullIn` for `inflate_mode` at an arbitrary
+aligned ABI, and prove that classifying the enum as a direct pointer
+breaks agreement on Linux x86-64. The enum uses the shared proof for
+its stored code and needs no zlib-specific instance.
 
 All 43 typedefs are included, counting aliases for records and enums.
 In addition to the public `zlib.h` declarations, `zconf.h` supplies the

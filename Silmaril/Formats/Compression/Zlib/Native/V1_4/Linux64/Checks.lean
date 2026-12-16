@@ -11,3 +11,12 @@ example : PointerIn target gz_statep := inferInstance
 example : PointerIn target alloc_func := inferInstance
 example : PointerIn target compress_func := inferInstance
 example : PointerMeta.FullIn target inflate_state ScalarABI.CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
+    PointerMeta.FullIn abi inflate_mode ScalarABI.CScalar := inferInstance
+
+section
+local instance : HasPointerInfo inflate_mode := ⟨.direct⟩
+
+example : ¬ PointerMeta.FullIn target inflate_mode ScalarABI.CScalar := by decide +kernel
+#check_failure (inferInstance : PointerMeta.FullIn target inflate_mode ScalarABI.CScalar)
+end
