@@ -16,7 +16,6 @@ private inductive Reading
 private instance : Family Reading := ⟨Fin 2, fun _ => UInt32⟩
 private instance : Ordered Reading := ⟨2, id, id, fun _ => rfl, fun _ => rfl⟩
 private instance : Labels Reading := ⟨fun t => if t.val = 0 then some "minimum" else none⟩
-private instance : DecidableEq (Tag Reading) := inferInstanceAs (DecidableEq (Fin 2))
 private instance : FieldLayouts abi Reading := ⟨fun _ => inferInstanceAs (HasLayoutIn abi UInt32)⟩
 private instance : FieldTrees abi Reading CScalar := ⟨fun _ => inferInstanceAs (HasLayoutTreeIn abi UInt32 CScalar)⟩
 private abbrev U := CUnion abi Reading
