@@ -26,5 +26,11 @@ def middle : Msg 1 Bool := ⟨0, false, 0, fun _ => 1⟩
 
 noncomputable def filled : Mem 1 Bool := extend (RADKL.Boundary.pair 1) middle
 
+/-- The later true message arrives between the store and the load. -/
+noncomputable def interrupted : Trace 1 Bool :=
+  ⟨RADKL.Boundary.old.view,
+    [(RADKL.Boundary.initial, extend RADKL.Boundary.initial middle), (filled, filled)],
+    (RADKL.Boundary.recent 1).view⟩
+
 end Boundary
 end SSA.RARelease.Sequence
