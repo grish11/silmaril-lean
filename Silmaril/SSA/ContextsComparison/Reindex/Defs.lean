@@ -16,6 +16,27 @@ namespace SSA.ContextsComparison.Reindex
 open Nom Ref SepAlg SSA.Std Observed
 open scoped ProdAlg
 
+section Prefix
+
+variable {A : Type} [DecidableEq A] [Infinite A] {S : Sig} {W : Type} [NomSepAlg A W]
+  {I : Model A S W} {T : ThrModel I} {G : Ctx S} {B : S.Ty} {l : S.LTy}
+
+/-- Bind a region exit `z` and call the pinned hole at the extended
+environment. The code chooses the token from the result alone. -/
+noncomputable def tail (c : CTm T G (.arr B) .reg) (γ : I.env G) (o : I.ty B → Obs)
+    (r : Pool.Fill A I.sig T.Fml (regHoles I (B :: G) l)) : T.Tr (I.lab l) :=
+  Tree.bind (c.den γ) fun z => r .unit ((γ, z), o z)
+
+/-- On each specified exit of the prefix, split off an admissible hole
+input. The split may depend on the part, but the token is fixed by the
+result. Every framed return must satisfy the surrounding label. -/
+def TailPre (K : LTyR T.parts (B :: G) l) (P : CAssn T (B :: G)) (J : LTyR T.parts G (.arr B))
+    (L : LTyR T.parts G l) (γ : I.env G) (o : Obs) (token : I.ty B → Obs) : Prop :=
+  ∀ z p, (z, p) ∈ postD J γ o → ∃ x f, Join x f p ∧ (x, token z) ∈ P.sat (γ, z) ∧
+    ∀ E, Machine.framePostD (fun _ => postD K (γ, z) (token z)) f E ⊆ postD L γ o
+
+end Prefix
+
 variable {A : Type} [DecidableEq A] [Infinite A] {G : Ctx sig} {k : sig.LTy}
 
 /-- An equivariant way of choosing a call's obligation from its arguments

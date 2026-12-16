@@ -4,6 +4,7 @@ public import Silmaril.SSA.ContextsComparison.Reindex.Defs
 import Silmaril.Proofs.SSA.ContextsComparison.Reindex.Inline
 import Silmaril.Proofs.SSA.ContextsComparison.Reindex.Cells
 import Silmaril.Proofs.SSA.ContextsComparison.Reindex.Test
+import Silmaril.Proofs.SSA.ContextsComparison.Reindex.Tail
 
 /-!
 # Translating safe contexts at the original SSA hole types
@@ -119,6 +120,46 @@ theorem Accepts.represents {H : Ctx sig} {l : sig.LTy} {δ : (model A).env H} {o
   Proofs.represents hb rep hu
 
 end Contracts
+
+section Prefix
+
+variable {A : Type} [DecidableEq A] [Infinite A] {S : Sig} {W : Type} [NomSepAlg A W]
+  {I : Model A S W} {T : ThrModel I} {G : Ctx S} {B : S.Ty} {l : S.LTy}
+  {K : LTyR T.parts (B :: G) l} {P : CAssn T (B :: G)} {J : LTyR T.parts G (.arr B)}
+  {L : LTyR T.parts G l} {γ : I.env G} {o : Obs} {token : I.ty B → Obs}
+  {D : Finset A} {c : CTm T G (.arr B) .reg}
+
+/-- Certificate for a typed prefix followed by a single framed call. -/
+theorem tail_holed (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 A W)
+    (hg : supp γ ⊆ D) (ht : FunSupports (↑D : Set A) token) (pre : TailPre K P J L γ o token)
+    {p : Part A W T.Fml} (hp : supp p ⊆ D) (hc : SafeAt J γ D (c.den γ) (p, o)) :
+    Pool.Holed I.Mt T.sem (regTy K P) (tail c γ token) (fun _ => postD L γ o) (fun _ => ∅) D p :=
+  Proofs.tail_holed hE hW hg ht pre hp hc
+
+/-- A typed prefix and a token determined by its result suffice for stoup binding. -/
+theorem tail_represents (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 A W)
+    (hg : supp γ ⊆ D) (ht : FunSupports (↑D : Set A) token) (pre : TailPre K P J L γ o token)
+    {F : CAssn T G} {u : W} (hu : supp u ⊆ D) (hm : ((u, emp), o) ∈ F.sat γ)
+    (hc : CValidReg J c F) :
+    Represents K P (.sletL (.lam .hole) c) L γ o D u (tail c γ token) :=
+  Proofs.tail_represents hE hW hg ht pre hu hm hc
+
+end Prefix
+
+local instance tailPart : SepAlg (Part ℤ (Heap ℤ) T.Fml) :=
+  (inferInstance : NomSepAlg ℤ (Part ℤ (Heap ℤ) T.Fml)).toSepAlg
+
+/-- The original context is also typed at the contract allowing either cell without an obligation. -/
+theorem typed_cells : CCtxDer (specs ℤ) (eff ℤ) (ax ℤ) (fun _ => True) (L Δ) cells
+    (.reg (L Γ) context initial) :=
+  Proofs.typed_cells
+
+/-- At the second contract one safe program agrees even as a tree, for all region fillings. -/
+theorem exact_cells (γ : (model ℤ).env Γ) {D : Finset ℤ} (hg : supp γ ⊆ D) :
+    ∃ Φ : Fill → T.Tr Unit, Pool.Holed (model ℤ).Mt T.sem (regTy (L Δ) cells) Φ
+      (fun _ => postD (L Γ) γ (Obs.obs ⊤ ∅)) (fun _ => ∅) D emp ∧
+      ∀ r : ContextHoles.Filling T Δ (.arr .unit), Φ r.toFill = ContextHoles.eval r.run context γ :=
+  Proofs.exact_cells γ hg
 
 /-- Recover the obligation of the original hole. -/
 theorem can_recover : Accepts recover (L Δ) pre (L Δ) cells :=
