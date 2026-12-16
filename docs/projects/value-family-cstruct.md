@@ -22,10 +22,38 @@ additionally reconstructs the source, with both inverse laws.
 `LayoutIso T (CStruct abi F)` is inferable in this case.
 A partial product cannot justify this total inverse.
 
-The wrapper itself always supports `Intersection`, `ProjectField`
+The wrapper itself always supports `GetField` (`Intersection`), `ProjectField`
 and `Product`. It needs no ABI geometry, labels, order or byte codec
 for these operations. A family pullback can therefore use `Pull.lift`
 on the wrapper, even when the two layouts differ.
+
+## Use a descriptor value
+
+`F` can be a value of any descriptor type `Fam`. A `FamilyClass Fam`
+chooses both the tag type and the type of each field from that value.
+`OrderedFamilyClass Fam` and `LabelsFamilyClass Fam` supply uniform
+order and labels. Per-value instances and nominal family keys work too.
+The C reflection interface uses tags and fields in `Type`.
+
+The [format example](../../Silmaril/Prelude/ValueFamily/CStruct/Descriptors.lean)
+uses one byte or a runtime number of 32-bit words. Word tags have type
+`Fin n`. Tag zero names the low word, which is stored last.
+
+```lean
+module
+import Silmaril.Prelude.ValueFamily.CStruct.Descriptors
+
+open Silmaril ValueFamily CStruct.Descriptors
+
+example (f : Format) (x : CStruct sysv f) (t : Tag f) : El f t :=
+  getField f t x
+
+example : CStruct.offset sysv (Format.words 3) (0 : Fin 3) = 8 := by decide +kernel
+
+example (n : Nat) :
+    CReflect.CTypeLike (CStruct sysv (Pair Format.byte (Format.words n))) ScalarABI.CScalar :=
+  inferInstance
+```
 
 ## Select geometry
 
@@ -61,7 +89,7 @@ import Silmaril.Prelude.ValueFamily.CStruct.Thms
 
 open Silmaril ValueFamily CReflect
 
-example {A ι : Type} (abi : A) (F : Type) [Family.{_,0,0} F]
+example {Fam : Type _} {A ι : Type} (abi : A) (F : Fam) [Family.{_,0,0} F]
     [Ordered F] [Labels F] (s : Slots) [SlotMap F s]
     (ps : FieldProviders (.explicit abi) ι s) (t : Tag F) :
     letI := FieldLayouts.ofProviders abi F ps

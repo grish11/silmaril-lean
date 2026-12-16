@@ -69,9 +69,27 @@ example : True := by
   fail_if_success have : HasLayout (CStruct sysv (One (CStruct Target.win64 Length) none)) := inferInstance
   trivial
 
+/-- Exposing the count alone loses the flag. Neither geometry nor this
+intersection licenses a total inverse. -/
+structure Reading where
+  count : UInt32
+  valid : Bool
+
+instance : Intersection Reading Number := ⟨fun _ x => x.count⟩
+
+example (x : Reading) : (of sysv Number x).get (0 : Fin 1) = x.count := rfl
+example : ¬ Nonempty (Product Reading Number) := by
+  rintro ⟨p⟩
+  have h := (p.assemble_project ⟨7, false⟩).symm.trans (p.assemble_project ⟨7, true⟩)
+  exact Bool.noConfusion (congrArg Reading.valid h)
+
+example : True := by
+  fail_if_success have : LayoutIso Reading (CStruct sysv Number) := inferInstance
+  trivial
+
 section Abstract
 
-variable (F : Type) [Family.{_,0,0} F]
+variable {Fam : Type _} (F : Fam) [Family.{_,0,0} F]
 
 example (T : Type) [Intersection T F] (x : T) (t : Tag F) :
     (of abi F x).get t = project F t x := rfl
@@ -80,7 +98,7 @@ example [Ordered F] [l : ∀ t, HasLayoutIn abi (El F t)] : HasLayout (CStruct a
 example [Ordered F] [Labels F] [l : ∀ t, HasLayoutIn abi (El F t)]
     [∀ t, @HasLayoutTreeIn _ abi (El F t) ι (l t)] :
     CReflect.CTypeLikeIn abi (CStruct abi F) ι := inferInstance
-example (G : Type) [Family.{_,0,0} G] (m : Pull F G) (x : CStruct abi G) : CStruct abi F :=
+example {Other : Type _} (G : Other) [Family.{_,0,0} G] (m : Pull F G) (x : CStruct abi G) : CStruct abi F :=
   m.lift x
 
 end Abstract
