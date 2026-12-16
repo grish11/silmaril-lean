@@ -22,35 +22,48 @@ open AssertionCompleteness (realize)
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
     {I : Model N sig W} {Γ : Ctx sig}
 
+/-- The first-order formula tests singleton target sets. -/
+theorem remainder_iff (C : Cells I) (γ : I.env Γ) (x : I.ty Loc) (g : W) :
+    g ∈ (remainder C).sat (γ, x) ↔ ∀ y, y ≠ x → targets C g y ≠ {x} := by
+  have expand : g ∈ (remainder C).sat (γ, x) ↔
+      ¬ ∃ y, y ≠ x ∧ x ∈ targets C g y ∧ ¬ ∃ z, z ∈ targets C g y ∧ z ≠ x := by
+    simp only [remainder, refers, Assn.and, AssertionCompleteness.neg, Assn.eq, Assn.ex,
+      Assn.pure, Assn.star, Assn.top, Assn.subst, minimal, Spec.postAt, Model.val,
+      Model.var, Set.mem_compl_iff, Set.mem_ofPred_eq, Set.mem_inter_iff, targets]
+  rw [expand]
+  constructor
+  · intro h y ne eq
+    apply h
+    refine ⟨y, ne, eq.symm ▸ Set.mem_singleton x, ?_⟩
+    rintro ⟨z, hz, hn⟩
+    exact hn (Set.mem_singleton_iff.mp (eq ▸ hz))
+  · rintro h ⟨y, ne, hit, alone⟩
+    apply h y ne
+    apply Set.Subset.antisymm _ (Set.singleton_subset_iff.mpr hit)
+    intro z hz
+    by_contra hn
+    exact alone ⟨z, hz, hn⟩
+
 /-- An equivariant relation cannot single out a name outside the support
 of all its parameters. Here those parameters are a location and a state. -/
 theorem fresh_remainder (A : World) (γ : A.interp.model.env Γ)
     (x : A.interp.model.ty Loc) (g : A.interp.State)
     (h : Disjoint (supp (𝔸 := A.interp.Names) x) (supp g)) :
     g ∈ (remainder A.cells).sat (γ, x) := by
-  rintro ⟨y, ne, ref, unique⟩
-  change ¬ _ = _ at ne
-  simp only [Model.val, Model.var] at ne
-  let R := refers A.cells (Γ := [Loc, Loc]) (.var .z) (.var (.s .z))
-  have hit : g ∈ R.sat (((), x), y) := by
-    simpa only [R, refers, Assn.star, Assn.top, Assn.subst, Assn.map,
-      Spec.postAt, minimal, Model.val, Model.var] using ref
-  have only (z : A.interp.model.ty Loc) (hz : g ∈ R.sat (((), z), y)) : z = x := by
-    by_contra hn
-    apply unique
-    refine ⟨z, ?_, ?_⟩
-    · simpa only [R, refers, Assn.star, Assn.top, Assn.subst, Assn.map,
-        Spec.postAt, minimal, Model.val, Model.var] using hz
-    · change ¬ _ = _
-      simpa only [Model.val, Model.var] using hn
+  apply (remainder_iff A.cells γ x g).mpr
+  intro y ne eq
+  have hit : x ∈ targets A.cells g y := eq.symm ▸ Set.mem_singleton x
   have sub : supp (𝔸 := A.interp.Names) x ⊆ supp y ∪ supp g := by
     apply supp_subset
     intro π hp
     have hy : π • y = y := smul_eq_of_fixes_supp (fun a ha => hp a (Finset.mem_union_left _ ha))
     have hg : π • g = g := smul_eq_of_fixes_supp (fun a ha => hp a (Finset.mem_union_right _ ha))
-    have hz : π • g ∈ R.sat (((), π • x), π • y) := R.smul_mem π _ _ hit
-    rw [hy, hg] at hz
-    exact only _ hz
+    have hz : π • x ∈ targets A.cells (π • g) (π • y) := by
+      change π • g ∈ (A.cells.star .top).sat (((), A.interp.model.pop .ptr (π • x)), π • y)
+      rw [A.interp.model.pop_smul]
+      exact (A.cells.star .top).smul_mem π (((), A.interp.model.pop .ptr x), y) g hit
+    rw [hy, hg, eq] at hz
+    exact hz
   obtain ⟨b, hb⟩ := A.nonempty x
   exact (Finset.mem_union.mp (sub hb)).elim
     (Finset.disjoint_left.mp (A.apart x y (Ne.symm ne)) hb) (Finset.disjoint_left.mp h hb)
@@ -94,9 +107,9 @@ theorem valid (A : World) :
     apply (ValidReg.app (ValidLab.stoup .part L.wk) (.var .z)).conseq
     rintro ⟨γ, x⟩ w ⟨h, _, hh, rfl, hj⟩
     obtain rfl := join_func hj (join_emp h)
-    simpa only [sp, strong, post, v, remainder, refers, Assn.and, AssertionCompleteness.neg,
-      Assn.eq, Assn.ex, Assn.pure, Assn.star, Assn.top, Assn.subst, Assn.map, minimal, Spec.postAt,
-      Model.val, Model.var] using hh
+    obtain ⟨a, b, ha, hb, join⟩ := hh
+    simp only [Assn.subst, Assn.map, Model.val, Model.var]
+    exact ⟨a, b, ha, (remainder_iff A.cells γ x b).mpr ((remainder_iff ..).mp hb), join⟩
   have step := ValidReg.op A.equivariant A.noInvent A.w1 sp (strong_valid A)
     (ro := False) (det := False) False.elim False.elim v .unit jump
   have t : TypReg L (realize I direct) .top :=
@@ -110,5 +123,58 @@ theorem valid (A : World) :
     exact t γ
   · intro γ h hh g w hj
     rw [same]
+
+/-- The target relation specializes to ordinary heap lookup. -/
+theorem standard_targets (w : Heap N) (y x : N) :
+    x ∈ targets (standardCells N) w y ↔ w.val y = some (.name x) := by
+  constructor
+  · rintro ⟨_, _, rfl, _, join⟩
+    exact Heap.join_val join (single_val_self _ _)
+  · intro h
+    exact ⟨_, _, rfl, trivial, join_comm (join_erase_single h)⟩
+
+/-- At the standard heap the common assertion excludes every dangling
+pointer to the new address. -/
+theorem standard_post :
+    (post (standardCells N) (Γ := Γ)).Entails unreferenced := by
+  rintro ⟨γ, x⟩ w ⟨c, h, hc, avoid, join⟩
+  have eq : c = Heap.single x (.num 0) := by
+    simpa only [Spec.postAt, minimal, standardCells, Set.mem_singleton_iff, Model.val, model, pop] using hc
+  clear hc
+  subst c
+  obtain ⟨new, _, _, rest⟩ := of_join_single (join_comm join)
+  apply (unreferenced_iff γ x w).mpr
+  intro hx
+  obtain ⟨y, ref⟩ := Heap.mem_rng.mp hx
+  have ne : y ≠ x := by rintro rfl; rw [new] at ref; cases ref
+  have hit : h.val y = some (.name x) := by rw [rest, Heap.erase_val, ite_eq_right ne, ref]
+  apply (remainder_iff _ γ x h).mp avoid y ne
+  ext z
+  rw [standard_targets, hit, Set.mem_singleton_iff]
+  exact ⟨fun h => Val.name.inj (Option.some.inj h).symm, fun h => by rw [h]⟩
+
+/-- This equation is valid universally, yet fails at the standard proof
+oracle even with interleaved (Ext) and sound, bounded table entries. -/
+theorem not_provable {G : Specs (model N)} (E : EffAlg (model N))
+    (hs : G.sp .alloc = allocSpec) (hv : ∀ f, (G.sp f).Valid (G.fresh f))
+    (ha : ∀ {Γ l} (L : LTyR (model N) Γ l) r s P, G.ax L r s P → EqReg L r s P)
+    (hb : BoundedEntries G) :
+    ¬ WithExt G E (.eqReg (.arr Loc (post (standardCells N)) .one)
+      (realize (model N) (direct (Γ := []))) (realize (model N) indirect) .top) := by
+  intro d
+  have b := (interleaved_bound hs hv ha hb d).1
+  have h : Bounded (.arr Loc unreferenced .one) (realize (model N) (direct (Γ := []))) .top :=
+    mono b (fun _ => Set.Subset.rfl) (fun γ x => standard_post (γ, x))
+  exact not_uniform (Γ := []) () (direct_uniform h)
+
+/-- Failure of the existing `Language.C1` with no restriction on the
+model class beyond the properties of `World` and standard membership.
+The derivation has the original specifications and semantic entailments. -/
+theorem not_C1 (admitModel : World → Prop) (h : admitModel (standard N)) (E : EffAlg (model N)) :
+    ¬ (language (fun i : {A // admitModel A} => i.val)).C1 ⟨standard N, h⟩ (specs N) E := by
+  intro complete
+  have d := complete (Γ := []) .allocated direct indirect () (fun i => valid i.val)
+  exact not_provable (G := specs N) E rfl specs_valid
+    (fun _ _ _ _ h => h.elim) (fun _ _ _ _ h => h.elim) (of_der d)
 
 end Silmaril.SSA.MorphismCompleteness.Allocation.Proofs

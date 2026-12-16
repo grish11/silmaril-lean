@@ -24,6 +24,11 @@ open AssertionCompleteness (realize)
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
     {I : Model N sig W} {Γ : Ctx sig}
 
+/-- The first-order formula tests singleton target sets. -/
+theorem remainder_iff (C : Cells I) (γ : I.env Γ) (x : I.ty Loc) (g : W) :
+    g ∈ (remainder C).sat (γ, x) ↔ ∀ y, y ≠ x → targets C g y ≠ {x} :=
+  Proofs.remainder_iff C γ x g
+
 /-- An equivariant relation cannot single out a name outside the support
 of all its parameters. Here those parameters are a location and a state. -/
 theorem fresh_remainder (A : World) (γ : A.interp.model.env Γ)
@@ -38,5 +43,33 @@ theorem valid (A : World) :
     EqReg (.arr Loc (post A.cells) .one) (realize A.interp.model (direct (Γ := Γ)))
       (realize A.interp.model indirect) .top :=
   Proofs.valid A
+
+/-- The target relation specializes to ordinary heap lookup. -/
+theorem standard_targets (w : Heap N) (y x : N) :
+    x ∈ targets (standardCells N) w y ↔ w.val y = some (.name x) :=
+  Proofs.standard_targets w y x
+
+/-- At the standard heap the common assertion excludes every dangling
+pointer to the new address. -/
+theorem standard_post :
+    (post (standardCells N) (Γ := Γ)).Entails unreferenced :=
+  Proofs.standard_post
+
+/-- This equation is valid universally, yet fails at the standard proof
+oracle even with interleaved (Ext) and sound, bounded table entries. -/
+theorem not_provable {G : Specs (model N)} (E : EffAlg (model N))
+    (hs : G.sp .alloc = allocSpec) (hv : ∀ f, (G.sp f).Valid (G.fresh f))
+    (ha : ∀ {Γ l} (L : LTyR (model N) Γ l) r s P, G.ax L r s P → EqReg L r s P)
+    (hb : BoundedEntries G) :
+    ¬ WithExt G E (.eqReg (.arr Loc (post (standardCells N)) .one)
+      (realize (model N) (direct (Γ := []))) (realize (model N) indirect) .top) :=
+  Proofs.not_provable E hs hv ha hb
+
+/-- Failure of the existing `Language.C1` with no restriction on the
+model class beyond the properties of `World` and standard membership.
+The derivation has the original specifications and semantic entailments. -/
+theorem not_C1 (admitModel : World → Prop) (h : admitModel (standard N)) (E : EffAlg (model N)) :
+    ¬ (language (fun i : {A // admitModel A} => i.val)).C1 ⟨standard N, h⟩ (specs N) E :=
+  Proofs.not_C1 admitModel h E
 
 end Silmaril.SSA.MorphismCompleteness.Allocation

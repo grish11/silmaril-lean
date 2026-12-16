@@ -52,6 +52,11 @@ structure World where
 def refers (C : Cells I) (y x : Tm sig .pure Γ Loc) : Assn I Γ :=
   (((minimal C).postAt (.pop (S := sig) .ptr x) .unit).subst y).star .top
 
+/-- Possible pointer targets at `y` on a state. On finite-map heaps there
+is at most one, but the abstract interpretation need not be functional. -/
+def targets (C : Cells I) (w : W) (y : I.ty Loc) : Set (I.ty Loc) :=
+  {x | w ∈ SepAlg.star (C.sat (((), I.pop .ptr x), y)) Set.univ}
+
 /-- No distinct location names the result as its **unique** pointer
 target. Uniqueness makes sense even for nonfunctional interpretations. -/
 def remainder (C : Cells I) : Assn I (Loc :: Γ) :=
