@@ -2,14 +2,17 @@ module
 
 public import Silmaril.SSA.Krishnaswami.Model.InhalePar.Thms
 public import Silmaril.SSA.KrishnaswamiExtensions.Thread.PoolUnbridgeOrder.Thms
+import Silmaril.Proofs.SSA.ContextsComparison.Parallel.Safety
 
 /-! # Open pool tests for Neel Krishnaswami’s parallel §6.3 -/
 
 public section
 
 namespace SSA.ContextsComparison.Parallel.Proofs
+
 open Nom Heap GhostHeap InhalePar SepAlg Machine
 open scoped ProdAlg Pointwise
+
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
 variable {l m : 𝔸} {D : Finset 𝔸}
 
@@ -117,5 +120,14 @@ theorem tests (hl : l ∈ D) (hm : m ∈ D) (hne : l ≠ m)
     (fun _ _ => rfl) ⟨_, join_comm (join_emp _)⟩ ∅ true (Res.mk ∅ ((), emp))
     ⟨∅, (), emp, separate hne, rfl⟩
   exact together ex rfl
+
+/-- Both subjects are partially safe from every owned heap with no tokens. -/
+theorem tests_safe (hl : l ∈ D) (hm : m ∈ D) (h : Heap 𝔸) :
+    Pool.SafeRet (HM 𝔸) sem D (c1 l m).thrF (h, emp) ∧
+    Pool.SafeRet (HM 𝔸) sem D (c1' l m).thrF (h, emp) := by
+  have hr : Supports (↑D : Set 𝔸) (Tree.ret () : Tree (GS 𝔸).R Unit) := fun π _ => Tree.smul_ret π ()
+  exact ⟨safe_test (pt hm) (ptFam_determinate m 0) (test_support (pt hl) hr)
+    (safe_test (pt hl) (ptFam_determinate l 0) hr safe_ret),
+    safe_test (both hl hm) (bothFam_determinate l m) hr safe_ret⟩
 
 end SSA.ContextsComparison.Parallel.Proofs
