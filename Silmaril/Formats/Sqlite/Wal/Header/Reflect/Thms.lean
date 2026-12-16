@@ -11,6 +11,12 @@ open ScalarABI (Target)
 theorem check?_iff (h : Header) : h.check?.isSome ↔ h.pageSize < UInt32.size := by
   unfold check?; split <;> simp_all
 
+theorem check?_raw {src : Header} {v : Checked} (h : src.check? = some v) :
+    v.raw = src := by
+  unfold check? at h
+  split at h <;> cases h
+  rfl
+
 theorem Checked.pageSize_eq (h : Checked) : (h.getField .pageSize).toNat = h.raw.pageSize := rfl
 
 theorem Checked.geometry (abi : Target) :

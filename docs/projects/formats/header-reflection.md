@@ -72,7 +72,7 @@ The checked view splits the checksum into two words and uses packed
 placement. `Checked.read_eq` relates every projection to the existing
 big-endian reader, independently of the checksum input order.
 
-Both checks retain the original record in `raw`. Their `check?_iff`
+Both `check?_raw` theorems show that the original record is retained. Their `check?_iff`
 theorems concern representability only. Table extents, address validity,
 WAL length and checksum admission remain separate obligations.
 
