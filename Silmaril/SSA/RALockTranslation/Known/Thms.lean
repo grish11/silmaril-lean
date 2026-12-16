@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.RALockTranslation.Tracked.Thms
-public import Silmaril.SSA.RALockTranslation.Pointers.Thms
 import Silmaril.Proofs.SSA.RALockTranslation.Known
 
 /-! Comparing Neel Krishnaswami's two local readings of a critical
@@ -23,6 +22,16 @@ theorem tracked_body (hs : Supports (↑s : Set A) c) (ht : Supports (↑t : Set
     (tr : (heapMachine A).Triple c P Q) :
     (tracked A).Triple (trackedBody c) (kn P) (knPost Q) :=
   Proofs.tracked_body hs ht tr
+
+/-- Exact body contract for one private heap and initial known set.
+Only the incoming resource is restricted. Release may loan out any
+heap satisfying the original guard. -/
+theorem tracked_at_iff (p : Heap A) (K : Finset A) (hf : F.Determinate)
+    (hs : Supports (↑s : Set A) c) (ht : Supports (↑t : Set A) Q) :
+    (tracked A).Triple (trackedSection F c) {(p, Kn.some K)} (knPost Q) ↔
+      (heapMachine A).Triple c (star {p} (incoming F (supp p ∪ s ∪ t) K))
+        (starPost Q (F.sat ())) :=
+  Proofs.tracked_at_iff p K hf hs ht
 
 /-- Checking all initial knowledge sets is exact for a bracketed
 section with an ordinary heap body and a knowledge-independent post. -/

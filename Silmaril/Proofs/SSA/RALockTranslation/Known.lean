@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.RALockTranslation.Tracked.Thms
-public import Silmaril.SSA.RALockTranslation.Pointers.Thms
 
 /-! Comparing Neel Krishnaswami's two local readings of a critical
 section (§§8.7–8). See NOTICES/KrishnaswamiSSA and the topic guide. -/
@@ -109,13 +108,79 @@ private theorem tracked_give (hf : F.Determinate) (ht : Supports (↑t : Set A) 
     (supports_knPost hr') (supports_knPost ht) hrel ?_ w ⟨⟨k, p, hk, hp, join_comm hj⟩, hw⟩
   exact fun _ => Triple.ret (supports_knPost ht) (fun _ hz => ⟨hz.1.1, hz.2⟩)
 
-/-- Checking all initial knowledge sets is exact for a bracketed
-section with an ordinary heap body and a knowledge-independent post. -/
-theorem tracked_iff (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
-    (ht : Supports (↑t : Set A) Q) :
-    (tracked A).Triple (trackedSection F c) (kn P) (knPost Q) ↔
-      (heapMachine A).Triple c (star P (F.sat ())) (starPost Q (F.sat ())) := by
-  refine ⟨tracked_elim hf hs ht, fun tr => ?_⟩
+private theorem supports_incoming (F : Fam A Unit (Heap A)) (D K : Finset A) :
+    Supports (↑(D ∪ (K ∪ supp F)) : Set A) (incoming F D K) := by
+  refine supports_set fun π hp k ⟨hk, hd⟩ => ?_
+  have hd' := (Finset.disjoint_map π.toEmbedding).mpr hd
+  rw [Finset.map_sdiff_perm, FinPerm.map_eq_of_fixes (B := K ∪ supp F)
+    (fun a ha => hp a (Finset.mem_union_right _ ha)), FinPerm.map_eq_of_fixes (B := D)
+    (fun a ha => hp a (Finset.mem_union_left _ ha)), ← supp_smul] at hd'
+  exact ⟨Fam.smul_mem (fun a ha => hp a (by simp [ha])) hk, hd'⟩
+
+private theorem supports_taken (F : Fam A Unit (Heap A)) (p : Heap A) (D K : Finset A)
+    (hp : supp p ⊆ D) : Supports (↑(D ∪ (K ∪ supp F)) : Set A)
+      {z : Unit × Heap A | z.2 ∈ star {p} (incoming F D K)} := by
+  refine supports_set fun π hπ _ ⟨r, k, hr, hk, hj⟩ => ?_
+  have he : π • r = p := by
+    rw [Set.mem_singleton_iff.mp hr, supp_supports p π (fun a ha => hπ a (Finset.mem_union_left _ (hp ha)))]
+  exact ⟨π • r, π • k, he, (supports_incoming F D K).smul_mem hπ hk, NomSepAlg.join_smul π hj⟩
+
+/-- As in Krishnaswami's `takeKSet_rep`, freshen bound names against the
+client while fixing the initial whole, family, knowledge and outcome.
+Keep the bound on the names of the *particular guard* selected. -/
+private theorem tracked_take (F : Fam A Unit (Heap A)) (p : Heap A) (D K : Finset A)
+    (hp : supp p ⊆ D) :
+    let a : (trackedSig A).Act := ⟨.inr (.take ()), F⟩
+    (tracked A).Triple (Tree.op a) {(p, Kn.some K)}
+      (knPost {z : Unit × Heap A | z.2 ∈ star {p} (incoming F D K)}) := by
+  let T := D ∪ (K ∪ supp F)
+  have hq := supports_taken F p D K hp
+  refine Triple.op ?_
+  rintro _ rfl ⟨g, _⟩ ⟨w, _⟩ hj
+  obtain ⟨hj, rfl, rfl⟩ := known_join_some.mp hj
+  refine ⟨takeKSet F w K, rfl, fun o ho => ?_⟩
+  have hs := takeKSet_supp ho
+  obtain ⟨⟨⟩, k, u, hk, hu, hd, he⟩ := ho
+  erw [supp_prod, supp_unit, Finset.empty_union] at hd he
+  let B := supp k \ (K ∪ supp F)
+  have avoid : Disjoint B (supp F ∪ (supp w ∪ K)) := by
+    apply Finset.disjoint_left.mpr
+    intro a ha hb
+    have hn := (Finset.mem_sdiff.mp ha).2
+    have hw := Finset.disjoint_left.mp hd ha
+    simp only [Finset.mem_union] at hn hb
+    tauto
+  obtain ⟨π, fix, fresh⟩ := exists_fresh_perm _ _ (T ∪ supp g) avoid
+  have hw : π • w = w := smul_eq_of_fixes_supp fun a ha => fix a (by simp [ha])
+  have hF : ∀ a ∈ supp F, π a = a := fun a ha => fix a (by simp [ha])
+  have hh : π • k ∈ incoming F D K := by
+    refine ⟨Fam.smul_mem hF hk, ?_⟩
+    have hm := FinPerm.map_eq_of_fixes (B := K ∪ supp F) (π := π) (fun a ha =>
+      fix a (by simp only [Finset.mem_union] at ha ⊢; tauto))
+    rw [supp_smul, ← hm, ← Finset.map_sdiff_perm]
+    exact fresh.mono_right (Finset.subset_union_left.trans Finset.subset_union_left)
+  have hj' := NomSepAlg.join_smul π hu
+  rw [hw] at hj'
+  obtain ⟨z, hz, hg⟩ := join_assoc (join_comm hj) hj'
+  let K' := (K ∪ supp k).map π.toEmbedding
+  refine ⟨B.map π.toEmbedding, (), (z, Kn.some K'), (π • u, Kn.some K'), ?_, ?_,
+    ⟨T, supports_knPost hq, fresh.mono_right Finset.subset_union_left⟩,
+    known_join_some.mpr ⟨join_comm hg, rfl, rfl⟩, ⟨p, π • k, rfl, hh, hz⟩, K', rfl⟩
+  · erw [← supp_supports o π (fun a ha => fix a (hs ha)), he, Res.smul_mk]
+    rfl
+  · rw [supp_knownNone]
+    exact fresh.mono_right Finset.subset_union_right
+
+/-- Exact body contract for one private heap and initial known set.
+Only the incoming resource is restricted. Release may loan out any
+heap satisfying the original guard. -/
+theorem tracked_at_iff (p : Heap A) (K : Finset A) (hf : F.Determinate)
+    (hs : Supports (↑s : Set A) c) (ht : Supports (↑t : Set A) Q) :
+    (tracked A).Triple (trackedSection F c) {(p, Kn.some K)} (knPost Q) ↔
+      (heapMachine A).Triple c (star {p} (incoming F (supp p ∪ s ∪ t) K))
+        (starPost Q (F.sat ())) := by
+  refine ⟨tracked_at_elim p K hf hs ht, fun tr => ?_⟩
+  let D := supp p ∪ s ∪ t
   have hq : Supports (↑(t ∪ supp F) : Set A) (starPost Q (F.sat ())) := by
     rw [Finset.coe_union]
     exact supports_starPost ht (fun π hp => F.funSupports π hp ())
@@ -126,14 +191,23 @@ theorem tracked_iff (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
   let a : (trackedSig A).Act := ⟨.inr (.take ()), F⟩
   unfold trackedSection
   rw [Tree.node_eq_bind]
-  rintro w ⟨hw, hK⟩
-  have hp : Supports (↑(supp (𝔸 := A) w.1) : Set A) ({w.1} : Set (Heap A)) :=
-    supports_set fun π hp _ he => by rw [Set.mem_singleton_iff.mp he, supp_supports _ π hp]; rfl
-  refine Triple.bind (withKnown_equivariant heap_equivariant) (Tree.supports_op (supp_supports a))
-    (supports_knPost (supports_inhalePost F hp)) (supports_knPost ht)
-    (triple_takeK (El := One) (s := ()) Heap.w1 F hp) ?_ w ⟨rfl, hK⟩
-  rintro _ z ⟨⟨k, p, hk, rfl, hj⟩, hz⟩
-  exact hb z ⟨⟨w.1, k, hw, hk, join_comm hj⟩, hz⟩
+  have hp : supp p ⊆ D := Finset.subset_union_left.trans Finset.subset_union_left
+  exact Triple.bind (withKnown_equivariant heap_equivariant) (Tree.supports_op (supp_supports a))
+    (supports_knPost (supports_taken F p D K hp)) (supports_knPost ht)
+    (tracked_take F p D K hp) (fun _ => hb)
+
+/-- Checking all initial knowledge sets is exact for a bracketed
+section with an ordinary heap body and a knowledge-independent post. -/
+theorem tracked_iff (hf : F.Determinate) (hs : Supports (↑s : Set A) c)
+    (ht : Supports (↑t : Set A) Q) :
+    (tracked A).Triple (trackedSection F c) (kn P) (knPost Q) ↔
+      (heapMachine A).Triple c (star P (F.sat ())) (starPost Q (F.sat ())) := by
+  refine ⟨tracked_elim hf hs ht, fun tr => ?_⟩
+  rintro ⟨p, _⟩ ⟨hp, K, rfl⟩
+  refine (tracked_at_iff p K hf hs ht).mpr ?_ _ rfl
+  rintro _ ⟨v, k, he, hk, hj⟩
+  rw [Set.mem_singleton_iff.mp he] at hj
+  exact tr _ ⟨p, k, hp, hk.1, hj⟩
 
 /-- For each private heap it suffices to check one specific K.
 This does not require knowing all the names the lock could lend. -/
