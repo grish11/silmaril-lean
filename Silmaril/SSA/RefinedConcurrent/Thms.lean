@@ -5,8 +5,12 @@ import Silmaril.Proofs.SSA.RefinedConcurrent.Read
 import Silmaril.Proofs.SSA.RefinedConcurrent.Stoup
 import Silmaril.Proofs.SSA.RefinedConcurrent.Positive
 
+import Silmaril.Proofs.SSA.RefinedConcurrent.Sub
+
+import Silmaril.Proofs.SSA.RefinedConcurrent.Fork
+
 /-!
-# Stoup substitution in the concurrent calculus
+# Substitution and local value replacement in the concurrent calculus
 
 Extends Neel Krishnaswami's *ssa-v2*, §6.1 of `notes/concurrent/theorems.md`.
 See `NOTICES/KrishnaswamiSSA` and `docs/projects/compilers/ssa-refined-concurrent.md`.
@@ -150,4 +154,111 @@ theorem valid_label (hE : I.mach.Equivariant) (hW : NomSepAlg.W1 𝔸 W)
 
 end
 
+/-! ## S7. Agreement under binders -/
+
+section
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Ref.Model 𝔸 S W} {T : ThrModel I} {Γ Δ : Ctx S} {l k : S.LTy} {P : S.CTy}
+
+variable {ν : Mode} {D : CAssn T Γ}
+
+/-- Agreement is reflexive without any availability condition in partial mode. -/
+theorem agree_self (r : CTm T Γ l P) (ha : ν = .tot → Available r) : Agree ν D r r :=
+  Proofs.agree_self r ha
+
+variable {E : CAssn T Δ} {σ τ : Subst Γ Δ}
+
+theorem agree_wk {r s : CTm T Γ l P} (a : Agree ν D r s) (A : S.Ty) :
+    Agree ν (D.wk (A := A)) r.wk s.wk :=
+  Proofs.agree_wk a A
+
+theorem agree_subst (r : CTm T Γ l P) (ha : ν = .tot → Available r)
+    (h : ∀ δ, (E.sat δ).Nonempty → I.substEnv σ δ = I.substEnv τ δ) :
+    Agree ν E (r.subst σ) (r.subst τ) :=
+  Proofs.agree_subst r ha h
+
+theorem agree_values {A : S.Ty} (r : CTm T (A :: Γ) l P) {v w : Tm S .pure Γ A}
+    (ha : ν = .tot → Available r) (hv : EqualAt D v w) :
+    Agree ν D (r.subst₁ v) (r.subst₁ w) :=
+  Proofs.agree_values r ha hv
+
+end
+/-! ## S7. Pure facts at a fork -/
+
+section
+
+variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
+  {I : Ref.Model 𝔸 S W} {T : ThrModel I} {Γ Δ : Ctx S} {l k : S.LTy} {P : S.CTy}
+
+variable {Sg : Specs I} {𝓔 : CEffAlg T} {Ax : CAx T} {L : LTyR T.parts Γ l}
+  {share eqfx : Bool} {μ : Mode} {U V : CAssn T Γ} {r : CTm T Γ l .reg} {ε δ : 𝓔.E Γ}
+
+/-- Apply any inherited rule to revised premises. -/
+theorem inherit_step {c : CRule} {j : CJudg T 𝓔}
+    (st : CStep Sg 𝓔 Ax (Updated Sg 𝓔 Ax share eqfx) c j) (hc : inherited eqfx c) :
+    Updated Sg 𝓔 Ax share eqfx j :=
+  Proofs.inherit_step st hc
+
+theorem consequence (h : Updated Sg 𝓔 Ax share eqfx (.reg μ L r U ε)) (hu : V.Entails U) :
+    Updated Sg 𝓔 Ax share eqfx (.reg μ L r V ε) :=
+  Proofs.consequence h hu
+
+theorem sub_effect (h : Updated Sg 𝓔 Ax share eqfx (.reg μ L r U ε)) (hu : 𝓔.le U ε δ) :
+    Updated Sg 𝓔 Ax share eqfx (.reg μ L r U δ) :=
+  Proofs.sub_effect h hu
+
+theorem ceil_pure (U : CAssn T Γ) : (ceil U).IsPure :=
+  Proofs.ceil_pure U
+
+theorem ceil_universal (hp : V.IsPure) : (ceil U).Entails V ↔ U.Entails V :=
+  Proofs.ceil_universal hp
+
+theorem ceil_subst (U : CAssn T Γ) (σ : Subst Γ Δ) : (ceil U).substS σ = ceil (U.substS σ) :=
+  Proofs.ceil_subst U σ
+
+variable {B Q : FmlIn T Γ} {F Φ : CAssn T Γ} {φ : Fx} {b : Bool}
+  {c c' : CTm T Γ (.arr .unit) .reg} {p p' : CTm T (.base T.tid :: Γ) l .reg} {εc : 𝓔.E Γ}
+
+theorem child_pure (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ) :
+    (child true B Q F).Entails ((child false B Q F).and Φ) :=
+  Proofs.child_pure hp he
+
+/-- Krishnaswami's fork rule with a chosen pure consequence. -/
+theorem fork_pure (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ)
+    (hB : ∀ γ, ((B.assn.star F).sat γ).Nonempty → Precise T.sem (B.at γ))
+    (hc : Updated Sg 𝓔 Ax true eqfx (.reg .part (.arr .unit ((obsAny T (.unit :: Γ)).star Q.wk.assn) φ)
+      c ((child false B Q F).and Φ) εc))
+    (hr : Updated Sg 𝓔 Ax true eqfx (.reg .part L.wk p ((handle (.var .z) Q.wk).star F.wk) (𝓔.wk ε))) :
+    Updated Sg 𝓔 Ax true eqfx (.reg .part L (.fork B Q c p) (B.assn.star F) (𝓔.seq 𝓔.fork (𝓔.par εc ε))) :=
+  Proofs.fork_pure hp he hB hc hr
+
+/-- Krishnaswami's total rule retains the no-held check and the exact exit lockset. -/
+theorem forkTotal_pure (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ)
+    (hB : ∀ γ, ((B.assn.star F).sat γ).Nonempty → Precise T.sem (B.at γ))
+    (hH : ∀ γ, ((B.assn.star F).sat γ).Nonempty → ∀ w ∈ T.sem (B.at γ), NoHeld w)
+    (hc : Updated Sg 𝓔 Ax true eqfx (.reg .tot (.arr .unit ((Ref.obsA T (.unit :: Γ) Q.lv ∅).star Q.wk.assn) φ)
+      c ((child false B Q F).and Φ) εc))
+    (hr : Updated Sg 𝓔 Ax true eqfx (.reg .tot L.wk p ((handle (.var .z) Q.wk).star F.wk) (𝓔.wk ε))) :
+    Updated Sg 𝓔 Ax true eqfx (.reg .tot L (.fork B Q c p) (B.assn.star F) (𝓔.seq 𝓔.fork (𝓔.par εc ε))) :=
+  Proofs.forkTotal_pure hp he hB hH hc hr
+
+theorem cong_fork (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ)
+    (hB : ∀ γ, ((B.assn.star F).sat γ).Nonempty → Precise T.sem (B.at γ))
+    (hc : Updated Sg 𝓔 Ax true eqfx (.eqReg b (.arr .unit ((obsAny T (.unit :: Γ)).star Q.wk.assn) φ)
+      c c' ((child false B Q F).and Φ)))
+    (hr : Updated Sg 𝓔 Ax true eqfx (.eqReg b L.wk p p' ((handle (.var .z) Q.wk).star F.wk))) :
+    Updated Sg 𝓔 Ax true eqfx (.eqReg b L (.fork B Q c p) (.fork B Q c' p') (B.assn.star F)) :=
+  Proofs.cong_fork hp he hB hc hr
+
+/-- A context with its hole in the child. The parent is unchanged. -/
+theorem child_hole (hp : Φ.IsPure) (he : (B.assn.star F).Entails Φ)
+    (hB : ∀ γ, ((B.assn.star F).sat γ).Nonempty → Precise T.sem (B.at γ))
+    (hc : Updated Sg 𝓔 Ax true eqfx (.eqReg b (.arr .unit ((obsAny T (.unit :: Γ)).star Q.wk.assn) φ)
+      c c' ((child false B Q F).and Φ)))
+    (hr : Updated Sg 𝓔 Ax true eqfx (.reg .part L.wk p ((handle (.var .z) Q.wk).star F.wk) (𝓔.wk ε))) :
+    Updated Sg 𝓔 Ax true eqfx (.eqReg b L (.fork B Q c p) (.fork B Q c' p) (B.assn.star F)) :=
+  Proofs.child_hole hp he hB hc hr
+
+end
 end SSA.RefinedConcurrent
