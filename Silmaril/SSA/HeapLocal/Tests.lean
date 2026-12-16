@@ -63,3 +63,15 @@ example (w : ValueHeap A V) (v : V) (l : A) (hw : l ∉ SSA.Nom.supp w) (hv : l 
   Value.allocGlobal_at v w l hw hv
 
 end
+
+section
+open Silmaril.SSA.HeapLocal.Algebra CategoryTheory.Limits
+
+example : HasCoequalizers (Alg A (SSA.Heap A) b) := inferInstance
+
+example : HasEqualizers (Alg A (SSA.Heap A) b) := inferInstance
+
+example (P Q : Alg A (SSA.Heap A) b) :
+    Bilinear P Q (tensorAlg P Q) (generators P Q) := generators_bilinear P Q
+
+end

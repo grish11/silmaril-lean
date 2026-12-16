@@ -170,8 +170,39 @@ are exactly `monad A true`.
   It makes no claim about other notions of transitivity or proposed
   repairs to the function space.
 
-These results do not settle accessibility, the closed structure or
-tensor of Eilenberg–Moore algebras, or the EEC† interpretation.
+## Eilenberg–Moore algebras
+
+New results on §6 apply to **both** local monads and both heap
+representations. Use [`Algebra.Thms`](../../../Silmaril/SSA/HeapLocal/Algebra/Thms.lean).
+The names in this section belong to `Silmaril.SSA.HeapLocal.Algebra`.
+
+* `Alg A H b` is the Mathlib category of algebras for `monadOver A H b`.
+  `free`, `forget` and `adjunction` are Mathlib’s constructions.
+  `fold` extends a map from generators. `unit_fold` and `fold_unique`
+  prove the two inverse equations.
+* [`map_surj`](../../../Silmaril/SSA/HeapLocal/Quotient/Thms.lean)
+  lifts a surjection through the local monad. A lift of the returned
+  value has precisely the same footprint. The original restriction
+  therefore gives a valid lift of the computation.
+* [`Equations.quotient`](../../../Silmaril/SSA/HeapLocal/Coequalizer/Thms.lean)
+  imposes any collection of same-footprint equations. Two values are
+  identified exactly if they have the same footprint and every
+  homomorphism solving the equations identifies them. The quotient
+  stays in the original universe. The action descends because the
+  monad preserves surjections and the action respects this intersection
+  of kernels. `Equations.fac` and `ext` give its universal property.
+  `coforkColimit` supplies **all coequalizers** of algebras. Equalizers
+  lift from the slice. No accessibility assumption is needed.
+* [`tensorAlg` and `bilinearEquiv`](../../../Silmaril/SSA/HeapLocal/Bilinear/Thms.lean)
+  impose the two action equations on the free algebra on the separating
+  tensor. Algebra maps out of the quotient correspond exactly to
+  separating maps linear in each argument. `generators_bilinear`,
+  `tensorDesc`, `tensor_fac` and `tensor_ext` give the introduction,
+  elimination, computation and uniqueness rules.
+
+The representing object by itself does not establish monoidal coherence,
+a closed structure or the structural EEC† interpretation. Accessibility
+is a separate question.
 
 ## Background and checks
 
