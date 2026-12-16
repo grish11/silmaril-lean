@@ -115,6 +115,13 @@ example : ¬PointerFree (Cell (Vector (Packet UInt32 Handle) 2)) := by decide +k
 example : ¬PointerFree (Cell (Vector (Packet UInt32 Word) 2)) := by decide +kernel
 example : PointerFree (Cell (Vector (Packet UInt32 Word) 0)) := inferInstance
 
+example (U : Type) [HasShape U] [Children U] [Overrides U] [ArmInfo U]
+    (v : (shapeOf U).variants.Index) {k : Info} (hk : nominal? U v = some k) (hne : k ≠ .free)
+    (n : Nat) (hn : n ≠ 0) : ¬PointerFree (Cell (Vector U n)) := by
+  have child := stored_nonfree_of_nominal U v hk hne
+  have arr : (stored U).array n ≠ .free := fun h => ((Info.array_free_iff _ _).mp h).elim hn child
+  exact fun h => stored_nonfree_of_field (Cell (Vector U n)) (0 : Fin 1) (0 : Fin 1) rfl arr (Check.proof h)
+
 section WrongGrouping
 
 local instance : ArmInfo (Packet UInt32 UInt64) := ArmInfo.grouped _

@@ -1,7 +1,7 @@
 # Find pointer fields in declared storage
 
-Use `pointerInfo T` to classify a type, or `PointerMeta.eitherPaths T`
-to find the fields that can contain pointers. These queries concern
+Use `pointerInfo T` to classify a type, or `PointerMeta.classifiedPaths T`
+to list the pointer-bearing fields and their classifications. These queries concern
 declared storage. They do not inspect values or follow pointees.
 
 | Classification | Meaning |
@@ -46,8 +46,8 @@ example : (directPaths (Box (TypedPtr UInt32))).map
     (Path.ordinal (Box (TypedPtr UInt32))) = [(0, 0)] := by decide +kernel
 ```
 
-`Child T` uses `HasPointerInfo T` if available. Only the child lookup
-has a fallback to `.unknown`. An unannotated top-level type has no
+`Child T` uses `HasPointerInfo T` if available. A missing child
+contributes `.unknown`. An unannotated top-level type has no
 default classification. `Overrides T` may refine an unknown child and
 must preserve a known classification. `known_eq` proves the latter
 for the selected dictionaries. An annotation is a declaration by its
@@ -74,18 +74,43 @@ The `Children.policy` determines what storage contributes to the root.
 Within a variant, `direct T v`, `indirect T v`, `either T v` and
 `unknown T v` list source fields in the declaration's own index type.
 `fields T v` exposes the corresponding finite indices. `variants T`
-summarizes each arm's fields. The *stored* lists `directPaths`,
-`indirectPaths`, `eitherPaths` and `unknownPaths` retain both indices
-and skip erased fields. An enclosing tag has no payload position.
-Check `policy.tagInfo` separately.
+summarizes each arm’s fields under containment. `alternatives T`
+includes the nominal arm information as well. `stored T` applies the
+storage policy to these alternatives.
 
-For example, the [Choice test](../../Silmaril/Prelude/PointerMeta/Examples.lean)
-has a bare callback arm and a record arm containing a callback. Both
-arms have one field. Their direct and indirect paths are respectively
-`[(0, 0)]` and `[(1, 0)]`. The enclosing union is indirect.
+`classifiedPaths T` returns **one list** of typed field positions paired
+with `.direct` or `.indirect`, in variant order and then field order.
+`directPaths`, `indirectPaths`, `eitherPaths` and `unknownPaths` return
+positions alone. All skip erased fields. The tag and the nominal arm
+have no field index. Inspect `policy.tagInfo` and `nominal? T v`
+separately.
+
+For a C union with a member `int *p` and a second member
+`struct { int *q; } r`, reflect each member as one field of its own
+declared type. The [Choice test](../../Silmaril/Prelude/PointerMeta/Examples.lean)
+uses a callback and a record holding a callback.
+
+```lean
+module
+
+import Silmaril.Prelude.PointerMeta.Examples
+
+open Silmaril.PointerMeta Examples
+
+example : (classifiedPaths Choice).map (fun (x, k) => (x.ordinal Choice, k)) =
+    [((0, 0), .direct), ((1, 0), .indirect)] := by decide +kernel
+```
+
+Both field summaries are indirect, as is the union. A logical
+constructor can instead group several arguments. Its paths classify
+each argument. Having one argument alone does not make that argument
+a pointer. A single by-value record retains its own classification.
+
 [Path laws](../../Silmaril/Prelude/PointerMeta/Paths.lean) prove exact
-membership, lexicographic order and uniqueness. `stored_free_iff_paths`
-requires a free tag and empty pointer **and** unknown lists.
+membership, lexicographic order and uniqueness. `mem_classifiedPaths`
+identifies the effective classification at each stored position.
+`stored_free_iff_paths` requires a free tag, empty pointer and unknown
+field lists, and `NominalFree T`.
 
 For a fixed array, `elem.array n` classifies stored elements. At length
 zero it is free even if the element type is unknown. `elem.nested`
@@ -122,23 +147,35 @@ The two policy checks answer different questions.
   Both policies must equal `Children.policy`, even if a pointer in
   another part of the object already determines the root summary.
 
-For a union with `ArmProviders.variant v = some ref`, supply
-`ArmInfo T` with evidence indexed by the declared alternative’s type.
-Its classification must equal that of `ref.tree`. Under one by-value
-layer it must also equal the summary of the arm’s fields. For a
-one-field arm whose type is its field type, the [Choice
-example](../../Silmaril/Prelude/PointerMeta/Examples.lean) reuses
-`Children.child`. Missing arm evidence yields `.unknown`. Grouped
-tuple arms (`none`) use the checked fields. A record’s singleton
-alternative and a tag-only enum’s erased alternatives need no
-independent evidence.
+For an independently laid-out arm with `ArmProviders.variant v = some ref`,
+supply `ArmInfo.evidence? v = some e` with `e` indexed by the declared
+arm type. Keep `[Child Arm]` as a parameter when the type is generic.
+The [Choice example](../../Silmaril/Prelude/PointerMeta/Examples.lean)
+reuses its single field’s evidence because the two types coincide.
 
-The [stored-slot regressions](../../Silmaril/Prelude/PointerMeta/StoredExamples.lean)
-use a pointer declaration and an unannotated type with exactly the
-tree of `UInt64`. The integer leaves alone cannot certify either
-type as free in a tag or independent arm. `PointerFree T` by itself
-checks only the selected classification. Require **both** `PointerFree`
-and `Full` (or `FullIn`) to conclude freedom for the selected storage.
+For a grouped tuple arm, use `none`. `ArmInfo.grouped T` declares this
+for every arm. `StructLike` selects it automatically for a record’s
+singleton alternative. The general fallback is `some` with unknown
+metadata. Tag-only erasure ignores all alternatives.
+
+The ordinary `stored` summary includes both the nominal arm and its
+fields. A pointer in either description survives disagreement. If
+neither reports a pointer, an unknown in either prevents freedom.
+`stored_nonfree_of_nominal`, `stored_nonfree_of_field` and
+`Info.array_free_iff` compose across records and nonempty arrays.
+
+`Full` also checks that the provider and metadata select exactly the
+same independent arms. Each independent classification must match
+`ref.tree` and, under containment, the field summary. The
+[regressions](../../Silmaril/Prelude/PointerMeta/StoredExamples.lean)
+use a pointer and an unannotated type with the tree of `UInt64`.
+Neither can be hidden inside an integer-backed arm by wrapping the
+union in a record or a nonempty array.
+
+Require **both** `PointerFree` and `Full` (or `FullIn`) for claims about
+the selected storage. `PointerFree` checks the selected classification.
+`Full` checks the immediate providers and their effective classifications.
+It does not recursively prove every child’s own `Full` contract.
 
 Instance search can discharge checks that reduce to true, even with an
 abstract ABI when the classifications are independent of leaf geometry.
