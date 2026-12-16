@@ -55,4 +55,52 @@ theorem bounded [Fintype H] [Fintype X] (c : X → Beh H (Y ⊕ X)) (x : X) :
     · exact out
   exact ⟨fun all => (wp_iSup _ _).mp all _, fun m => inv.sound x (dec hn (show (x, h) ∈ S _ from m))⟩
 
+theorem computes_row (r : Row H X) : Computes (row r) (denote r) := by
+  intro R h
+  cases e : r h <;> simp [row, denote, e, List.all_eq_true]
+
+theorem computes_pure (x : X) : Computes (pure (H := H) x) (ret x) := by
+  exact fun R h => (Catastrophic.wp_pure (Q := fun z => R z = true) (x, h)).symm
+
+variable {f g : Query H X} {c d : Beh H X}
+
+theorem Computes.bind {k : X → Query H Y} {e : X → Beh H Y} (ok : Computes f c)
+    (next : ∀ x, Computes (k x) (e x)) : Computes (bind f k) (seq c e) := by
+  intro R h
+  rw [Finite.bind, ok, seq, Catastrophic.wp_bind]
+  exact ⟨Catastrophic.wp_mono fun z => (next z.1 R z.2).mp,
+    Catastrophic.wp_mono fun z => (next z.1 R z.2).mpr⟩
+
+theorem Computes.gate (ok : Computes f c) (p : H → Bool) :
+    Computes (gate p f) (Ghost.guard {h | p h = true} c) := by
+  intro R h
+  cases m : p h <;> simp [Finite.gate, Ghost.guard, m, ok R h]
+
+theorem computes_loop [Fintype H] [Fintype X] {q : X → Query H (Y ⊕ X)} {b : X → Beh H (Y ⊕ X)}
+    (ok : ∀ x, Computes (q x) (b x)) (x : X) : Computes (loop q x) (dagger b x) := by
+  have go (n : Nat) (x : X) : Computes (stages q n x) (approx b n x) := by
+    induction n generalizing x with
+    | zero => exact fun _ _ => iff_of_true rfl Catastrophic.wp_bot
+    | succ n ih =>
+      apply Computes.bind (ok x)
+      rintro (y | a)
+      · exact computes_pure y
+      · exact ih a
+  rw [bounded]
+  exact go _ x
+
+/-- An executable decision procedure given implementations of the
+queries. In particular, `computes_loop` and `computes_row` build
+both tests from finite transition tables. -/
+theorem check_iff [Fintype H] [Fintype X] [DecidableEq H] [DecidableEq X]
+    (p : H → Bool) (q : X × H → Bool) (left : Computes f c) (right : Computes g d) :
+    check p f g q = true ↔ Equation {h | p h = true} c d (fun x => {h | q (x, h) = true}) := by
+  have test (h : H) (z : X × H) :
+      f (fun o => decide (o ≠ z)) h = g (fun o => decide (o ≠ z)) h ↔
+        (Catastrophic.wp (· ≠ z) (c h) ↔ Catastrophic.wp (· ≠ z) (d h)) := by
+    rw [Bool.eq_iff_iff, left, right]
+    simp only [decide_eq_true_eq]
+  rw [check, decide_eq_true_eq, equation_iff_tests]
+  simp only [test, left q, right q, Set.subset_def, Set.mem_ofPred_eq, raw, forall_and]
+
 end Silmaril.Proofs.SSA.AssertionIdeas.Finite
