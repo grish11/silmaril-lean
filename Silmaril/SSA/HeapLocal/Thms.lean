@@ -4,7 +4,7 @@ public import Silmaril.SSA.HeapLocal.Sequence.Thms
 public import Silmaril.SSA.HeapLocal.Cartesian.Thms
 public import Silmaril.SSA.HeapLocal.Complete.Thms
 public import Silmaril.SSA.HeapLocal.Comparison.Thms
-public import Silmaril.SSA.HeapLocal.Kleisli.Thms
+public import Silmaril.SSA.HeapLocal.Algebra.Thms
 public import Silmaril.SSA.HeapLocal.Realisation.Thms
 public import Silmaril.SSA.HeapLocal.PER.Thms
 public import Silmaril.SSA.HeapLocal.Values.Thms
