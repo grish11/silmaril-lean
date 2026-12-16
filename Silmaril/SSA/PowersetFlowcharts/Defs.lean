@@ -36,6 +36,11 @@ def Universal (F : Set S.EOp) (t s : LTm S Γ L P)
   ∀ a : Actions C, (∀ f ∉ F, a f = C.impl.eop f) →
     ∀ γ x, Equal (U γ x) (read C a t γ x) (read C a s γ x) (Q γ)
 
+/-- No returns, or one immediate return with unchanged state. -/
+def quiet {X : Type} : Option X → Beh H X
+  | none => ⊥
+  | some y => ret y
+
 /-- A silent back edge with an empty record of exits. -/
 def spin (Γ : Ctx S) (L : S.LTy) : Lbl S Γ L (.arr .unit) := .fix .top (.snd .stoup)
 
