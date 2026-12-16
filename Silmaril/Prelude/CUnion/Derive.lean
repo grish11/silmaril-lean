@@ -241,6 +241,7 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
   let code? ← if tag?.isNone then pure none else do
     let tagType ← inferType (mkConst (name ++ `tags))
     pure (some tagType.getAppArgs[0]!)
+  install (name ++ `instArmInfo) (← mkAppM ``PointerMeta.ArmInfo.grouped #[t])
   install (name ++ `instChildren) (← children t code? fieldTypes)
   withLocalDecl `A .implicit (mkSort 1) fun a =>
     withLocalDeclD `abi a fun abi => do

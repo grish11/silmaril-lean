@@ -124,8 +124,11 @@ certificate and retains the positional binding. Each proof refers to the
 particular providers captured during derivation.
 
 `PointerMeta.eitherPaths T` lists direct and indirect pointer fields across
-all arms, including those inactive in any particular value. Metadata is
-resolved at the query site. Missing child evidence contributes `.unknown`.
+all arms, including those inactive in any particular value. Each constructor
+groups its source fields, so it has no additional nominal arm provider.
+Even a single field uses its own type's metadata, including any independently
+declared arms inside that type. Metadata is resolved at the query site.
+Missing child evidence contributes `.unknown`.
 A known pointer in another arm still establishes containment. Freedom
 requires every stored position to be free, including the tag if present.
 `Full` and `FullIn` check agreement with the selected typed geometry.

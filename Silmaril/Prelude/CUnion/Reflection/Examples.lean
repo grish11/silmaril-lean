@@ -76,6 +76,8 @@ example : pointerInfo Data = .indirect := rfl
 example : (PointerMeta.eitherPaths Data).map (PointerMeta.Path.ordinal Data) = [(1,0), (2,0)] :=
   rfl
 example : (PointerMeta.directPaths Cell).map (PointerMeta.Path.ordinal Cell) = [(1,1)] := rfl
+example (v : (shapeOf Cell).variants.Index) : PointerMeta.nominal? Cell v = none := rfl
+example : PointerMeta.NominalFree Cell := fun _ => rfl
 example : PointerFree Number := inferInstance
 example : ¬ PointerFree Cell := by decide +kernel
 example : (PointerMeta.fields Cell (1 : Fin 2)).either = [(1 : Fin 2)] := rfl

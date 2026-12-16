@@ -92,7 +92,8 @@ run_cmd do
   for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``Clash] do
     for suffix in [`variant, `reflectedArms, `payload, `tags, `tagValue, `record, `instHasType,
         `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn, `reflectedFields, `instHasShape,
-        `instChildren, `instHasBinding, `instHasBindingIn, `instCTypeLike, `instCTypeLikeIn] do
+        `instArmInfo, `instChildren, `instHasBinding, `instHasBindingIn, `instCTypeLike,
+        `instCTypeLikeIn] do
       if t == ``Clash && suffix == `reflectedFields then continue
       if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
 
