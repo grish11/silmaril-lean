@@ -21,17 +21,18 @@ See `NOTICES/KrishnaswamiSSA` and `docs/projects/compilers/ssa-heap-local.md`.
 
 namespace Silmaril.SSA.HeapLocal
 
-open HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A]
+open _root_.SSA HeapSlice
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
 
-theorem map_mul {b : Bool} {X Y : Obj A} (f : Hom X (T b Y)) :
+theorem map_mul {b : Bool} {X Y : Family A H} (f : Hom X (T b Y)) :
     (map b f).comp (extend (Hom.id (T b Y))) = extend f :=
-  (triple A b).monad_extend f
+  (tripleOver A H b).monad_extend f
 
 /-- Package the separating strength in Krishnaswami's categorical interface. -/
-noncomputable def strongMonad (A : Type) [DecidableEq A] [Infinite A] (b : Bool) :
-    _root_.SSA.StrongMonad (Obj A) where
-  toMonad := monad A b
+noncomputable def strongMonad (A : Type) [DecidableEq A] [Infinite A] (b : Bool)
+    (H : Type := Heap A) [NomSepAlg A H] [Store A H] :
+    _root_.SSA.StrongMonad (Family A H) where
+  toMonad := monadOver A H b
   str := strength b
   str_naturality u f := (strength_natural b u f).symm
   str_leftUnitor := strength_unitor b

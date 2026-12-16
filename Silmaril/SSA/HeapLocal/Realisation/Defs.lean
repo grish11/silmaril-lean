@@ -11,20 +11,21 @@ public import Mathlib.CategoryTheory.Idempotents.Karoubi
 namespace Silmaril.SSA.HeapLocal.Realisation
 
 open _root_.SSA _root_.SSA.Nom HeapSlice CategoryTheory
-variable {A : Type} [DecidableEq A] [Infinite A] {b : Bool}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H] {b : Bool}
 
-abbrev StateObj (A : Type) [DecidableEq A] [Infinite A] := Kleisli (globalMonad A)
+abbrev StateObj (A : Type) [DecidableEq A] [Infinite A]
+    (H : Type := Heap A) [NomSepAlg A H] := Kleisli (globalMonad A H)
 
-abbrev obj (X : KleisliObj A b) : StateObj A :=
-  .mk _ ((forget A (Heap A)).obj X.of)
+abbrev obj (X : KleisliObj A b H) : StateObj A H :=
+  .mk _ ((forget A H).obj X.of)
 
-theorem realise_smul {X : Obj A} (π : FinPerm A) (a : T b X) :
+theorem realise_smul {X : Family A H} (π : FinPerm A) (a : T b X) :
     realise (π • a) = π • realise a := by
   apply Subtype.ext; funext w
   change onExtensions (π • a) w = π • onExtensions a (π⁻¹ • w)
   rw [onExtensions_smul, smul_inv_smul]
 
-variable {X Y Z : KleisliObj A b}
+variable {X Y Z : KleisliObj A b H}
 
 /-- Apply the canonical realiser at each input. -/
 noncomputable def send (f : X ⟶ Y) : obj X ⟶ obj Y :=
@@ -32,16 +33,18 @@ noncomputable def send (f : X ⟶ Y) : obj X ⟶ obj Y :=
     (congrArg realise ((arrow f).map_smul π x)).trans (realise_smul π (arrow f x)), fun _ => rfl⟩⟩
 
 /-- Forget currying, leaving both the input state and value as arguments. -/
-def run {U V : StateObj A} (f : U ⟶ V) : StateK A U.of V.of := uncurry₀ f.of
+def run {U V : StateObj A H} (f : U ⟶ V) : StateK A U.of V.of H := uncurry₀ f.of
 
 theorem run_send (f : X ⟶ Y) : run (send f) = realiseK (arrow f) := rfl
 
-theorem run_ext {U V : StateObj A} {f g : U ⟶ V} (h : run f = run g) : f = g :=
-  Kleisli.hom_ext (Hom.ext fun x => congrArg (fun k : StateK A U.of V.of => k.at x) h)
+omit [Store A H] in
+theorem run_ext {U V : StateObj A H} {f g : U ⟶ V} (h : run f = run g) : f = g :=
+  Kleisli.hom_ext (Hom.ext fun x => congrArg (fun k : StateK A U.of V.of H => k.at x) h)
 
-theorem run_comp {U V W : StateObj A} (f : U ⟶ V) (g : V ⟶ W) :
+omit [Store A H] in
+theorem run_comp {U V W : StateObj A H} (f : U ⟶ V) (g : V ⟶ W) :
     run (f ≫ g) = (run f).comp (run g) :=
-  congrArg (fun h => uncurry₀ (Hom.comp f.of h)) ((globalTriple A).monad_extend g.of)
+  congrArg (fun h => uncurry₀ (Hom.comp f.of h)) ((globalTriple A H).monad_extend g.of)
 
 theorem send_comp (f : X ⟶ Y) (g : Y ⟶ Z) : send (f ≫ g) = send f ≫ send g := by
   apply run_ext

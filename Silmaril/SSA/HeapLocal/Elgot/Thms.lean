@@ -9,7 +9,8 @@ public section
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y : Obj A} (D : Obj A)
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y : Family A H} (D : Family A H)
 
 theorem union_ctx {f : ℕ → K X Y} {g : K X Y} (h : UnionGraph f g) :
     UnionGraph (fun n => ctx D (f n)) (ctx D g) :=

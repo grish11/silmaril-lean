@@ -9,17 +9,17 @@ public import Silmaril.SSA.HeapLocal.Comm.Thms
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] {X Y Z W : Obj A}
+variable {A H : Type} [DecidableEq A] [NomSepAlg A H] {X Y Z W : Family A H}
 
 /-- A disjoint sum retains the footprint of the selected branch. -/
-@[implicit_reducible] def plus (X Y : Obj A) : Obj A where
+@[implicit_reducible] def plus (X Y : Family A H) : Family A H where
   carrier := X ⊕ Y
   fp := Sum.elim X.fp Y.fp
   fp_smul π z := by cases z <;> simp
 
-def injL (X Y : Obj A) : Hom X (plus X Y) := ⟨Sum.inl, fun _ _ => rfl, fun _ => rfl⟩
+def injL (X Y : Family A H) : Hom X (plus X Y) := ⟨Sum.inl, fun _ _ => rfl, fun _ => rfl⟩
 
-def injR (X Y : Obj A) : Hom Y (plus X Y) := ⟨Sum.inr, fun _ _ => rfl, fun _ => rfl⟩
+def injR (X Y : Family A H) : Hom Y (plus X Y) := ⟨Sum.inr, fun _ _ => rfl, fun _ => rfl⟩
 
 def copair (f : Hom X Z) (g : Hom Y Z) : Hom (plus X Y) Z where
   toFun := Sum.elim f g
@@ -37,9 +37,9 @@ theorem copair_comp (f : Hom X Z) (g : Hom Y Z) (k : Hom Z W) :
     (copair f g).comp k = copair (f.comp k) (g.comp k) :=
   Hom.ext fun z => by cases z <;> rfl
 
-variable [Infinite A] {b : Bool}
+variable [Infinite A] [Store A H] {b : Bool}
 
-abbrev Arr (b : Bool) (X Y : Obj A) := Hom X (T b Y)
+abbrev Arr (b : Bool) (X Y : Family A H) := Hom X (T b Y)
 
 noncomputable def kc (f : Arr b X Y) (g : Arr b Y Z) : Arr b X Z := f.comp (extend g)
 

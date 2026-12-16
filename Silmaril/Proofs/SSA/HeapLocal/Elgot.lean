@@ -7,7 +7,8 @@ public section
 namespace Silmaril.SSA.HeapLocal.Proofs
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y : Obj A} (D : Obj A)
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y : Family A H} (D : Family A H)
 
 private theorem ctx_hits {f : K X Y} (p : tensor D X) (r : Res A (tensor D Y)) :
     Hits (ctx D f) p r ↔ ∃ v, Hits f p.snd v ∧ Out.bind (.inl v) (attach p.fst) = .inl r := by

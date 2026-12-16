@@ -59,6 +59,10 @@ def joint (x : X) (y : Y) (h : Disjoint (Store.dom (A := A) (X.fp x)) (Store.dom
 abbrev domain (A : Type) {H : Type} [DecidableEq A] [NomSepAlg A H] [Store A H] (h : H) :=
   Store.dom (A := A) h
 
+@[simp] theorem domain_heap (h : Heap A) : domain A h = h.dom := rfl
+
+@[simp] theorem domain_valueHeap [Nominal A V] (h : ValueHeap A V) : domain A h = h.dom := rfl
+
 theorem Store.smul_mem_dom {π : FinPerm A} {l : A} {w : H} :
     π l ∈ domain A (π • w) ↔ l ∈ domain A w := by
   simp [domain, Store.smul_dom]

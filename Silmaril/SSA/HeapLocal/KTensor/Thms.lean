@@ -9,9 +9,10 @@ public section
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {b : Bool} {X X' X'' Y Y' Y'' : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {b : Bool} {X X' X'' Y Y' Y'' : Family A H}
 
-theorem rctx_kc (f : Arr b X X') (g : Arr b X' X'') (Y : Obj A) :
+theorem rctx_kc (f : Arr b X X') (g : Arr b X' X'') (Y : Family A H) :
     rctx (kc f g) Y = kc (rctx f Y) (rctx g Y) :=
   Proofs.rctx_kc f g Y
 
@@ -27,11 +28,11 @@ theorem ktensor_comp (f : Arr b X X') (g : Arr b Y Y') (h : Arr b X' X'') (k : A
     kc (ktensor f g) (ktensor h k) = ktensor (kc f h) (kc g k) :=
   Proofs.ktensor_comp f g h k
 
-theorem rctx_braid (f : Arr b X X') (Y : Obj A) :
+theorem rctx_braid (f : Arr b X X') (Y : Family A H) :
     kc (rctx f Y) (ret b (swap X' Y)) = kc (ret b (swap X Y)) (ctx Y f) :=
   Proofs.rctx_braid f Y
 
-theorem ctx_braid (X : Obj A) (g : Arr b Y Y') :
+theorem ctx_braid (X : Family A H) (g : Arr b Y Y') :
     kc (ctx X g) (ret b (swap X Y')) = kc (ret b (swap X Y)) (rctx g X) :=
   Proofs.ctx_braid X g
 

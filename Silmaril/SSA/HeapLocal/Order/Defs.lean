@@ -9,11 +9,12 @@ public import Silmaril.SSA.HeapLocal.Arrows.Defs
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y Z : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y Z : Family A H}
 
-abbrev K (X Y : Obj A) := Arr true X Y
+abbrev K (X Y : Family A H) := Arr true X Y
 
-def zero (X Y : Obj A) : K X Y where
+def zero (X Y : Family A H) : K X Y where
   toFun x := bottom Y (X.fp x)
   map_fp _ := rfl
   map_smul π x := Local.ext (X.fp_smul π x) rfl

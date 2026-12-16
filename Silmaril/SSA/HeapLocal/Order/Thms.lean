@@ -9,7 +9,8 @@ import Silmaril.Proofs.SSA.HeapLocal.Order
 namespace Silmaril.SSA.HeapLocal
 
 open _root_.SSA _root_.SSA.Nom HeapSlice
-variable {A : Type} [DecidableEq A] [Infinite A] {X Y Z : Obj A}
+variable {A H : Type} [DecidableEq A] [Infinite A] [NomSepAlg A H] [Store A H]
+  {X Y Z : Family A H}
 
 theorem below_antisymm {f g : K X Y} (hf : Below f g) (hg : Below g f) : f = g :=
   Proofs.below_antisymm hf hg
