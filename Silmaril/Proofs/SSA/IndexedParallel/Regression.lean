@@ -2,6 +2,7 @@ module
 
 import Silmaril.SSA.IndexedParallel.Thms
 import Silmaril.SSA.Isotope.LetParIter.Models.Thms
+import Mathlib.Algebra.BigOperators.Fin
 
 /-! # Heterogeneous forks with observable branch order -/
 
@@ -79,5 +80,40 @@ theorem translated_wrong_slot :
   rw [← map_equate]
   intro h
   exact wrong_slot (((institution Empty .indexed).map tag).sat _ _ |>.mp h)
+
+def exchange : Fin 3 ≃ Fin 3 := Equiv.swap 0 2
+
+/-- Exchange the two reads, then select the last field instead of the first. -/
+def reordered : Expr sig Closed .nil number :=
+  letPar (X ∘ exchange) (fun i => (args (exchange i)).expand) (field .nil (X ∘ exchange) 2)
+
+/-- The permuted program is valid for all environments and all models. -/
+theorem reorder_valid (M : Model sig) :
+    Sat M ⟨Closed, 0, .nil, number, reordered, (pick false).expand⟩ := by
+  intro γ ρ
+  exact eval_letPar_reindex M X (fun i => (args i).expand) exchange
+    (field .nil (X ∘ exchange) 2) γ ρ
+
+def widths : Fin 3 → Nat := ![2, 0, 1]
+
+def layout : (Σ i, Fin (widths i)) ≃ Fin 3 :=
+  finSigmaFinEquiv.trans (finCongr (by decide))
+
+def rows (i : Fin 3) : Code := result (block X layout i)
+
+def grouped (b : Term .indexed sig Closed (scope .nil rows).2 number) :
+    Term .indexed sig Closed .nil number :=
+  .bindPar (.indexed (.inl rfl)) rows
+    (fun i => .par (.indexed (.inl rfl)) (block X layout i) (fun j => args (layout ⟨i, j⟩))) b
+
+/-- Validation handles an empty middle block and an arbitrary, possibly effectful body. -/
+theorem flatten_valid (M : Model sig) (b : Term .indexed sig Closed (scope .nil rows).2 number) :
+    ((institution Empty .indexed).obj sig).Sat M ((grouped b).equate
+      (.bindPar (.indexed (.inl rfl)) X args (Term.quote .indexed (groupBody .nil X layout b.expand)))) := by
+  intro γ ρ
+  change M.eval (grouped b).expand γ ρ = M.eval (letPar X (fun i => (args i).expand)
+    (Term.quote .indexed (groupBody .nil X layout b.expand)).expand) γ ρ
+  rw [Term.expand_quote]
+  exact eval_letPar_group M X (fun i => (args i).expand) layout b.expand γ ρ
 
 end Silmaril.SSA.IndexedParallel.Regression
