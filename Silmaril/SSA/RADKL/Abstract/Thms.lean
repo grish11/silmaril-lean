@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.RADKL.Abstract.Defs
 public import Silmaril.SSA.RADKL.Bridge.Thms
-import Silmaril.Proofs.SSA.RADKL.Abstract
+import Silmaril.Proofs.SSA.RADKL.Adequacy
 
 /-! Comparison with inclusion of DKL abstract denotations, using the
 retroactive presentation in the full ESOP paper, Lemma 7.4. -/
@@ -30,6 +30,11 @@ theorem diagonal_iff : Abstract p (diagonal a xs w) r ↔ denote p a xs w r :=
 do not alter which pairs of such programs are ordered. -/
 theorem abstract_iff_concrete : Refines p q ↔ Included p q := Proofs.abstract_iff_concrete
 
+/-- Evaluation lemma for an arbitrary single-transition abstract trace.
+The output memory may include local publications, even for a pure program. -/
+theorem Abstract.evaluation {θ : Mem n V} (tr : Abstract p ⟨a, [(μ, θ)], w⟩ r) :
+    ∃ b, Eval μ p a b r := Proofs.evaluation tr
+
 /-- Directional adequacy for a ground result. -/
 theorem Refines.adequate (ref : Refines p q) (hm : ValidMem μ) (ha : Down μ a)
     (ev : Eval μ p a b r) : ∃ d, Eval μ q a d r :=
@@ -41,6 +46,12 @@ theorem Refines.bind {f g : X → Code n V Y} (pq : Refines p q)
   abstract_iff_concrete.mpr ((abstract_iff_concrete.mp pq).bind fun x => abstract_iff_concrete.mp (fg x))
 
 variable [Nominal ℕ V] [Nominal ℕ X] [Finite V]
+
+/-- Observable values of abstract single-transition traces agree with
+actual pinned exits from the represented *opening* state. -/
+theorem value_iff_exit {c : Tick n} {h : RA.WStore ℕ V} (rep : Represents c μ a h) :
+    (∃ θ w, Abstract p ⟨a, [(μ, θ)], w⟩ r) ↔ ∃ l, (raW ℕ V).Exits (lower p) h ∅ r l :=
+  Proofs.value_iff_exit rep
 
 /-- Main equivalence. Neither store comparison nor timestamp encoding is
 an assumption. All valid memories admit a packing by `represents_exists`. -/
