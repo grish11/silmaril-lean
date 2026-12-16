@@ -6,6 +6,7 @@ import Silmaril.Proofs.SSA.LocalDivergence.Standard.Live
 import Silmaril.Proofs.SSA.LocalDivergence.Standard.Syntax
 import Silmaril.Proofs.SSA.LocalDivergence.Standard.Labels
 import Silmaril.Proofs.SSA.LocalDivergence.Standard.Derived
+import Silmaril.Proofs.SSA.LocalDivergence.Standard.Unbounded
 
 /-! Standard instructions of Neel Krishnaswami's concurrent SSA calculus.
 See NOTICES/KrishnaswamiSSA for the source and attribution. -/
@@ -133,5 +134,27 @@ theorem derived_fix (hp : h.Pure)
       (t.ssubst (.pair (.fst .stoup) (h.ssubst (.snd .stoup)))) (h.ssubst t') M)) :
     CEqLab (poolEq A) L (.fix s t) (h.ssubst (.fix s t')) M :=
   Proofs.derived_fix hp hs ht ht' hh he
+
+/-- Standard partial typing permits an inhale returning an arbitrary value. -/
+theorem arbitraryValue_typed :
+    CDer (specs A) (eff A) (ax A)
+      (.lab .part (.arr (.base SBase.val) .top Fx.one) (arbitraryValue A)
+        (.arr .unit .top (Fx.both Fx.none Fx.one))) :=
+  Proofs.arbitraryValue_typed A
+
+/-- The directly typed example fails the syntactic finiteness test. -/
+theorem arbitraryValue_not_finiteGhosts : ¬ FiniteGhosts (arbitraryValue A) :=
+  Proofs.arbitraryValue_not_finiteGhosts
+
+/-- Infinite branching already occurs at the live instruction of the initial pool. -/
+theorem arbitraryValue_choices (i : A) :
+    ¬ FiniteChoices (model A).Mt (Cfg.one Tbl.nil i ((arbitraryValue A).den () ()) SepAlg.emp none) :=
+  Proofs.arbitraryValue_choices i
+
+/-- Even the successors of one good, supported standard pool have infinitely
+many orbits. The counterexample returns a value and does not use feedback. -/
+theorem not_finiteBranching :
+    ¬ FiniteBranching (model A).Mt (thr A).sem ((model A).lab (.arr (.base SBase.val))) :=
+  Proofs.not_finiteBranching
 
 end SSA.LocalDivergence.Standard

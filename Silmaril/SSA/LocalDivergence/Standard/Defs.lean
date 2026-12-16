@@ -37,4 +37,10 @@ and beneath a binder. Both its reply and its resource count. -/
 def FiniteGhosts (t : CTm (thr A) Γ l P) : Prop :=
   RefinedConcurrent.EveryInhale (fun U => ∀ γ w, (inhaleSet (U.fam γ) w).Finite) t
 
+variable (A) in
+/-- Return the result of `inhale (x : Val. emp)`, ignoring the unit input. -/
+noncomputable def arbitraryValue :
+    CTm (thr A) [] (.arr (.base SBase.val)) (.lab (.arr .unit)) :=
+  .lam (.inhale (.base SBase.val) .emp (.app .stoup (.var .z)))
+
 end SSA.LocalDivergence.Standard
