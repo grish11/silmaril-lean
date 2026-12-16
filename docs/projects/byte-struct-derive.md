@@ -174,9 +174,19 @@ a record freedom proof, even if a concrete sibling gains its evidence
 only in a later module. An empty `either` list alone
 cannot certify freedom. `Vector T n` preserves the element schema and
 names. A zero-length array stores no elements. `Blob.FixedBytes n` uses
-an array of unsigned chars. The 64-bit `TypedPtr` carrier needs separate
-`PointerIn` evidence for width agreement. These classifications never
-follow a pointer or establish target validity.
+an array of unsigned chars.
+
+For symbolic data or callback slots, declare a C pointer leaf and
+supply `PointerDecl P`. Its `target?` and `nullable?` annotations are
+independent. Use `none` for each unknown annotation. The field is
+direct even when both are unknown. With a runtime `Pointer P`, the
+declaration can infer nullability and, given `PointerTo P`, the target.
+For a reflected field type, use `inferInstanceAs (PointerDecl P)` if
+instance search cannot reduce the index to the declared type `P`.
+These annotations provide no address, null value, ABI or byte law.
+Use `PointerDefault P` or `PointerIn abi P` for carrier width and
+pointer-slot geometry. These classifications never follow a pointer
+or establish target validity.
 
 ## Parameters and checks
 

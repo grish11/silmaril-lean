@@ -69,6 +69,34 @@ example : HasConjLayoutTree (Box (Vector (Box Entry) 2)) CScalar := inferInstanc
 example (abi : Target) (T : Type) [CLayout.HasType T] [ReflectedField.Product T] :
     HasConjLayoutTreeIn abi (Box T) CScalar := inferInstance
 
+inductive DataRef
+inductive CallbackRef
+instance : CLayout.HasType DataRef := ⟨.leaf .pointer⟩
+instance : CLayout.HasType CallbackRef := ⟨.leaf .pointer⟩
+
+example : (PointerMeta.fields (Box DataRef) (0 : Fin 1)).unknown = [0] := by decide +kernel
+#check_failure (inferInstance : PointerMeta.Full (Box DataRef) CScalar)
+
+instance : PointerDecl DataRef := ⟨none, none⟩
+instance : PointerDecl CallbackRef := ⟨some (UInt32 → Unit), none⟩
+
+example : PointerDecl.target? DataRef = none := rfl
+example : @PointerDecl.target? ((StructLike.fields (Box CallbackRef)).type Box.field.item)
+    (inferInstanceAs (PointerDecl CallbackRef)) = some (UInt32 → Unit) := rfl
+example : PointerDecl.nullable? CallbackRef = none := rfl
+example : (PointerMeta.fields (Box CallbackRef) (0 : Fin 1)).direct = [0] := by decide +kernel
+example : PointerMeta.Full (Box DataRef) CScalar := inferInstance
+example : PointerMeta.FullIn Target.i386SysV (Box CallbackRef) CScalar := inferInstance
+#check_failure (inferInstance : Pointer CallbackRef)
+#check_failure (inferInstance : PointerDefault DataRef)
+#check_failure (inferInstance : Blob.Image CallbackRef)
+#check_failure (inferInstance : PointerFree (Box DataRef))
+
+example (P : Type) [Pointer P] : (PointerMeta.fields (Box P) (0 : Fin 1)).direct = [0] := rfl
+example : PointerDecl.target? (TypedPtr Entry) = some Entry := rfl
+example : PointerDecl.nullable? (TypedPtr Entry) = some true := rfl
+example : PointerDefault (TypedPtr Entry) := inferInstance
+
 inductive Choice
 instance : CLayout.HasType Choice := ⟨.record .union false 2 [.leaf .int, .leaf .float].get⟩
 example : CTypeLike (Box Choice) CScalar := inferInstance
