@@ -258,6 +258,51 @@ encodings of the functions denoted by terms, including translations that
 use a finite collection of function bodies. Neither example excludes
 the procedure encoding for arrows returning linear maps.
 
+## Structural values and separate resources
+
+The final open question on EEC† in Krishnaswami’s *A commutative state
+monad over heaps*, `notes/heap-monad.md` §6, concerns two products.
+The ordinary EEC† rules duplicate their value context. Heap-local
+strength is for **separating** tensor. The new
+[structural interpretation](../../../Silmaril/SSA/HigherEEC/ResourceThms.lean)
+uses Set as the cartesian base and puts resource families in the
+computation category. Names below belong to `Structural`.
+
+* [model](../../../Silmaril/SSA/HigherEEC/Structural.lean) generalizes
+  Krishnaswami’s `KleisliModel.algModel` in
+  `lean/SSA/Model/KleisliModel.lean`. Given a locally small computation
+  category with small products and coproducts and objects `I, R`, it
+  constructs an ordinary `SSA.Model (Type u)`. Computations are
+  families of actual arrows, indexed by the structural context.
+  Powers and copowers are indexed products and coproducts.
+* [familyProducts and familySums](../../../Silmaril/SSA/HigherEEC/Families.lean)
+  handle arbitrary small external indexing sets in
+  [HeapSlice](../../../Silmaril/SSA/HeapSlice/README.md). Product entries
+  have one footprint and a single finite support for the whole tuple.
+  Sum tags are discrete. Both constructions include empty families.
+* [algebraProducts and algebraSums](../../../Silmaril/SSA/HigherEEC/AlgebraSums.lean)
+  lift the existence results to Eilenberg–Moore algebras. For sums,
+  coequalizers of algebras suffice. The free algebra on joint generators
+  is quotiented by the action equations of the individual summands.
+* [resourceModel](../../../Silmaril/SSA/HigherEEC/Resource.lean) uses
+  any monad `T` on nominal families whose algebras have coequalizers.
+  Choose a resource interface `X`. The unit object is the free algebra
+  on `X` and the answer object is terminal. `bundleIso` identifies
+  `bundle X B` with the separating tensor of a discrete value set
+  `B` at the empty footprint and `X`. `freeCopies` compares free
+  algebras on those bundles with EEC† copowers.
+* `arrows` identifies the entire direct hom-set at context `Γ` and
+  result `B` with resource maps `bundle X Γ → T (bundle X B)`.
+  `pointArrow_unit` and `pointArrow_bind` give return and sequencing.
+  `doubled` uses the existing StrongIndexed product with the dual to
+  obtain both feedback operators **given** an iterator for the direct
+  fragment.
+
+These structural contexts do not contain arbitrary owned resources.
+The construction neither identifies the two heap products nor assumes
+strength for the cartesian product of heaps. It does not change the
+source typing discipline to permit duplication of a linear heap.
+
 ## References and checks
 
 Krishnaswami’s notes draw on Egger, Møgelberg and Simpson,
@@ -268,8 +313,8 @@ The source models and soundness theorems are in
 `lean/SSA/Model/{RelEEC,ConsistentEEC}.lean` and `EEC/Purity.lean`.
 
 ```sh
-make check CHECK_TARGETS="+Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples +Silmaril.SSA.HigherEEC.Realization +Silmaril.SSA.HigherEEC.ObstructionsThms"
-for entry in Thms Examples Realization ObstructionsThms; do
+make check CHECK_TARGETS="+Silmaril.SSA.HigherEEC.Thms +Silmaril.SSA.HigherEEC.Examples +Silmaril.SSA.HigherEEC.Realization +Silmaril.SSA.HigherEEC.ObstructionsThms +Silmaril.SSA.HigherEEC.ResourceThms"
+for entry in Thms Examples Realization ObstructionsThms ResourceThms; do
   lake env leanchecker --fresh "Silmaril.SSA.HigherEEC.$entry" || exit 1
 done
 ```
