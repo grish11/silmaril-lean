@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.SeparationComparison.Reachable.Defs
+import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Publish
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Backed
 import Silmaril.Proofs.SSA.SeparationComparison.Reachable.Current
 
@@ -13,6 +14,24 @@ namespace SSA.SeparationComparison.Reachable
 open Nom Machine RA SepAlg HeapLaws Silmaril.SSA.RARawTriples
 
 variable {A V X : Type} [DecidableEq A] [Infinite A] [Nominal A V] [Nominal A X]
+
+section Publish
+
+open Silmaril.SSA.RAMovingFrame
+
+variable {τ ρ x y : A} {v : Val A} {w k : WStore A (Val A)} {B : Finset A}
+
+/-- Every exit of the initialized publication prefix has the stated histories. -/
+theorem publish_shape (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y)
+    (e : (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) B x w) : Published τ y x v w :=
+  Proofs.publish_shape tr ty ry e
+
+/-- Publication from zero initialization exits with a fresh name. -/
+theorem publish_exists (tr : τ ≠ ρ) (ty : τ ≠ y) (ry : ρ ≠ y) (v : Val A) :
+    ∃ x w, (raW A (Val A)).Exits (publish ρ y v) (seed τ ρ y) {x} x w :=
+  Proofs.publish_exists tr ty ry v
+
+end Publish
 
 section Backed
 
