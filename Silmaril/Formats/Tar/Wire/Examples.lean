@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Tar.Wire.Thms
+import Silmaril.Formats.Tar.Wire.RecordsImport
 import Silmaril.Prelude.CReflect.Projection
 meta import Silmaril.Formats.Tar.Wire.Defs
 
@@ -36,30 +37,6 @@ private def records := utf8 "8 k=é=\n7 k=\nx\n06 k=\n"
 
 open CReflect ScalarABI
 
-example : CTypeLike Ustar CScalar := inferInstance
-example (abi : Target) : CTypeLikeIn abi Block CScalar := inferInstance
-example : PointerMeta.Full V7 CScalar := inferInstance
-example : PointerMeta.Full Sparse CScalar := inferInstance
-example : PointerMeta.Full Ustar CScalar := inferInstance
-example : PointerMeta.Full OldGNU CScalar := inferInstance
-example : PointerMeta.Full SparseHeader CScalar := inferInstance
-example : PointerMeta.Full Star CScalar := inferInstance
-example : PointerMeta.Full StarIn CScalar := inferInstance
-
-section
-
-variable {A : Type} (abi : A) [ABI.Aligned abi CScalar]
-
-example : PointerMeta.FullIn abi V7 CScalar := inferInstance
-example : PointerMeta.FullIn abi Sparse CScalar := inferInstance
-example : PointerMeta.FullIn abi Ustar CScalar := inferInstance
-example : PointerMeta.FullIn abi OldGNU CScalar := inferInstance
-example : PointerMeta.FullIn abi SparseHeader CScalar := inferInstance
-example : PointerMeta.FullIn abi Star CScalar := star_coherentIn abi
-example : PointerMeta.FullIn abi StarIn CScalar := inferInstance
-
-end
-
 example : (shapeOf Ustar).variants.count = 1 := rfl
 example : ((shapeOf Ustar).fields (0 : Fin 1)).count = 16 := rfl
 example : (StructLike.fields OldGNU).type OldGNU.field.sp = Vector Sparse 4 := rfl
@@ -82,7 +59,6 @@ example : PointerFree Block := PointerFree.ofFree Block (PointerFree.free Block)
 example : PointerFree (Vector PaxRecord 0) := inferInstance
 example : pointerInfo (Vector PaxRecord 1) = .unknown := rfl
 example : ¬ PointerFree (Vector PaxRecord 1) := by decide +kernel
-example : PointerFree (Vector Block 2) := inferInstance
 
 example : True := by
   fail_if_success have _ : PointerFree PaxRecord := inferInstance

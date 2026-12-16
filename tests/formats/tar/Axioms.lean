@@ -5,6 +5,7 @@ import all Silmaril.Formats.Tar.Wire.Thms
 import all Silmaril.Formats.Tar.Wire.Defs
 import all Silmaril.Formats.Tar.Wire.Pax
 import all Silmaril.Formats.Tar.Wire.Records
+import all Silmaril.Formats.Tar.Wire.RecordsImport
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 

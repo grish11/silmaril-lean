@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Formats.Tar.Wire.Defs
-public import Silmaril.Prelude.PointerMeta.Full
 import Silmaril.Proofs.Formats.Tar.Wire.Pax
 
 public section
@@ -61,12 +60,6 @@ theorem block_pointerFree : PointerFree Block := inferInstance
 theorem block_tree_free {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
     PointerMeta.ofTree PointerMeta.scalar (treeIn abi Block) = .free :=
   (PointerMeta.FullIn.agrees abi Block ScalarABI.CScalar).2.2.1.symm.trans (PointerFree.free Block)
-
-theorem star_coherentIn {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
-    PointerMeta.FullIn abi Star ScalarABI.CScalar := by
-  refine PointerMeta.FullIn.ofAgrees abi Star ScalarABI.CScalar ⟨rfl, rfl, rfl, ?_⟩
-  intro j v
-  repeat' first | exact fun i => Fin.elim0 i | (apply Fin.cases; · rfl)
 
 theorem block_payloads (v : Fin 7) :
     PointerMeta.either Block v = [] ∧ PointerMeta.unknown Block v = [] := by

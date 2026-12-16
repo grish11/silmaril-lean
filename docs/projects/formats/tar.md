@@ -84,6 +84,12 @@ Lean constructor tag or machine-endian integer appears in the file model.
 
 ### Reflection
 
+A client importing only `Silmaril.Formats.Tar.Wire.Records` can infer
+`HasPointerInfo Block`, `PointerFree Block`, `PointerMeta.Full Block CScalar`
+and `PointerMeta.FullIn abi Block CScalar` at default limits. The
+[import regression](../../../Silmaril/Formats/Tar/Wire/RecordsImport.lean)
+checks these queries and the default and explicit evidence for every struct.
+
 `CReflect.shapeOf` exposes a single alternative for each struct and seven
 for `Block`. For example, `OldGNU.field.sp` selects a typed
 `Vector Sparse 4`, and `Block.reflectedArms.get? 3` returns the old GNU
@@ -95,7 +101,7 @@ default storage tree, and `CTypeLikeIn` uses the chosen ABI.
 agrees with the selected storage tree and typed field providers.
 `block_tree_free` transfers positive pointer freedom to the storage tree for
 any aligned C scalar table. This does not certify a 512-byte width on custom
-tables. `star_coherentIn` checks the 18 star fields individually to avoid
+tables. The `star_coherentIn` instance checks the 18 star fields individually to avoid
 costly instance search on an abstract ABI.
 `block_pointerFree`, `v7_pointerFree` and `block_payloads` prove positive
 freedom and rule out unknown union payloads. The raw arrays use the shared

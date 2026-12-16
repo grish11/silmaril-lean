@@ -3,6 +3,7 @@ module
 public import Silmaril.Prelude.ByteStruct.Thms
 public import Silmaril.Prelude.CUnion.Defs
 public import Silmaril.Prelude.PointerMeta.Bytes
+public import Silmaril.Prelude.PointerMeta.Full
 import Silmaril.Prelude.ByteStruct.Derive
 import Silmaril.Prelude.CUnion.Derive
 
@@ -117,5 +118,11 @@ inductive Block where
 
 set_option synthInstance.maxSize 256 in
 instance (priority := low) Block.storedFields : PointerMeta.Children Block := inferInstance
+
+instance star_coherentIn {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
+    PointerMeta.FullIn abi Star ScalarABI.CScalar := by
+  refine PointerMeta.FullIn.ofAgrees abi Star ScalarABI.CScalar ⟨rfl, rfl, rfl, ?_⟩
+  intro j v
+  repeat' first | exact fun i => Fin.elim0 i | (apply Fin.cases; · rfl)
 
 end Silmaril.Formats.Tar.Wire
