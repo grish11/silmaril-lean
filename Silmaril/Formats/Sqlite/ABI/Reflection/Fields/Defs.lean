@@ -135,6 +135,16 @@ abbrev Members.childInfo (ms : Members) (T : Type) :
   | .struct, _, i => (ms.field i).pointers
   | .union, v, _ => (ms.field v).pointers
 
+/-- Only a union arm has an independent provider. The singleton record
+variant denotes the enclosing object, whose fields determine its summary. -/
+abbrev Members.armInfo (ms : Members) (T : Type) :
+    (k : CLayout.Kind) → (v : (ms.shape T k).variants.Index) →
+    HasPointerInfo ((ms.shape T k).variants.type v)
+  | .struct, _ => ⟨.unknown⟩
+  | .union, v => (ms.field v).pointers
+
+instance : PointerMeta.ArmInfo (Object x) := ⟨r.members.armInfo _ _⟩
+
 instance : PointerMeta.Children (Object x) := ⟨r.members.childInfo _ _, .payloads⟩
 
 end Silmaril.SqliteABI.Reflection

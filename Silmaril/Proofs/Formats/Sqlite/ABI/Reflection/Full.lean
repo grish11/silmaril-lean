@@ -52,12 +52,17 @@ variable {A K : Type} (abi : A) [ABI.Aligned abi Atom]
 private theorem agrees (ms : Members) (T : Type) (k : CLayout.Kind) (t : LayoutTree.Tree Atom)
     (g : CReflect.Group k ms.slots t) (h : summary ms = ofTree Atom.info t) :
     letI : CReflect.HasShape T := ⟨ms.shape T k⟩
+    letI : ArmInfo T := ⟨ms.armInfo T k⟩
     letI : Children T := ⟨ms.childInfo T k, .payloads⟩
     Agrees T (ms.bind T k g) (ms.providers abi T k g) := by
   have root := (stored_eq ms T k).trans h
   cases k with
-  | struct => exact ⟨rfl, rfl, root, fun _ i => (ms.field i).coherent _⟩
-  | union => exact ⟨rfl, rfl, root, fun v _ => (ms.field v).coherent _⟩
+  | struct =>
+    exact ⟨rfl, rfl, root, rfl, fun _ => ⟨.inl rfl, fun i => (ms.field i).coherent _⟩⟩
+  | union =>
+    exact ⟨rfl, rfl, root, rfl, fun v =>
+      ⟨.inr ⟨congrArg some ((ms.field v).coherent _).symm, (singleton _).symm⟩,
+       fun _ => (ms.field v).coherent _⟩⟩
 
 public theorem fullIn [Declaration K] (x : K) [r : Reflected x] : FullIn abi (Object x) Atom := by
   have h := tree_summary r.members r.kind r.label (ABI.field abi)

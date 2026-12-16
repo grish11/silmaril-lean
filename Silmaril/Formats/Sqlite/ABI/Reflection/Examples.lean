@@ -100,6 +100,16 @@ example : (membersOf V35300.InternalStruct.backup).index? "zDestDb" = none := by
 example : ((membersOf V35304.InternalStruct.backup).field? "zDestDb").bind Field.pointee? =
     some (.atom (.scalar .char)) := by decide +kernel
 
+example : ((inferInstance : PointerMeta.ArmInfo V35401.P4).child ⟨0, by decide⟩).info =
+    .free := rfl
+example : ((inferInstance : PointerMeta.ArmInfo V35304.P4).child ⟨3, by decide⟩).info =
+    .direct := rfl
+
+-- Both FuncDef.u arms are pointers. Changing just the arm metadata must fail.
+example :
+    letI : PointerMeta.ArmInfo (V35401.Union .funcLinks) := ⟨fun _ => ⟨.free⟩⟩
+    ¬ PointerMeta.Full (V35401.Union .funcLinks) Atom := by decide +kernel
+
 example : (PointerMeta.directPaths V35401.P4).map (fun x =>
     (shapeOf V35401.P4).variants.name x.1) =
     ["p", "z", "pFunc", "pCtx", "pColl", "pMem", "pVtab", "pKeyInfo", "ai", "pProgram",
