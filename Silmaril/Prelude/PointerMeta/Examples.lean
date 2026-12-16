@@ -50,18 +50,19 @@ section Profiles
 variable {A : Type} (abi : A) [ABI.Aligned abi CScalar]
 variable (U : Type) [CLayout.HasType U]
 
+theorem resolve_name (ty : CLayout.Ty CScalar) (s : String) :
+    nameFits s (LayoutTree.resolve abi ty) := by cases ty <;> trivial
+
+theorem resolve_member (ty : CLayout.Ty CScalar) :
+    unlabel (child (LayoutTree.resolve abi ty)) = unlabel (LayoutTree.resolve abi ty) := by
+  cases ty <;> rfl
+
 instance : HasBindingIn abi (Cell U) CScalar where
-  binding := .record ⟨false, fun _ => treeIn abi U, rfl,
-    fun _ => by
-      change nameFits "value" (LayoutTree.resolve abi (CLayout.HasType.ty U))
-      cases CLayout.HasType.ty U <;> trivial⟩
+  binding := .record ⟨false, fun _ => treeIn abi U, rfl, fun _ => resolve_name abi _ _⟩
 
 instance : CTypeLikeIn abi (Cell U) CScalar where
   providers := fun _ => .explicit abi
-  agrees := ⟨rfl, fun _ => by
-    change unlabel (child (LayoutTree.resolve abi (CLayout.HasType.ty U))) =
-      unlabel (LayoutTree.resolve abi (CLayout.HasType.ty U))
-    cases CLayout.HasType.ty U <;> rfl⟩
+  agrees := ⟨rfl, fun _ => resolve_member abi _⟩
 
 instance : HasBinding (Cell U) CScalar := HasBindingIn.select Target.x86_64SysV _ rfl
 instance : CTypeLike (Cell U) CScalar := CTypeLikeIn.select Target.x86_64SysV _ rfl
@@ -93,6 +94,43 @@ example : (indirectPaths Choice).map (Path.ordinal Choice) = [(1, 0)] := by deci
 example : (eitherPaths Choice).map (Path.ordinal Choice) = [(0, 0), (1, 0)] := by decide +kernel
 example : (eitherPaths Choice).Nodup := paths_nodup Choice _
 example : pointerInfo Choice = .indirect := by decide +kernel
+
+instance : CLayout.HasType Callback := ⟨.leaf .pointer⟩
+
+instance (v : Fin 2) : CLayout.HasType (arg v) := by
+  unfold arg
+  split <;> infer_instance
+
+instance : CLayout.HasType Choice :=
+  ⟨.record .union false 2 fun v => CLayout.HasType.ty (arg v)⟩
+
+section UnionProfiles
+
+variable {A : Type} (abi : A) [ABI.Aligned abi CScalar]
+
+instance : HasBindingIn abi Choice CScalar where
+  binding := .union {
+    group := ⟨false, fun j => treeIn abi (arg j), rfl, fun _ => resolve_name abi _ _⟩
+    products _ := .direct rfl }
+
+def provider (j : Fin 2) : Provider (arg j) CScalar (.explicit abi) := .explicit abi
+
+instance : CTypeLikeIn abi Choice CScalar where
+  providers := ⟨fun v _ => provider abi v, fun v => some (provider abi v)⟩
+  agrees := ⟨fun _ _ => resolve_member abi _, fun _ => resolve_member abi _⟩
+
+example : FullIn abi Choice CScalar := inferInstance
+
+-- A bad table can agree at the root and still misclassify the pointer arm.
+section WrongArm
+
+local instance : Children Choice := ⟨fun _ _ => ⟨.indirect⟩, .payloads⟩
+
+example : pointerInfo Choice = .indirect := by decide +kernel
+example : ¬FullIn Target.x86_64SysV Choice CScalar := by decide +kernel
+
+end WrongArm
+end UnionProfiles
 
 -- The same source fields need not occupy any storage in a tag-only representation.
 section Erasure
