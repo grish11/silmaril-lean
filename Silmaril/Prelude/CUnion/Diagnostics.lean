@@ -111,12 +111,36 @@ private def Late.VariantTag.second := 3
 #guard_msgs in
 attribute [c_union] Late
 
+public inductive NamedFamily where | first (v : UInt16)
+public abbrev oldKey : ValueFamily.Descriptor NamedFamily "variant" := .mk
+public instance (priority := high) : HasCName oldKey := ⟨.union (.named "old") none⟩
+
+/-- error: 'Silmaril.CUnion.Diagnostics.NamedFamily.VariantFamily' already has a HasCName -/
+#guard_msgs in
+attribute [c_union c_tag = "new"] NamedFamily
+
+private inductive PrivateFamily where | first
+private instance (role : String) : HasCName (.mk : ValueFamily.Descriptor PrivateFamily role) :=
+  ⟨.struct .unknown (some "Original")⟩
+
+/-- error: 'Silmaril.CUnion.Diagnostics.PrivateFamily.VariantFamily' already has a HasCName -/
+#guard_msgs in
+attribute [c_union tagged UInt8 [6] c_anonymous] PrivateFamily
+
+public inductive NamedCarrier where | first
+private instance : HasCName NamedCarrier := ⟨.union .anonymous none⟩
+
+/-- error: 'Silmaril.CUnion.Diagnostics.NamedCarrier' already has a HasCName -/
+#guard_msgs in
+attribute [c_union c_typedef = "New"] NamedCarrier
+
 -- Check actual declaration names (including private prefixes), even if a
 -- declaration would fail to elaborate or an asynchronous task left an axiom.
 open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
-  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``Clash, ``Late] do
+  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``Clash, ``Late,
+      ``NamedFamily, ``PrivateFamily, ``NamedCarrier] do
     for suffix in [`variant, `reflectedArms, `payload, `tags, `tagValue, `record, `instHasType,
         `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn, `reflectedFields, `instHasShape,
         `instArmInfo, `instChildren, `instHasBinding, `instHasBindingIn, `instCTypeLike,
@@ -126,6 +150,20 @@ run_cmd do
         `instVariant, `instCoproduct, `instStoredTags, `instCName, `instVariantCName, `instCNameAgrees] do
       if t == ``Clash && suffix == `reflectedFields then continue
       if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
+
+attribute [c_union] NamedFamily NamedCarrier
+private instance : HasCName PrivateFamily := ⟨.struct (.named "separate") none⟩
+attribute [c_union tagged UInt8 [6]] PrivateFamily
+
+example : cNameOf NamedFamily.VariantFamily = .union (.named "old") none := rfl
+example : cNameOf NamedCarrier = .union .anonymous none := rfl
+example : cNameOf PrivateFamily = .struct (.named "separate") none := rfl
+example : cNameOf PrivateFamily.VariantFamily = .struct .unknown (some "Original") := rfl
+example : True := by
+  fail_if_success have : HasCName NamedFamily := inferInstance
+  fail_if_success have : HasCName NamedCarrier.VariantFamily := inferInstance
+  fail_if_success have : CName.Agrees PrivateFamily PrivateFamily.VariantFamily := inferInstance
+  trivial
 
 attribute [c_union tagged UInt8 (a.b = 3, b = 1, «a.b» = 2) c_typedef = "Shadow"] Shadow
 example : cNameOf Shadow = .struct .unknown (some "Shadow") := rfl

@@ -155,8 +155,10 @@ example : CName.Agrees Result Result.VariantFamily := inferInstance
 ```
 
 For a tagged union, these options name the enclosing C struct. They
-do not name its inner union or its integer code type. Without any C-name
-option, the generator leaves the carrier and descriptor names unspecified.
+do not name its inner union or its integer code type. If either `T` or
+the descriptor `(.mk : ValueFamily.Descriptor T "variant")` already has
+a `HasCName` instance, the generator rejects explicit C name options.
+Omit those options to keep existing names without asserting agreement.
 
 ## Storage and pointer queries
 

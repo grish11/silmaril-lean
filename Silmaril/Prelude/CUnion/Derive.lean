@@ -191,6 +191,14 @@ private def certify (name : Name) (abi : Expr) (params : Array Expr) (tag? : Opt
   if let some value := value? then
     install (name ++ kind.appendBefore "inst") (← mkLambdaFVars params value)
 
+private def descriptor (t : Expr) : MetaM Expr :=
+  mkAppOptM ``ValueFamily.Descriptor.mk #[some t, some (mkStrLit "variant")]
+
+private def checkCName (key : Expr) (name : Name) : MetaM Unit :=
+  withExporting (isExporting := false) do
+    if (← synthInstance? (← mkAppM ``HasCName #[key])).isSome then
+      throwError "'{privateToUserName name}' already has a HasCName"
+
 /-- The constructor lives beside the tag type so even an arm named `mk`
 can have its full relative name inside the tag namespace. -/
 private def variantTag (name tag : Name) (keys : Array Name) : MetaM Unit :=
@@ -203,8 +211,8 @@ private def variantTag (name tag : Name) (keys : Array Name) : MetaM Unit :=
       if (← getEnv).contains decl then throwError "name '{privateToUserName decl}' already exists"
     if [key, atName, indexName].contains tag then
       throwError "reserved C union tag type name '{privateToUserName tag}'"
-    discard <| emit key (← mkAppOptM ``ValueFamily.Descriptor.mk
-      #[some (mkConst name), some (mkStrLit "variant")])
+    discard <| emit key (← descriptor (mkConst name))
+    setReducibleAttribute key
     let wrap : Constructor := {name := atName, type := ← mkArrow (fin keys.size) ty}
     addDecl (.inductDecl [] 0 [{name := tag, type := mkSort 1, ctors := [wrap]}] false)
     mkCasesOn tag
@@ -227,6 +235,9 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) (tagName : Na
       ind.numParams != 0 || ind.numIndices != 0 || !(← isDefEq ind.type (mkSort 1)) then
     throwError "c_union requires a nonempty, nonrecursive, monomorphic inductive in Type"
   let t := mkConst name
+  if cName?.isSome then
+    checkCName t name
+    checkCName (← descriptor t) (name ++ `VariantFamily)
   if (← synthInstance? (← mkAppM ``CLayout.HasType #[t])).isSome then
     throwError "'{privateToUserName name}' already has a CLayout.HasType"
   if (← synthInstance? (← mkAppM ``HasLayout #[t])).isSome then
@@ -295,8 +306,7 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) (tagName : Na
   let k := mkConst (name ++ `VariantFamily)
   if let some decl := cName? then
     for (key, suffix) in [(t, `instCName), (k, `instVariantCName)] do
-      let goal ← mkAppM ``HasCName #[key]
-      if (← synthInstance? goal).isSome then throwError "already has an instance of {goal}"
+      checkCName key key.constName!
       install (name ++ suffix) (← mkAppOptM ``HasCName.mk #[none, some key, some (toExpr decl)])
     install (name ++ `instCNameAgrees) (← mkAppOptM ``CName.Agrees.mk
       #[some t, none, some k, none, none, some (← mkEqRefl (toExpr decl))])
