@@ -100,4 +100,64 @@ theorem frame (G : Ghosts C) (closed : Stable C Ax) (e : Free C Ax effects t s U
     · rw [← frame_combine]; exact ih F
   | given p a b => exact .given (closed _ _ _ _ F p) (frame_normal G a F) (frame_normal G b F)
 
+theorem remove (G : Ghosts C) (closed : Stable C Ax) (e : Proof C Ax t s U Q) :
+    Free C Ax effects t s U Q := by
+  induction e with
+  | refl d => exact .refl ((finite_iff_normal G).mp d)
+  | symm _ ih => exact .symm ih
+  | trans _ _ a b => exact .trans a b
+  | conseq _ sub post ih => exact .conseq ih sub post
+  | union _ _ a b => exact .union a b
+  | existsGhost _ ih => exact .existsGhost ih
+  | existsData _ ih => exact .existsData ih
+  | empty => exact .empty ..
+  | frame F _ ih => exact frame G closed ih F
+  | fst _ ih => exact .fst ih
+  | snd _ ih => exact .snd ih
+  | pair _ _ a b => exact .pair a b
+  | lam _ ih => exact .lam ih
+  | app e _ ih => exact .app e ih
+  | let_ e _ ih => exact .let_ e ih
+  | letpair e _ ih => exact .letpair e ih
+  | case e _ _ a b => exact .case e a b
+  | op a e _ ih => exact .op a e ih
+  | slet _ _ a b => exact .slet a b
+  | fix _ _ a b => exact .fix a b
+  | plain p a b => exact .plain p ((finite_iff_normal G).mp a) ((finite_iff_normal G).mp b)
+  | zero v a b => exact .zero v ((finite_iff_normal G).mp a) ((finite_iff_normal G).mp b)
+  | rewrite r v w eq a b =>
+    exact .rewrite r v w eq ((finite_iff_normal G).mp a) ((finite_iff_normal G).mp b)
+  | unif pure a b c h _ d ih =>
+    exact .sim (.inr pure) ((finite_iff_normal G).mp a) ((finite_iff_normal G).mp b)
+      ((finite_iff_normal G).mp c) ((finite_iff_normal G).mp h) ih ((finite_iff_normal G).mp d)
+  | given p a b => exact .given p ((finite_iff_normal G).mp a) ((finite_iff_normal G).mp b)
+
+theorem proof (e : Free C Ax false t s U Q) : Proof C Ax t s U Q := by
+  induction e with
+  | refl d => exact .refl d.typing
+  | symm _ ih => exact .symm ih
+  | trans _ _ a b => exact .trans a b
+  | conseq _ sub post ih => exact .conseq ih sub post
+  | union _ _ a b => exact .union a b
+  | existsGhost _ ih => exact .existsGhost ih
+  | existsData _ ih => exact .existsData ih
+  | empty => exact .empty ..
+  | fst _ ih => exact .fst ih
+  | snd _ ih => exact .snd ih
+  | pair _ _ a b => exact .pair a b
+  | lam _ ih => exact .lam ih
+  | app e _ ih => exact .app e ih
+  | let_ e _ ih => exact .let_ e ih
+  | letpair e _ ih => exact .letpair e ih
+  | case e _ _ a b => exact .case e a b
+  | op a e _ ih => exact .op a e ih
+  | slet _ _ a b => exact .slet a b
+  | fix _ _ a b => exact .fix a b
+  | plain p a b => exact .plain p a.typing b.typing
+  | zero v a b => exact .zero v a.typing b.typing
+  | rewrite r v w eq a b => exact .rewrite r v w eq a.typing b.typing
+  | sim allowed a b c h _ d ih =>
+    exact .unif (allowed.resolve_left (by decide)) a.typing b.typing c.typing h.typing ih d.typing
+  | given p a b => exact .given p a.typing b.typing
+
 end Silmaril.SSA.PowersetFrame.Proofs
