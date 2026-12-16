@@ -91,4 +91,64 @@ theorem binders_avoid_message {X : Type} [Nominal A X] {c : Tree (raLockSig A (V
       exact (message_support hj hit).trans Finset.subset_union_left
     exact Finset.disjoint_union_left.mpr ⟨st.disjoint.mono_right sub, ih (r.tail st)⟩
 
+/-- On the named machine the *same tree* can return only an
+initial message. None of its binders can occur in the reply.
+No currency premise is needed. If the lock view was current,
+the reply is forced to the last payload. -/
+theorem named_allocation_read {G : Finset Unit} {y : WStore A (Val A) × Free Unit}
+    (hx : w.val.val x = some (.hist H))
+    (ex : (lockMachine (cellRegistry l x).locks).Exits (reservedAllocateThenTake l τ x)
+      (w, Free.some G) B v y) :
+    (∃ t U, H.msg t = some (v, U)) ∧ Disjoint B (supp (𝔸 := A) v) ∧
+      (∀ u, Visible w l x H u → v = u) := by
+  let g := cellRegistry l x
+  have run := ex
+  unfold reservedAllocateThenTake at run
+  rw [allocate_body] at run
+  obtain ⟨a, ⟨z, _⟩, _, _, st, rest, _⟩ := named_op_first run
+  obtain ⟨rfl, alloc⟩ := (memory_step g _ _ _).mp st
+  obtain ⟨_, hn, _, _, _, hz⟩ := allocation_store alloc
+  have keep {j : A} {c : Cell A (Val A)} (hc : w.val.val j = some c) :
+      z.val.val j = w.val.val j := by
+    rw [hz, Store.put_val_ne _ _ (show j ≠ a from fun e => hn (e ▸ Store.mem_supp_of_val hc))]
+  change (lockMachine g.locks).Exits
+    ((borrow (g.family ()) l τ).bind fun _ => (body One τ (headRead x)).bind
+      fun b => (returnLock (g.family ()) l τ).bind fun _ => Tree.ret b) _ _ _ _ at rest
+  rw [headRead_body] at rest
+  unfold borrow transfer at rest
+  erw [Tree.bind_assoc] at rest
+  obtain ⟨_, _, _, _, take, rest, _⟩ := named_op_first rest
+  obtain ⟨_, _, rfl, _⟩ := (take_step g () _ _).mp take
+  erw [Tree.bind_assoc] at rest
+  obtain ⟨n, ⟨p, _⟩, _, _, fork, rest, _⟩ := named_op_first rest
+  obtain ⟨_, ⟨q, _⟩, _, _, sync, rest, _⟩ := named_op_first rest
+  obtain ⟨rfl, hf⟩ := (memory_step g _ _ _).mp fork
+  obtain ⟨rfl, hs⟩ := (memory_step g _ _ _).mp sync
+  obtain ⟨_, _, hl, ht, _, _, hc⟩ := copyJoin_steps hf hs
+  obtain ⟨r, _, _, _, rd, rest, _⟩ := named_op_first rest
+  obtain ⟨_, read⟩ := (memory_step g _ _ _).mp rd
+  unfold returnLock transfer at rest
+  erw [Tree.bind_assoc, Tree.bind_assoc] at rest
+  obtain ⟨_, _, _, _, _, rest, _⟩ := named_op_first rest
+  obtain ⟨_, _, _, _, _, rest, _⟩ := named_op_first rest
+  obtain ⟨_, _, _, _, _, rest, _⟩ := named_op_first rest
+  have ev : r = v := ((exits_ret_iff _).mp rest).2.1.symm
+  subst r
+  have hh : q.val.val x = some (.hist H) := by
+    have hk := (keep hx).trans hx
+    have ne : x ≠ τ := by intro e; rw [e, ht] at hk; cases hk
+    rw [(copyJoin_store hl ht hc).2, Store.put_val_ne _ _ ne, hk]
+  obtain ⟨_, _, ho, hm, hb, _, _, eq⟩ := (Step.of_sub read).node_inv
+  obtain rfl := Tree.ret_inj eq
+  rw [RA.step_read] at ho
+  obtain ⟨_, _, _, _, _, _, _, hH, ⟨_, _, t, _, rfl, rfl, _, hit, _, _⟩, _⟩ :=
+    relStep_mem ho hm hb
+  cases hH.symm.trans hh
+  have avoid := binders_avoid_message (plan_target (allocation_plan l τ x false)).1 hx hit ex
+  rw [supp_prod] at avoid
+  refine ⟨⟨t, _, hit⟩, avoid.mono_right Finset.subset_union_left, fun u hv => ?_⟩
+  obtain ⟨_, _, hu, _⟩ := id hv
+  have hv' := copyJoin_visible (visible_of_eq hv (keep hu) (keep hx)) ht hc
+  exact (latest_read hv' read).2.1
+
 end SSA.RALockTranslation.Proofs

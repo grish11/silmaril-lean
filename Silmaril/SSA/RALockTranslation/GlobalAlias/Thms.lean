@@ -55,4 +55,16 @@ theorem binders_avoid_message {X : Type} [Nominal A X] {c : Tree (raLockSig A (V
     Disjoint B (supp (𝔸 := A) m) :=
   Proofs.binders_avoid_message ha hx hm ex
 
+/-- On the named machine the *same tree* can return only an
+initial message. None of its binders can occur in the reply.
+No currency premise is needed. If the lock view was current,
+the reply is forced to the last payload. -/
+theorem named_allocation_read {G : Finset Unit} {y : WStore A (Val A) × Free Unit}
+    (hx : w.val.val x = some (.hist H))
+    (ex : (lockMachine (cellRegistry l x).locks).Exits (reservedAllocateThenTake l τ x)
+      (w, Free.some G) B v y) :
+    (∃ t U, H.msg t = some (v, U)) ∧ Disjoint B (supp (𝔸 := A) v) ∧
+      (∀ u, Visible w l x H u → v = u) :=
+  Proofs.named_allocation_read hx ex
+
 end SSA.RALockTranslation
