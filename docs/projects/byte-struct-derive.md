@@ -74,7 +74,10 @@ attributes reject an existing default when deriving fixed geometry.
 products of leaves, it proves [conjunction evidence](layout-families.md#tree-projections)
 for the default and every aligned ABI. Resolving sizes and adding labels
 preserve this property.
-An unknown shape may need a proof. An embedded union requires an arm choice
+For a polymorphic record, `ByteStruct.ReflectedField.Product T` supplies
+the missing declaration proof at the use site. Scalars, vectors of products
+and derived product records supply it automatically. Even an empty array
+retains its element declaration for this check. An embedded union requires an arm choice
 when flattening to a single struct.
 
 `Stamp.byteLayout` uses the default. `byteLayoutAt abi widths` requires
@@ -165,7 +168,10 @@ typed agreement while leaving the geometry binding available.
 
 `PointerMeta.fields` lists direct pointer slots, indirect occurrences
 inside by-value fields, their union (`either`), and unknown positions.
-Child metadata is selected at the use site. An empty `either` list alone
+Child metadata is selected at the use site. With `[HasPointerInfo T]`
+and `[PointerFree T]`, a generic payload of type `T` can contribute to
+a record freedom proof, even if a concrete sibling gains its evidence
+only in a later module. An empty `either` list alone
 cannot certify freedom. `Vector T n` preserves the element schema and
 names. A zero-length array stores no elements. `Blob.FixedBytes n` uses
 an array of unsigned chars. The 64-bit `TypedPtr` carrier needs separate

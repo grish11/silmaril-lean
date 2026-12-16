@@ -59,6 +59,34 @@ example : Batch.byteLayout.width = 8 := by decide +kernel
 example (n : Nat) (abi : ScalarABI.Target) : CWidth abi (Vector UInt16 n) := inferInstance
 
 open CReflect ScalarABI
+open PrivateImport
+
+example : CTypeLike (Box UInt32) CScalar := inferInstance
+example : PointerMeta.Full (Box UInt32) CScalar := inferInstance
+example : HasConjLayoutTree (Box UInt32) CScalar := inferInstance
+example : HasConjLayoutTreeIn Target.win64 (Box UInt32) CScalar := inferInstance
+example : HasConjLayoutTree (Box (Vector (Box Entry) 2)) CScalar := inferInstance
+example (abi : Target) (T : Type) [CLayout.HasType T] [ReflectedField.Product T] :
+    HasConjLayoutTreeIn abi (Box T) CScalar := inferInstance
+
+inductive Choice
+instance : CLayout.HasType Choice := ⟨.record .union false 2 [.leaf .int, .leaf .float].get⟩
+example : CTypeLike (Box Choice) CScalar := inferInstance
+example : (bindingOf (Box Choice)).flatten.layout = layoutOf (Box Choice) := treeOf_layout _
+#check_failure (inferInstance : HasConjLayoutTree (Box Choice) CScalar)
+#check_failure (inferInstance : HasConjLayoutTreeIn Target.win64 (Box (Vector Choice 0)) CScalar)
+
+example (T : Type) [HasPointerInfo T] [PointerFree T] : PointerFree (Box (Box T)) := inferInstance
+example (T : Type) [HasPointerInfo T] [PointerFree T] [HasPointerInfo Future] [PointerFree Future] :
+    PointerFree (Late T) := inferInstance
+example : (PointerMeta.fields (Late UInt32) (0 : Fin 1)).unknown = [0] := by decide +kernel
+#check_failure (inferInstance : PointerFree (Late UInt32))
+section
+local instance : HasPointerInfo Future := ⟨.free⟩
+example : PointerFree (Late UInt32) := inferInstance
+example (T : Type) [HasPointerInfo T] [PointerFree T] : PointerFree (Late T) := inferInstance
+#check_failure (inferInstance : PointerFree (Late (TypedPtr Unit)))
+end
 
 example (T : Type) : (shapeOf (Checked T)).variants.count = 1 := rfl
 example (T : Type) : (shapeOf (Checked T)).variants.type (0 : Fin 1) = Checked T := rfl

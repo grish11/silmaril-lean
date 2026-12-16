@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Prelude.ByteStruct.Array.Defs
 public import Silmaril.Prelude.PointerMeta.Full
 public import Silmaril.Prelude.PointerMeta.Bytes
 public import Silmaril.Prelude.LayoutTree.Normal.Evidence
@@ -49,18 +50,49 @@ abbrev children (ms : Fin n → ReflectedField T) (xs : Fin n → PointerMeta.In
     @PointerMeta.Children T ⟨.record T (structLike ms).fields⟩ :=
   @PointerMeta.Children.mk T ⟨.record T (structLike ms).fields⟩ (fun _ i => ⟨xs i⟩) .payloads
 
+/-- Positive field evidence for the exact selected child. The first instance
+allows a concrete carrier to acquire metadata after a record is declared. -/
+class FreeSlot (U : Type) [c : PointerMeta.Child U] : Prop where
+  eq : c.evidence.info = .free
+
+instance {U : Type} : @FreeSlot U ⟨⟨.free⟩⟩ := @FreeSlot.mk U ⟨⟨.free⟩⟩ rfl
+
+instance (priority := low) {U : Type} [c : PointerMeta.Child U] [@PointerFree U c.evidence] :
+    FreeSlot U := ⟨@PointerFree.free U c.evidence inferInstance⟩
+
 abbrev AllFree (xs : List PointerMeta.Info) : Prop :=
   ∀ i, xs.get i = .free
 
 theorem nil_free : AllFree [] := fun i => Fin.elim0 i
 
 theorem cons_free (f : ReflectedField T) (x : HasPointerInfo f.type) (xs : List PointerMeta.Info)
-    (h : @PointerFree f.type x) (hs : AllFree xs) : AllFree (info f x :: xs) :=
-  Fin.cases (@PointerFree.free _ x h) hs
+    (h : x.info = .free) (hs : AllFree xs) : AllFree (info f x :: xs) :=
+  Fin.cases h hs
 
 theorem freeOfChildren (T : Type) [CReflect.HasShape T] [c : PointerMeta.Children T]
     (h : c.policy = .payloads) (hc : ∀ v i, (c.child v i).info = .free) : PointerFree T :=
   PointerFree.ofFree T ((PointerMeta.stored_payloads_free T h).2 hc)
+
+/-- Product evidence for the source declaration, independent of any ABI or names. -/
+class Product (U : Type) [CLayout.HasType U] : Prop where
+  only : (CLayout.HasType.ty U).structOnly = true
+
+instance {U : Type} {k : CScalar} : @Product U ⟨.leaf k⟩ := @Product.mk U ⟨.leaf k⟩ rfl
+
+instance {U : Type} {k : CScalar} {size : Nat} : @Product U ⟨.array (.leaf k) size⟩ :=
+  @Product.mk U ⟨.array (.leaf k) size⟩ rfl
+
+instance [CLayout.HasType T] [Product T] : Product (Vector T n) :=
+  ⟨Product.only (U := T)⟩
+
+theorem products_cons (tag : CLayout.Ty CScalar) (ts : List (CLayout.Ty CScalar))
+    (h : tag.structOnly = true) (hs : ts.all CLayout.Ty.structOnly = true) :
+    (tag :: ts).all CLayout.Ty.structOnly = true := by simp [h, hs]
+
+theorem products_record (p : Bool) (ts : List (CLayout.Ty CScalar))
+    (h : ts.all CLayout.Ty.structOnly = true) :
+    (CLayout.Ty.record .struct p ts.length ts.get).structOnly = true :=
+  decide_eq_true fun i => (List.all_eq_true.mp h) _ (List.get_mem ts i)
 
 open CReflect
 
@@ -72,7 +104,7 @@ theorem recordOnly (packed : Bool) (ts : List (CLayout.Ty CScalar)) (names : Lay
     ((LayoutTree.resolve abi (.record .struct packed ts.length ts.get)).label names).ty.structOnly =
       true := by
   rw [Tree.label_ty, LayoutTree.resolve_ty]
-  exact decide_eq_true fun i => (List.all_eq_true.mp h) _ (List.get_mem ts i)
+  exact products_record packed ts h
 
 /-- A selected child provider must agree with its declaration, including leaf IDs. -/
 class Matches (U : Type) [CLayout.HasType U] [HasLayoutIn abi U]

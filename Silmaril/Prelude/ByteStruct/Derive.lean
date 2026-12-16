@@ -205,22 +205,13 @@ private def checkDefault (r : Record) : MetaM Unit := do
     throwError "'{privateToUserName r.name}' already has a HasLayout"
 
 /-- Defer evidence to the use site, so a later import or local instance can refine it. -/
-private def withProviders (r : Record) (cls : Name) (types : List Expr)
+private def withProviders (r : Record) (goal : Expr → MetaM Expr) (types : List Expr)
     (k : Record → MetaM Unit) : MetaM Unit := do
   match types with
   | [] => k r
   | ty :: rest =>
-    withLocalDecl `provider .instImplicit (← mkAppM cls #[ty]) fun inst =>
-      withProviders { r with params := r.params.push inst } cls rest k
-
-private def withFree (r : Record) (types : List Expr) (k : Record → MetaM Unit) : MetaM Unit := do
-  match types with
-  | [] => k r
-  | ty :: rest =>
-    let ev ← mkAppOptM ``PointerMeta.Child.evidence #[some ty, none]
-    let prop ← mkAppOptM ``PointerFree #[some ty, some ev]
-    withLocalDecl `free .instImplicit (← whnf prop) fun h =>
-      withFree { r with params := r.params.push h } rest k
+    withLocalDecl `provider .instImplicit (← goal ty) fun inst =>
+      withProviders { r with params := r.params.push inst } goal rest k
 
 private def singletonFn (body : Expr) : Expr :=
   mkLambda `variant .default (mkApp (mkConst ``Fin) (mkNatLit 1)) body
@@ -231,7 +222,7 @@ private def childTable (r : Record) (fields : List Expr) (free : Bool) : MetaM E
   for (slot, f) in (fields.zip r.fields.toList).reverse do
     let ev ← mkAppOptM ``PointerMeta.Child.evidence #[some f.type, none]
     if free then
-      let h ← synthInstance (← mkAppOptM ``PointerFree #[some f.type, some ev])
+      let h ← mkAppOptM ``ReflectedField.FreeSlot.eq #[some f.type, none, none]
       proof ← mkAppM ``ReflectedField.cons_free #[slot, ev, table, h, proof]
     table ← mkAppM ``List.cons #[← mkAppM ``ReflectedField.info #[slot, ev], table]
   if free then return singletonFn proof
@@ -240,18 +231,12 @@ private def childTable (r : Record) (fields : List Expr) (free : Bool) : MetaM E
 private def pointerChildren (r : Record) (ms : Expr) (fields : List Expr) : MetaM Unit := do
   let types := (r.fields.toList.map Field.type).eraseDups
   let policy := mkConst ``PointerMeta.Policy.payloads
-  withProviders r ``PointerMeta.Child types fun r => do
+  withProviders r (fun t => mkAppM ``PointerMeta.Child #[t]) types fun r => do
     let table ← childTable r fields false
     let inst ← mkAppM ``ReflectedField.children #[ms, table]
     discard <| emit r `instPointerChildren inst true
-  let params := types.filter Expr.hasFVar
-  unless params.isEmpty do
-    for ty in types do
-      unless ty.hasFVar do
-        let ev ← mkAppOptM ``PointerMeta.Child.evidence #[some ty, none]
-        if (← synthInstance? (← mkAppOptM ``PointerFree #[some ty, some ev])).isNone then return
-    withProviders r ``PointerMeta.Child params fun r =>
-      withFree r params fun r => do
+    if types.any Expr.hasFVar then
+      withProviders r (fun t => mkAppOptM ``ReflectedField.FreeSlot #[some t, none]) types fun r => do
         let all ← childTable r fields true
         let inst ← synthInstance (← mkAppOptM ``PointerMeta.Children #[some r.type, none])
         let proof ← mkAppOptM ``ReflectedField.freeOfChildren
@@ -322,36 +307,55 @@ private def cBindingDefault (r : Record) (abi : Expr) : MetaM Unit := do
     let cert ← mkAppM ``CReflect.CTypeLikeIn.select #[abi, r.type, eq]
     discard <| emit { r with params := r.params.push h } `instCTypeLike cert true
 
+private def withProducts (r : Record) (tagList : Expr) (k : Record → Expr → MetaM Unit) :
+    MetaM Unit := do
+  let pred ← mkAppOptM ``CLayout.Ty.structOnly #[some (mkConst ``ScalarABI.CScalar)]
+  let yes ← mkEqRefl (toExpr true)
+  if ← withDefault (isDefEq (← mkAppM ``List.all #[tagList, pred]) (toExpr true)) then
+    k r yes
+  else if tagList.hasFVar then
+    let types := (r.fields.toList.map Field.type).eraseDups
+    withProviders r (fun t => mkAppOptM ``ReflectedField.Product #[some t, none]) types fun r => do
+      let mut proof := yes
+      let mut tags ← mkListLit (mkApp (mkConst ``CLayout.Ty) (mkConst ``ScalarABI.CScalar)) []
+      for f in r.fields.reverse do
+        let tag ← mkAppOptM ``CLayout.HasType.ty #[some f.type, none]
+        let h ← mkAppOptM ``ReflectedField.Product.only #[some f.type, none, none]
+        proof ← mkAppM ``ReflectedField.products_cons #[tag, tags, h, proof]
+        tags ← mkAppM ``List.cons #[tag, tags]
+      k r proof
+
 private def cTree (r : Record) (profile ms tagList : Expr) (packed : Bool) : MetaM Unit := do
   discard <| emit r `instHasLayout
     (← mkAppOptM ``LayoutTree.selectedLayout #[none, some profile, none, some r.type, none]) true
   let fields := r.fields.toList
   let params := ((fields.map Field.type).filter Expr.hasFVar).eraseDups
-  withProviders r ``LayoutTree.HasNames params fun r => do
+  withProviders r (fun t => mkAppM ``LayoutTree.HasNames #[t]) params fun r => do
     let children ← fields.mapM fun f => mkAppOptM ``LayoutTree.HasNames.names #[some f.type, none]
     let children ← mkListLit (mkConst ``LayoutTree.Names) children
     let kids ← mkAppM ``List.get #[children]
     let tags ← mkAppM ``List.get #[tagList]
     let names ← mkAppM ``ReflectedField.recordNames #[ms, kids]
-    let pred ← mkAppOptM ``CLayout.Ty.structOnly #[some (mkConst ``ScalarABI.CScalar)]
-    let only ← withDefault (isDefEq (← mkAppM ``List.all #[tagList, pred]) (toExpr true))
-    let conjProof := fun abi => do
-      mkAppM ``ReflectedField.recordOnly #[abi, toExpr packed, tagList, names, ← mkEqRefl (toExpr true)]
     discard <| emit r `instHasNames
       (← mkAppOptM ``LayoutTree.HasNames.mk #[some r.type, some names]) true
     withABI r fun r abi => do
       discard <| emit r `instHasLayoutTreeIn
         (← mkAppOptM ``LayoutTree.namedTreeIn #[none, some abi, none, some r.type, none, none]) true
       cBindingIn r abi ms tags kids packed
-      if only then
-        let ctor ← mkAppOptM ``HasConjLayoutTreeIn.mk
-          #[none, some abi, some r.type, some (mkConst ``ScalarABI.CScalar), none, none]
-        discard <| emit r `instHasConjLayoutTreeIn (mkApp ctor (← conjProof abi)) true
     discard <| emit r `instHasLayoutTree
       (← mkAppOptM ``LayoutTree.selectedTree #[none, some profile, none, some r.type, none, none]) true
 
     cBindingDefault r profile
-    if only then
+    withProducts r tagList fun r h => do
+      let decl ← mkAppM ``ReflectedField.products_record #[toExpr packed, tagList, h]
+      discard <| emit r `instProduct
+        (← mkAppOptM ``ReflectedField.Product.mk #[some r.type, none, some decl]) true
+      let conjProof := fun abi =>
+        mkAppM ``ReflectedField.recordOnly #[abi, toExpr packed, tagList, names, h]
+      withABI r fun r abi => do
+        let ctor ← mkAppOptM ``HasConjLayoutTreeIn.mk
+          #[none, some abi, some r.type, some (mkConst ``ScalarABI.CScalar), none, none]
+        discard <| emit r `instHasConjLayoutTreeIn (mkApp ctor (← conjProof abi)) true
       let ctor ← mkAppOptM ``HasConjLayoutTree.mk
         #[some r.type, some (mkConst ``ScalarABI.CScalar), none, none]
       discard <| emit r `instHasConjLayoutTree (mkApp ctor (← conjProof profile)) true
