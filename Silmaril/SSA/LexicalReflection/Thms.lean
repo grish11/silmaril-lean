@@ -38,6 +38,10 @@ theorem region_iff : RegionEq r s ↔ IsPaper r ∧ IsPaper s ∧ Rgn.Eqv r s :=
 theorem recover_eq_readback (u : Reg S Γ (lty L)) : RegionEq (recover u) (readback u) :=
   (recover_congr (tr_readback u).symm).trans (recover_tr _ (readback_paper u))
 
+/-- Translation is also a left inverse to quotation with dispatch, in λ_lab. -/
+theorem tr_recover (u : Reg S Γ (lty L)) : LEqv (recover u).tr u :=
+  LEqv.trans (recover_eq_readback u).sound (tr_readback u)
+
 /-- First obligation in `LexEquations.reflection_iff`, in both directions. -/
 theorem readback_iff_lab : RegionEq (readback u) (readback v) ↔ LEqv u v :=
   (region_iff_inherited (readback_paper u) (readback_paper v)).trans readback_iff
