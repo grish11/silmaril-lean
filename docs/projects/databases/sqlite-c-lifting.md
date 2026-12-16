@@ -145,8 +145,24 @@ without GCC. The rebuild writes to a temporary directory.
 python3 scripts/sqlite-c-lifting/replay.py --rebuild
 make check CHECK_TARGETS='+Silmaril.Compiler.C.CLifting.Tests'
 lake env lean -DautoImplicit=false -DwarningAsError=true scripts/sqlite-c-lifting/Audit.lean
-lake env leanchecker --fresh Silmaril.Compiler.C.CLifting.Tests
 ```
+
+Replay the C lifting modules through the pinned Lean kernel with the
+[repository driver](../../../tools/compiler-explorer/Replay.lean).
+Each process checks one module against its compiled imports.
+
+```bash
+set -euo pipefail
+git ls-files 'Silmaril/Compiler/C/CLifting/*.lean' 'Silmaril/Proofs/Compiler/C/CLifting/*.lean' |
+  sed -e 's#/#.#g' -e 's/\.lean$//' |
+  LEAN_NUM_THREADS=1 lake env bash -ec '
+    while read -r mod; do
+      SILMARIL_REPLAY_MODULE="$mod" lean -DwarningAsError=true tools/compiler-explorer/Replay.lean
+    done'
+```
+
+To replay the full dependency closure into an empty environment, run
+`lake env leanchecker --fresh Silmaril.Compiler.C.CLifting.Tests`.
 
 [Tests](../../../Silmaril/Compiler/C/CLifting/Tests.lean) include the null
 path, signed high bit, rejected prototype substitution, wrong constant,
