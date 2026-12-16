@@ -110,6 +110,35 @@ theorem rebuild {r : CTm (Std.thr 𝔸) Γ (.arr A) .reg} {Z : CAssn (Std.thr �
       refine .conseq (by decide) μ (.exReg (by decide) μ (A := B) ?_) pre
       exact .subEffectReg (by decide) μ read (Fx.le_both (Fx.one_le _) (Fx.le_refl _))
 
+section
+
+variable {m : Nat} {φ ε : Fx} {b : Bool}
+variable {Z : CAssn (Std.thr 𝔸) (A :: Γ)} {H : CAssn (Std.thr 𝔸) (B :: Γ)}
+variable {u v : CTm (Std.thr 𝔸) (B :: Γ) (.arr A) .reg}
+variable {t t' : CTm (Std.thr 𝔸) Γ l (.lab (.arr A))}
+
+/-- Label equations depend only on the two assertion domains. Reconstruct
+both bodies at the exit effect, substitute there, then restore the annotation. -/
+theorem subst_eq_label (laws : CLaw.SubstClosed (Std.eff 𝔸) Ax) (pu : Path u n) (pv : Path v m)
+    (dt : CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.lab .part L t (.arr A Z φ)))
+    (dt' : CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.lab .part L t' (.arr A Z φ)))
+    (et : CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.eqLab b L t t' (.arr A Z φ)))
+    (eu : CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.eqLab b (.arr A Z φ) (.lam u) (.lam v) (.arr B H ε))) :
+    CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax
+      (.eqLab b L ((CTm.lam u).ssubst t) ((CTm.lam v).ssubst t') (.arr B H ε)) := by
+  let K := LTyR.arr B H φ
+  let M := LTyR.arr A Z φ
+  obtain ⟨hu, hv⟩ := reaches_eq_lam eu
+  have du : CDerOn (Std.specs 𝔸) (Std.eff 𝔸) Ax (· ≠ .roInv) (.lab .part M (.lam u) K) :=
+    .lam (by decide) _ (rebuild pu hu (Fx.le_refl φ))
+  have dv : CDerOn (Std.specs 𝔸) (Std.eff 𝔸) Ax (· ≠ .roInv) (.lab .part M (.lam v) K) :=
+    .lam (by decide) _ (rebuild pv hv (Fx.le_refl φ))
+  have e : CDer (Std.specs 𝔸) (Std.eff 𝔸) Ax (.eqLab b M (.lam u) (.lam v) K) :=
+    .effLab eu rfl rfl
+  exact .effLab (CDerOn.ssubst_eqLab_of_noRoInv laws (fun _ h => h) dt dt' du dv et e) rfl rfl
+
+end
+
 open RefinedConcurrent
 
 theorem read_twice (laws : CLaw.SubstClosed (Std.eff 𝔸) Ax)
