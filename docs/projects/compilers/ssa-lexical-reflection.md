@@ -93,10 +93,11 @@ and unindexed Elgot Freyd models. The proof of reflection itself is
 syntactic. It requires no comparison of model categories.
 
 The result concerns the **region** judgment of (E3) under §2.1,
-with value variables and two effects. It does not decide equality,
-generalize the effect system or establish conservativity of λ_iter
-for standalone expression derivations in `ExprEq .paper`. Quoting
-an expression equation produces a *region* derivation.
+with value variables and two effects. Quoting an expression equation
+produces a *region* derivation. A separate [action-tree
+proof](ssa-expression-reflection.md) establishes conservativity for
+standalone expressions at both the paper and pure bounds. Neither
+result decides equality or generalizes the effect system.
 
 ## Public client
 

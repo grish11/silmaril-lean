@@ -74,7 +74,12 @@ dropped labels, even in unused nested blocks (`Examples.hiddenJump_rejected`).
   λ_iter lifts λ_lab equations. Packing and dispatch recover each original
   exit. `readback_iff_lab` and `readback_tr` discharge both obligations
   in `reflection_iff`. The result also yields group codiagonal.
-  Standalone expression reflection into `ExprEq .paper` is separate.
+* **§5 point 3, expressions.** [`ExpressionReflection.paper_iff`][expr]
+  proves standalone conservativity for all loop-free computations.
+  `value_iff` restricts the entire derivation to pure syntax on pure
+  endpoints. `separate` witnesses inequivalence by a total action-tree
+  interpretation and an input. These results require no extra rule
+  and no restriction on instruction symbols or base types.
 * **Comparison with weaker systems.** Direct [paper derivations][paper]
   establish Dist and DW by CFG η and external β. In particular
   `Examples.entry_paper` equates the exact two-label requests separated
@@ -120,3 +125,4 @@ find Silmaril/{,Proofs/}SSA/LexicalComparison -name '*.lean' |
 [extra]: ../../ssa-reorder.md#lexical-additions
 [native]: ../../ssa-native-equations.md
 [reflection]: ../../ssa-lexical-reflection.md
+[expr]: ../../ssa-expression-reflection.md

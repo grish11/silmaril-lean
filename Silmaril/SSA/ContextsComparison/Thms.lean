@@ -71,6 +71,18 @@ theorem pinned_ctxEq (h : CDer (specs A) (eff A) (ax A) (.eqReg b K r r' P)) :
     Pool.Fill.CtxEq (model A).Mt (thr A).sem (regTy K P) ∅ (regFill r) (regFill r') :=
   CEqReg.ctxEq equivariant noInvent Heap.w1 localAct (OuterSoundness.standard h)
 
+/-- T3 from pool equality with validity. Context coverage and the
+hole equation can come from different sound extensions. -/
+theorem out_of_covers (h : CEqReg (poolEq A) K r r' P)
+    {C : CCtx (thr A) G l G' l' .reg} (hc : ContextHoles.Covers K P id (.reg K' C P'))
+    (γ : (model A).env G') {u g w : Heap A} {o : Obs}
+    (hp : (((u, emp), o) : LPart A (Heap A) (thr A).Fml) ∈ P'.sat γ) (hj : Join u g w) :
+    (model A).Mt.withSched.out (run (St.init (Tree.forget ((C.plug r).den γ)))) w =
+        (model A).Mt.withSched.out (run (St.init (Tree.forget ((C.plug r').den γ)))) w ∧
+      ¬ (model A).Mt.withSched.Faults (run (St.init (Tree.forget ((C.plug r).den γ)))) w ∧
+      ¬ (model A).Mt.withSched.Faults (run (St.init (Tree.forget ((C.plug r').den γ)))) w :=
+  Proofs.out_of_covers h hc γ hp hj
+
 /-- T3 for typed contexts independently of representation in the original grammar.
 Equality includes divergence. No restriction on the equation flag or context rule set. -/
 theorem typed_out (h : CDer (specs A) (eff A) (ax A) (.eqReg b K r r' P))
@@ -82,7 +94,7 @@ theorem typed_out (h : CDer (specs A) (eff A) (ax A) (.eqReg b K r r' P))
         (model A).Mt.withSched.out (run (St.init (Tree.forget ((C.plug r').den γ)))) w ∧
       ¬ (model A).Mt.withSched.Faults (run (St.init (Tree.forget ((C.plug r).den γ)))) w ∧
       ¬ (model A).Mt.withSched.Faults (run (St.init (Tree.forget ((C.plug r').den γ)))) w :=
-  Proofs.typed_out h hc γ hp hj
+  out_of_covers (OuterSoundness.standard h) (covers_std hc) γ hp hj
 
 end Soundness
 

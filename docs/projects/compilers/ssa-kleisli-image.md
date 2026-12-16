@@ -266,10 +266,32 @@ Use `iter_pointwise`, `pure_pointwise`, `lab_pointwise`,
   example, `repeated_outside` and `repeated_same_theory` give an explicit
   pair of models agreeing on every linked mixed computation equation.
 
-This leaves open whether consequence over **all** categorical backgrounds
-coincides with consequence over all monadic ones on a given base.
-The sequence construction applied to a monadic background cannot
-separate those consequence relations.
+The question about **all** backgrounds on the same base has a
+[negative answer for arbitrary premises](ssa-same-base-consequence.md).
+`Silmaril.SSA.SameBaseConsequence.Orbit.separation` works over
+`Type u` for every universe. One sort and three instructions
+(`start`, `next`, `step`) suffice. Countably infinitely many closed
+tests of `step` along the orbit of `start` under `next` entail a
+closed loop equation in every strong Elgot monad on Set. An indexed
+Elgot Freyd model on that same Set satisfies all the tests and
+refutes the conclusion.
+
+The countermodel identifies sequences of relations that agree
+eventually. A different bound can witness each test. In the stationary
+sequences above, equality tests **every** coordinate.
+`Orbit.monadic_satisfiable` and `Orbit.monadic_subset_iff` show that
+the tests have a monadic model. Among subsets of that family,
+only the entire family entails that conclusion monadically.
+
+[A different closed loop equation](ssa-finite-consequence.md) separates
+the two consequence relations over Set with **one premise** in the
+same signature. In `Silmaril.SSA.FiniteConsequence.Freeze.separation`,
+the premise is `step(next(x)) = step(x)` in context `x : A`. The
+rewrite calls `step(start(()))` on every visit instead of `step(x)`.
+Without the premise even monadic validity of this rewrite fails
+(`Freeze.monadic_not_valid`). Neither example decides agreement for
+premise-free validity on Set. Pure value consequence agrees on
+every base by `SameBaseConsequence.pure_entails_iff`.
 
 ## Checks
 

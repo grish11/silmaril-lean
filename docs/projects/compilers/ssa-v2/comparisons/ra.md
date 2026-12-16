@@ -30,7 +30,7 @@ The location and view key must differ. The heap payload is arbitrary.
 
 Equation | Why the comparison fails and when it can hold
 ---|---
-Read a known value | `read_changes_current` uses one message at time zero. Its view mentions a third key outside the represented heap. The reader returns the right value but acquires information at that key. The witness uses an admissible part. There is no reachability premise.
+Read a known value | `read_changes_current` uses one message at time zero. Its view mentions a third key outside the represented heap. The reader returns the right value but acquires information at that key. See the initialized execution below for a reachable whole containing such a part.
 Store the current value | `write_same` finds a strictly advancing write from any owned view and history. The write cannot refine return.
 Overwrite or write before free | `write_write`, `write_free` reuse `eliminate_not_exact` on current histories. The shorter program can advance by one, which two writes cannot match.
 Write to a new cell or immediately free it | `alloc_write`, `alloc_free` need only the view key. The longer program has an extra message at a positive time. Restriction of the fresh name preserves the distinction. The two rules mentioning free use retirement by a zero write. The raw signature has no deletion action.
@@ -43,6 +43,34 @@ the reader's. `read_current_iff` reduces this to domination of the last
 message's view. `read_initial` gives a positive instance for any initialized
 heap cell outside the view keys. Eliminating an *unused* read by one-way
 refinement has a weaker, existential test below.
+
+### From one view and an empty heap
+
+**New** [`SeparationComparison.Reachable`][reach] resolves the role of
+initialization. `backed_initial` and `backed_reaches` prove that every
+positive coordinate of every private or published view refers to a history
+in the whole, including after CAS, allocation, fork and join.
+
+- **Globally current reader.** `reachable_read` proves the read equation
+  in every fixed and moving frame of any part owning the two keys. The
+  value is that of the last message. A reachable whole with a globally
+  current reader cannot refute all six.
+- **Locally current reader.** By `peer_iff` the exact read test reduces
+  to the coordinates with histories in the complement. There the reader
+  must dominate the view published with the last message.
+- **Execution.** Allocate y with 0, copy the zero view to a peer, write
+  1 at y through the peer and allocate x through that same view.
+  `program_reaches` reaches the same store in both variants.
+  `six_reachable` separates all six equations on the current single-cell
+  part for x **and** on the reachable whole, where the reader is stale at y.
+
+After this prefix, `program_values` proves that reading x and discarding
+its payload forces the subsequent read of y to return 1. Skipping x
+permits **both** 0 and 1. `program_safe` rules out reachable faults and
+possible divergence in both cases. `program_not_refAt` separates the
+programs even with all three fresh names bound. This is a fixed sequence
+of raw RA actions with two view keys. The raw fork copies a view. The
+result does not quantify over arbitrary schedules of the thread pool.
 
 ## Three lock interfaces
 
@@ -105,8 +133,11 @@ downward views and disjoint time segments. Their finite language has fixed
 locations. Here a peer changes a compatible frame, exits bind fresh names
 and observe the store, and faults and infinite runs matter. The numeric
 successor constraint and `Tracks` address some of the same atomic-update
-and optimization questions. **Open** are an adequacy or translation theorem
-between those orders, maximality, general multi-location protocols and an
+and optimization questions. [**Maximality, §9.5(g)**](ra-order.md) holds
+for supported separation contracts and separately safe composition.
+Sharing a history can defeat replacement even in terminating executions.
+**Open** are an adequacy or translation theorem
+between those orders, general multi-location protocols and an
 equation theory for dynamic lock families. [Other memory models](../integration.md#memory-and-races)
 have separate race and fence hypotheses.
 
@@ -158,6 +189,30 @@ example :
   exact ⟨h, sc, no⟩
 ```
 
+Build `lake build --wfail +Silmaril.SSA.SeparationComparison.Reachable.Thms`
+for the initialized execution.
+
+```lean
+import Silmaril.SSA.SeparationComparison.Reachable.Thms
+open SSA SSA.SeparationComparison.Reachable
+#check peer_iff
+#print axioms program_reaches
+example (acq : Bool) :
+    (∃ B w, (raW ℕ (Val ℕ)).Exits (program 0 (.num 7) acq)
+      (start {0} Heap.empty) B (.num 0) w) ↔ acq = false := by
+  rw [program_values]
+  simp
+
+example (τ : ℕ) : ∃ x y h g w,
+    (raW ℕ (Val ℕ)).Reaches (program τ (.num 7) true)
+      (start {τ} Heap.empty) (probe τ y true x) w ∧
+    SepAlg.Join h g w ∧ RA.SC h.val τ (Heap.single x (.num 7)).val ∧ ¬ RA.Current w.val τ := by
+  obtain ⟨y, ρ, x, w, tr, ty, ry, pub, run⟩ := program_reaches τ (.num 7)
+  obtain ⟨stale, h, g, split, sc, _⟩ := six_reachable tr ty ry pub
+  exact ⟨x, y, h, g, w, run true, split, sc, stale⟩
+```
+
+[reach]: ../../../../../Silmaril/SSA/SeparationComparison/Reachable/Thms.lean
 [laws]: ../../../../../Silmaril/SSA/SeparationComparison/HeapLaws/Thms.lean
 [history]: ../../../../../Silmaril/SSA/SeparationComparison/History/Thms.lean
 [port]: ../../../../../Silmaril/SSA/Krishnaswami/Model

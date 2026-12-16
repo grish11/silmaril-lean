@@ -236,9 +236,27 @@ the effect on a term from the effect at which an equation is derived.
   [`unary_reflection_iff`](../ssa-lexical-reflection.md)
   reduces the converse to one exit and one label per recursive
   group. Packing has a left inverse in the paper rules.
-  Effectful instructions, divergence and arbitrary nesting remain.
-- [ ] **Conjecture** §5.3. Does inherited equality reflect into
-  the paper theory for general lexical regions?
+- [x] §5.3. **Region converse proved.**
+  [`SSA.LexicalReflection.region_iff_inherited`](../../../../Silmaril/SSA/LexicalReflection/Thms.lean)
+  identifies `RegionEq` with inherited equality when both
+  endpoints satisfy `IsPaper`. Only iteration *in expressions*
+  is excluded. Blocks can be mutually recursive, at any depth,
+  with zero or more exits and arbitrary instructions.
+  `quote_eqv` translates λ_iter proofs, including uniformity,
+  into region proofs. `readback_iff_lab` and `readback_tr`
+  discharge both readback obligations. `group_codiag` derives
+  the group rule from the singleton presentation.
+- [x] [Standalone expression tests](../ssa-expression-reflection.md).
+  `possible_iff_separate` distinguishes the two injections
+  of unit exactly when the input admits no pure term of
+  empty type. `realize` extends consistent pure calls to
+  a total interpretation. `focus` puts a loop-free term
+  in evaluation order at the original bound.
+- [ ] **Conjecture** Does λ_iter equality of two standalone
+  iteration-free expressions imply `LexEquations.ExprEq`?
+  A derivation about their return regions can use block rules.
+  One sufficient next step is to separate every inequivalent
+  focused pair by an action-tree interpretation.
 - [x] §5.3. `reflection_iff` reduces that converse to two
   properties of readback in the paper theory. `finite_value_iff`
   and `PureTree.inherited_iff` prove reflection on pure terms
@@ -302,9 +320,20 @@ the effect on a term from the effect at which an equation is derived.
   an escaped closure from a jump to its code. `Table.pass_pack`
   validates finite tagged closures with first-order environments
   and targets visible at the receiver.
-- [ ] **Research** Extend the finite encoding to a general typed
-  closure conversion. Static nesting alone does not account for
-  dynamic call edges.
+- [x] §§3.6, 4, 5 item 8. [Typed closure conversion](../ssa-closure.md)
+  starts from typed continuation-passing programs with
+  a finite code table and recursive environments.
+  `Scope.layout_iff_dominates` tests availability at **creation**
+  on a fully reachable parameter graph. With first-class
+  continuations, a caller can lie outside the subtree.
+  `Program.exact_jumps` and `derives_dominators` justify
+  the ordinary target. `ordinary_results` preserves and
+  reflects finite relational returns. `infinite_iff` compares
+  infinite calls at dispatcher boundaries. The signature has
+  two additional pure operations, for saving and requesting
+  a closure. These results leave observations inside an
+  individual primitive outside the comparison. Parsing
+  and elaborating a general source language are separate.
 - [x] [§5 item 6](comparisons/ordinary.md#scope-of-the-comparison).
   Ordinary blocks allow nested values, bind payloads and end
   at abort. Exact labels and minimal scopes eliminate unused

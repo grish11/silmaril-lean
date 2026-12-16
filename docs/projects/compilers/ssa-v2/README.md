@@ -56,9 +56,9 @@ from a checked example.
 | --- | --- |
 | Categories, models and syntax | [Foundations](comparisons/foundations.md) · [translations](comparisons/translations.md) |
 | SSA and control flow | [Lexical rules](comparisons/lexical.md) · [ordinary blocks](comparisons/ordinary.md) · [finite arities and MLIR](integration.md#finite-arities-and-mlir-regions) |
-| Assertions and one thread | [Owned resources](comparisons/resources.md) · [executions](comparisons/actions.md) · [implementation maps](comparisons/implementations.md) |
+| Assertions and one thread | [Transformers and powersets](comparisons/transformers.md) · [owned resources](comparisons/resources.md) · [reset simulation](comparisons/reset-simulation.md) · [executions](comparisons/actions.md) · [implementation maps](comparisons/implementations.md) |
 | Two threads and shared memory | [Parallel execution](comparisons/parallel.md) · [release and acquire](comparisons/ra.md) |
-| Dynamic threads | [Safety, segments and pools](comparisons/traces.md) · [equations, contexts and fairness](comparisons/contexts.md) |
+| Dynamic threads | [Base and threaded rules](comparisons/rules.md) · [weakening](comparisons/base-preservation.md) · [contextual β](comparisons/base-contextual-beta.md) · [safety, segments and pools](comparisons/traces.md) · [equations, contexts and fairness](comparisons/contexts.md) |
 
 ## Reading the checklists
 
@@ -126,9 +126,15 @@ and the separately checked additions at
 [`f305511`](https://github.com/hiloopai/silmaril-lean/commit/f305511e4870f721cdef301df85d2f4093376bba),
 [`75f1bf1`](https://github.com/hiloopai/silmaril-lean/commit/75f1bf101953f45ca48c0a5700bc0108986a0070)
 and [`d490c20`](https://github.com/hiloopai/silmaril-lean/commit/d490c2024973cc59f4a0d483b8f3f92fe7385cf0).
-The last snapshot checks 1,374 selected public names. The
-[later comparisons through `a4489a6`](checks.md#comparisons-after-the-replay)
-have separate checks outside the replay index.
+
+The comparison of 16 December 2026 uses [`654d69e`](https://github.com/hiloopai/silmaril-lean/commit/654d69ec2182eaddc8021c1593cd33d2847fe366)
+for the two later calculi and the expanded comparisons. An
+amendment at [`07f231d`](https://github.com/hiloopai/silmaril-lean/commit/07f231d054939f326e6fb13b756ca89370a31833)
+covers total threaded S8, bracketed RA locks, expression tests
+and derived receiver laws. At the latter revision, **1,676
+selected names resolve through 700 individual public imports**.
+The [checklists](#reading-the-checklists) cover questions beyond
+these selections. “Open” below is relative to this revision.
 
 - [Pool equivalence and refinement](concurrent.md#pools) (P7–P8)
   cover **unbounded** typed thread trees. The [interpretation of resumptions](concurrent.md#segments)
@@ -165,6 +171,14 @@ have separate checks outside the replay index.
   and faults. Divergence can arise inside one turn or along a
   fair infinite path. Thread fairness alone cannot rule out
   repeatedly reading a stale message.
+- [Moving frames](assertions.md#parallel) distinguish full
+  two-way agreement from agreement under nominally controlled
+  environments. Unrestricted (A3) fails for sequencing and
+  iteration on infinite marked interactions. For
+  [raw RA memory](assertions.md#ra), all six heap laws fail
+  together at one current part under exact observations.
+  [Erased action-tree outcomes](corrections.md#history-frames-and-erased-results-at-b387723)
+  in the later machine satisfy the six restricted laws.
 - [Certified RA pools](assertions.md#ra) agree with the standard
   scheduler on exits, faults and divergence. Replacing the abstract
   locks with private CAS words preserves exits and faults. Repeated
@@ -179,10 +193,18 @@ have separate checks outside the replay index.
 - [Native equations](integration.md#let-family) separate historical
   LetIter and LambdaSSA rules from inherited λ_lab equality.
   [Two-sided lifting](checks.md#testing-two-sided-lifting) can
-  fail in the pinned threaded calculus even when the λ_lab
-  equation uses no pure uniformity and the two trees coincide.
-  With the **original standard heap**, one typing suffices
-  for that fragment, including allocation at both endpoints.
+  fail in the pinned threaded calculus. [One read](../ssa-total-exits.md)
+  suffices with a valid imprecise specification, two **total**
+  typings at the same grade and identical trees.
+  For **sequential** standard heap rules, one partial typing
+  suffices even at restrictive exits, with allocation and
+  pure uniformity. The [threaded result](concurrent.md#judgements)
+  omits pure uniformity.
+- [Lexical SSA](sequential.md#lexical) has exactly the inherited
+  λ_lab equations on paper regions. The restriction excludes
+  expression loops and permits arbitrary recursive blocks.
+  [Flat graph padding](integration.md#finite-arities-and-mlir-regions)
+  preserves infinite paths, invocation histories and divergence.
 - [Implementation maps](assertions.md#morphisms) transport
   entire threaded derivations under checked generator premises
   with a fixed scheduler. This gives no cross-runtime pool
@@ -191,27 +213,85 @@ have separate checks outside the replay index.
 - [Heap completeness](assertions.md#morphisms). Unrestricted
   C2 is false even for one allocation. Two derivable
   endpoint typings give a distinct conjecture, equivalent
-  to its single-exit version. The one-name and vector results
-  have different hypotheses and rule tables. For loop-free
+  to one identity-effect exit with the universal post.
+  One-name and vector results have different rule tables. For loop-free
   reads, writes and frees the [later theorem](../../../../Silmaril/SSA/TypedCompleteness/Existing/README.md)
   needs no typing premise or bound on input size.
+  [C4](../ssa-morphism-oracle.md) holds at derivably typed
+  endpoints with a full outcome oracle. Adding region
+  extensionality throughout a proof still fails to give
+  unrestricted completeness.
+- [Typed closure conversion](../ssa-closure.md) checks captures
+  at creation and compiles indirect calls to ordinary SSA.
+  [Ordered MLIR](../mlir-ssa-ordered-effects.md) compares
+  state and explicit fault exits of acyclic code, including
+  switches whose arms return no values.
 
 ## Outstanding comparisons
 
-The following tests would change a coverage judgment. The detailed
-checklists also include reviews of already exported rules.
+The following tests would change a coverage judgment at
+`07f231d`. For C1–C3, S7, RA and divergence, also consult the
+[results published after the replay](#results-published-after-the-replay).
 
 | Kind | Question and required evidence |
 | --- | --- |
-| Obligation · [base S2, S7](assertions.md#refinement) | Test exact allocation with observation or both read-only invariance and effect transfer. Classify non-root preservation and its direction. |
-| Conjecture · [S8](concurrent.md#judgements) | Test two **total** typings with arbitrary valid specifications. Treat restrictive exits for the base calculus separately. |
-| Conjecture · [M9](assertions.md#ghosts) | Derive or separate the nondeterministic reset equation in the original loop rules beyond the decreasing and reset-prefix cases. |
-| Obligation · [L1](concurrent.md#laws) | Lift the two general moving-frame havoc laws to typed threaded equations under the appropriate premises. |
-| Conjecture · [C1–C4](assertions.md#morphisms) | For typed C2 with allocation require one derivation on the original syntax over all input sizes. For all-partial C3 test effect algebras without identity laws. Specify the model class for C1 and the assertion oracle for C4. |
-| Conjecture · [lexical SSA §5.3](sequential.md#lexical) | Prove or refute reflection for a single exit and unary recursive groups. Arbitrary nesting and effectful instructions remain. |
-| Conjecture · [pool uniformity](corrections.md#pool-uniformity) | Under locality, transfer divergence at a specified position across unbounded active feedback that forgets names. The full order already fails on infinite marked interaction. |
-| Comparison · [native languages and memory](integration.md) | Test infinite paths through CFG padding, mixed turns in Sail and race freedom of the translated program. The SQLite comparisons specify separate symbol, ABI and environment premises. |
+| Obligation · [base S2, S7](assertions.md#refinement) | Exact allocation with functional observation passes. Test active read-only invariance together with effect transfer. Contextual β has restrictions and both negative tests. Test total expansion within embedded λ_lab. |
+| Conjecture · [S8](concurrent.md#judgements) | General total lifting is false. Test pure uniformity at the original standard threaded heap table. Standard sequential S8 is proved. |
+| Conjecture · [M9](assertions.md#ghosts) | Removal that absorbs a reset suffices. Test derivability from precision alone without global availability or additional schemas. |
+| Conjecture · [L1](concurrent.md#laws) | Semantic threaded and pool equality hold under the listed independence and ownership conditions. Can the original syntactic rules derive them? |
+| Conjecture · [nominal C1–C3](assertions.md#morphisms) | For typed C2 with allocation require one derivation on the original syntax over all input sizes. For all-partial C3 test effect algebras without identity laws. Specify the class of varying models for C1. |
+| Conjecture · [lexical expressions](sequential.md#lexical) | Does λ_iter prove extra equations on standalone paper expressions? Region reflection is proved. |
+| Conjecture · [pool uniformity](corrections.md#pool-uniformity) | Transfer at a specified position holds with finite branching up to renaming. Test local actions with infinitely many successor classes. The full order already fails on infinite marked interaction. |
+| Comparison · [native languages and memory](integration.md) | Test faults under CFG padding, infinite behavior and generation of permitted byte requests. Finite mixed Sail replay works with the ownership or mutex discipline. The SQLite comparisons specify separate symbol, ABI and environment premises. |
+| Comparison · [institutions](integration.md#which-models-does-a-comparison-quantify-over) | Compare consequence over all categorical and all monadic backgrounds on the same base. The image theorem covers representable backgrounds. A model outside the image can satisfy exactly the same equations. |
+| Research · [RA](assertions.md#ra) | Extend bracketed lock translation to nested or unbalanced operations. Maximality of a compositional order and adequacy for Dvir, Kammar and Lahav remain open. Separate the [later history questions](corrections.md#history-frames-and-erased-results-at-b387723). |
 | Research · [concurrent semantics](concurrent.md#adequacy) | Choose observations for escaping children, open deadlock and private spins. Treat a changed observer as a new question. |
+
+### Results published after the replay
+
+The guides below describe further proofs on 16 December 2026.
+These results are **outside** the replay and single-import
+counts above. The first three references point to `56a506b`.
+
+- [Varying models](https://github.com/hiloopai/silmaril-lean/blob/56a506b23b78413488eeb198db9040783a128804/docs/projects/compilers/ssa-morphism-models.md).
+  `not_C1` uses one common allocation equation over a class
+  containing the standard heap. A standard typing obstruction
+  refutes completeness. Typicality asks the reverse question.
+  `Entailments.probe_iff` encodes an entailment as a pure
+  jump equation.
+- [Typed C2 for dependent allocation chains](https://github.com/hiloopai/silmaril-lean/blob/56a506b23b78413488eeb198db9040783a128804/Silmaril/SSA/TypedCompleteness/ChainEquations/README.md).
+  `typed_iff` handles different chains retaining every cell,
+  with no bound on live private names. Mixed programs that
+  can also read, update or free cells remain a separate test.
+- [Infinite branching](https://github.com/hiloopai/silmaril-lean/blob/56a506b23b78413488eeb198db9040783a128804/docs/projects/ssa-local-divergence.md).
+  `choices_at` tests unframed outcomes at active instructions.
+  `critical_choices` narrows a hypothetical failure to one
+  instruction with infinitely many relevant nominal outcomes.
+  Reachability starts at the switched pool in a source
+  context. Existence of such an obstruction under locality
+  remains open here.
+
+Four more comparisons are available at `0393f01`.
+
+- [Initialized raw RA](https://github.com/hiloopai/silmaril-lean/blob/0393f01bc8c7959fbbd5785dd75f4e6bcd6ccff8/docs/projects/compilers/ssa-v2/comparisons/ra.md#from-one-view-and-an-empty-heap).
+  `program_reaches` starts with one view and an empty heap.
+  `six_reachable` separates all six exact laws at a locally
+  current part and on a whole where the reader is stale on
+  another cell. Both variants are safe. Dropping the unused
+  acquire read adds reply 0 to the later read. See the
+  [public import test](checks.md#when-a-raw-read-preserves-the-entire-store).
+- [Lock handoff](https://github.com/hiloopai/silmaril-lean/blob/0393f01bc8c7959fbbd5785dd75f4e6bcd6ccff8/Silmaril/SSA/RALockTranslation/README.md).
+  `handoff_store` tracks an adjacent fork, release, take and
+  join. An arbitrary intervening schedule needs its own proof.
+- [Base stoup expansion](https://github.com/hiloopai/silmaril-lean/blob/0393f01bc8c7959fbbd5785dd75f4e6bcd6ccff8/docs/projects/compilers/ssa-v2/comparisons/base-stoup-expansion.md).
+  For embedded code, `Extract.real_reg` and `real_lab` give
+  reverse stoup β with exact mode and effects from typings
+  excluding `roInv`. A ghost observation defeats even
+  partial typing after a value-let expansion.
+- [All-partial C3](https://github.com/hiloopai/silmaril-lean/blob/0393f01bc8c7959fbbd5785dd75f4e6bcd6ccff8/docs/projects/compilers/ssa-morphism-grades.md).
+  Changing the designated identity alone preserves C3.
+  A context-indexed family with all three predicates,
+  weakening stability and a self-join bound suffices.
 
 ## Later revisions
 
@@ -237,6 +317,11 @@ for the seven modifications through `dd05345` and
 for the next eleven paths through `eedafd0`.
 The [16 December 2026 comparison](corrections.md#source-changes-of-16-december-2026)
 identifies later changes to concurrency and the separate RA history
-model, including an import omitted at `418a92e`.
+model. The [public version at `418a92e`](../../ssa-krishnaswami-dec16.md)
+covers all 576 topics, including the one omitted from its source root.
+[The extension at `b387723`](corrections.md#fork-motion-and-contextual-equality-at-b387723)
+proves all 15 laws in the changed thread and lock calculus.
+Use [the 583-topic version](corrections.md#history-frames-and-erased-results-at-b387723)
+for exact history frames and erased owned outcomes.
 The three indices `files.tsv`, `sections.tsv` and `declarations.tsv`
 stay tied to the reference revision.
