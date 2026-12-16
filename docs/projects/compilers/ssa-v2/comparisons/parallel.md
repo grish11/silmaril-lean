@@ -29,10 +29,30 @@ Claim | Evidence and qualification
 §§6.4, 7.2, A1–2. Move steps and reconstruct a pool | `persInv_acts` uses fault freedom on the part, W1 and persistent actions. A moved step needs both endpoint parts to fit and its binders to avoid the frame. `localInv_acts` derives the second fit. Determinate exhale and functional observe are local. Inhale can block. `PExits.along`, `AExits.pool`, `PDiv.shows` and its three converses project/reconstruct. [MergeRuns][merge] `poolExits_iff`, `poolDiv_iff`, `poolFault_iff` permit a faulting frame-preserving side beside a persistent peer.
 §7.1, A3. **New** complete sequence tests | [Frames][frames] `runs_branch_iff` preserves the residual and both sets of made names. `exits_branch_iff`, `covers_branch_iff`, `divAt_branch_iff`, `fault_branch_iff` use a finite prefix at exactly the original known set. `infs_branch_iff` uses one branch with infinitely many marked moves. `refAlong_iff_lines`, `agreeAlong_iff_lines` require move labels, including names and marks. Faults are separate from these four comparisons.
 §7.3, A3(a). **Repair** for known names | **New** [`named_line_no_fresh`][named] shows why rigid named lines miss fresh moves. `refNom_iff_orbits`, `agreeNom_iff_orbits` close each edge under permutations fixing the same initial bound D. Adjacent edges must meet at the same actual state. `threadEnv_named` and `par_congr_nom` use equivariance, I8, W1, three persistent invariants, a split and D covering the comparison bound, peer and whole.
-A3(b,c). Sequencing and loops | `AgreeNom.bind` knows both prefixes, both continuations and the initial part. Require continuation agreement at every `AExit`, adding result and part support. `AgreeNom.dagger` requires supported bodies and invariant restoration on every left back edge. Both use equivariance, I8 and W1. See [RA][ra] for **counterexamples** to unrestricted one-way composition.
+A3(b,c). Sequencing and loops | `AgreeNom.bind` knows both prefixes, both continuations and the initial part. Require continuation agreement at every `AExit`, adding result and part support. `AgreeNom.dagger` requires supported bodies and invariant restoration on every left back edge. Both use equivariance, I8 and W1. The examples below refute unrestricted agreement. See [RA][ra] for one-way refinement.
 §§6.4, 7.4, 10.12, A6. When fixed frames suffice | `par_agree` compares all fixed frames beside a local peer. **New** `last_frame_iff` moves the environment first on finite runs when room grows, environment names avoid the initial part and thread binders avoid the final frame. `PDiv.split`, `LocalInv.exits_or_diverges`, `PersInv.diverges_after` justify `Sched.out_inter_seq` with the unblocked local thread first. [FixedFrame][fixed] uses equality at the initial whole when both alternatives are local and never blocked. `Token.strict` distinguishes moving-frame tests from all such two-thread outcome tests.
 §7.5, A4. Delete or insert a middle part | [MergeRuns, #12480][merge] `drop_iff` requires the middle room inside **one** neighbor's room. `insert_iff` requires the **intersection** of endpoint rooms inside the middle. These are sharp over all finite frame lists. `Trace.replace` requires an executable mobile replacement and compatible name totals. `Atom.inter` handles arbitrary faulting or divergent continuations after name-free steps with fixed residuals. `countdown_not_infs` rules out inferring one infinite run from separately realizable prefixes.
 §§8.1–8.8. A lock can return the same hidden pointer twice | [RetainedNames][known] `TwoReads.local_faults`, `shared_faults` expose the fault after release and reacquisition. `project_step`, `pool_reaches`, `inter_triple_supported` retain knowledge on release, require local triples for every initial known set, designated transfers, persistent ordinary actions and common finite support. `roundTrip_ne_ret` rules out erasing the transfer unconditionally.
+
+### Why the known-name hypothesis matters
+
+**New counterexamples** for A3(b,c) use the existing
+[RAMovingFrame enumeration](../../../../../Silmaril/SSA/RAMovingFrame/README.md).
+[`Unrestricted.temporary_agree`][unrestricted] proves both directions of
+agreement for return versus copying and immediately joining a view, when
+the returned names belong to the initial part. The proof adapts Krishnaswami's
+`Returns.show`. The intermediate copy keeps every original name and can
+only reduce the set of compatible frames.
+
+In `bind_failure`, a common continuation consumes a second view.
+A labelled sequence can then request every name outside the initial bound.
+The longer run has already reserved one of them. This separates **infinite
+marked moves** even when the bound includes any prescribed finite set.
+`dagger_failure` gives safe, supported bodies agreeing in both directions
+and restoring the invariant on back edges. The loops agree under
+`AgreeNom` and fail `AgreeAlong`. This realizes the name-enumeration
+obstruction in the RA signature. It does not require a heap action
+mentioning a name solely to reserve it.
 
 ## Equations in §7.6 and A5
 
@@ -85,6 +105,21 @@ example (n : Finset ℕ) :
   (release_failures 42 (.num 7) n).2.1
 ```
 
+For the A3 counterexample, build
+`lake build --wfail +Silmaril.SSA.SeparationComparison.Unrestricted.Thms`.
+
+```lean
+import Silmaril.SSA.SeparationComparison.Unrestricted.Thms
+open SSA SSA.SeparationComparison.Unrestricted
+#print axioms dagger_failure
+example : ∃ (c d : Tree (raSig ℕ Unit).R Unit)
+    (k : Unit → Tree (raSig ℕ Unit).R Unit) (h : RA.WStore ℕ Unit),
+    (raW ℕ Unit).AgreeAlong c d h ∧ ¬ (raW ℕ Unit).AgreeAlong (c.bind k) (d.bind k) h := by
+  obtain ⟨h, yes, no, _⟩ := bind_failure
+  exact ⟨_, _, _, h, yes, no⟩
+```
+
+[unrestricted]: ../../../../../Silmaril/SSA/SeparationComparison/Unrestricted/Thms.lean
 [api]: ../../../../../Silmaril/SSA/SeparationComparison/Thms.lean
 [par]: ../../../../../Silmaril/SSA/Krishnaswami/Par
 [ref]: ../../../../../Silmaril/SSA/Krishnaswami/Ref/Spawn/Thms.lean
