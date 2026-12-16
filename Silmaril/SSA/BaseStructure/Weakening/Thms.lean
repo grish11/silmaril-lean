@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.BaseStructure.Weakening.Defs
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Terms
 import Silmaril.Proofs.SSA.BaseStructure.Weakening.Rules
+import Silmaril.Proofs.SSA.BaseStructure.Weakening.Code
 
 /-!
 # Weakening and the freshness condition in replace
@@ -67,5 +68,22 @@ theorem redirect_der {j : Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸)}
     (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) j) (x : Var (ctx j) (.base .loc)) :
     Der (specs 𝔸) (HeapTypicality.effects 𝔸) (redirected j x) :=
   Proofs.redirect_der d x
+
+theorem result_iff (a : 𝔸) (v : Val 𝔸) (w : Heap 𝔸) :
+    w ∈ (result 𝔸).sat ((PUnit.unit, a), v) ↔ v = .name a ∧ w = emp :=
+  Proofs.result_iff a v w
+
+theorem empty_support (γ : (Std.model 𝔸).env []) : supp (𝔸 := 𝔸) γ = ∅ :=
+  Proofs.empty_support γ
+
+/-- The closed equation is derivable by one use of replacement. -/
+theorem closed_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (equation 𝔸) :=
+  Proofs.closed_equation 𝔸
+
+theorem exact_left (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ∃ ε : Fx, ValidReg (I := Std.model 𝔸) .tot (.arr (.base Std.SBase.val) (result 𝔸) Fx.one)
+      (aimed 𝔸) .emp ε :=
+  Proofs.exact_left 𝔸
 
 end SSA.BaseStructure.Weakening

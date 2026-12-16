@@ -31,14 +31,16 @@ def alloc : Spec (Std.model 𝔸) Std.SEOp.alloc where
     · exact Or.inr ⟨π • y, Heap.smul_single π l (.name y)⟩
 
 /-- Keep all other contracts, the freshness flag and the empty region axiom set. -/
-def specs (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] : Specs (Std.model 𝔸) :=
+def withAlloc (sp : Spec (Std.model 𝔸) Std.SEOp.alloc) : Specs (Std.model 𝔸) :=
   { Std.specs 𝔸 with
     sp := fun f => match f with
-    | .alloc => alloc
+    | .alloc => sp
     | .read => Std.readSpec
     | .write => Std.writeSpec
     | .free => Std.freeSpec
     | .ch => Std.chSpec }
+
+def specs (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] : Specs (Std.model 𝔸) := withAlloc alloc
 
 def ptr (x : Var Γ (.base .loc)) : Tm Std.sig .pure Γ (.base .val) :=
   Tm.pop (S := Std.sig) Std.SPOp.ptr (.var x)
@@ -82,5 +84,33 @@ noncomputable def redirected (j : Judg (Std.model 𝔸) (HeapTypicality.effects 
   | .lab m L t M => fun x => .lab m L (redirect x t) M
   | .eqReg L r s P => fun x => .eqReg L (redirect x r) (redirect x s) P
   | .eqLab L t u M => fun x => .eqLab L (redirect x t) (redirect x u) M
+
+/-- Load the cell into a value, free the cell, then return the value. -/
+def load (x : Var Γ (.base .loc)) : RTm (Std.model 𝔸) Γ (.arr (.base .val)) .reg :=
+  .op .read (.var x) (.op .free (.var (.s x)) (.app .stoup (.var (.s .z))))
+
+def storeLoad (x : Var Γ (.base .loc)) : RTm (Std.model 𝔸) Γ (.arr (.base .val)) .reg :=
+  .op .alloc (ptr x) (load .z)
+
+/-- The fresh pointer is the contents of the cell. The cell address itself does not escape. -/
+noncomputable def code (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    RTm (Std.model 𝔸) [] (.arr (.base .val)) .reg :=
+  .new (storeLoad .z)
+
+/-- At a fixed name there is exactly one permitted value and heap. -/
+noncomputable def result (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Assn (Std.model 𝔸) [.base .val, .base .loc] :=
+  (Assn.eqTop (ptr .z)).and .emp
+
+/-- The stoup-let side and the specification statement of the one-name replacement. -/
+noncomputable def equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸) :=
+  .eqReg (.arr (.base Std.SBase.val) .top Fx.one)
+    (.slet (.lam (.app .stoup (.var .z))) (code 𝔸)) (RTm.specTm .emp (result 𝔸)) .emp
+
+/-- The sequential implementation after redirection to the additional variable. -/
+noncomputable def aimed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    RTm (Std.model 𝔸) [.base .loc] (.arr (.base .val)) .reg :=
+  .slet (.lam (.app .stoup (.var .z))) (.new (storeLoad (.s .z)))
 
 end SSA.BaseStructure.Weakening
