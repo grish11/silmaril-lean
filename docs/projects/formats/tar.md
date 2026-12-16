@@ -82,6 +82,25 @@ The C member sizes exclude the remaining bytes of the file block. The whole
 512-byte `RawBlock` retains them, including nonzero bytes. No host address,
 Lean constructor tag or machine-endian integer appears in the file model.
 
+### Reflection
+
+`CReflect.shapeOf` exposes a single alternative for each struct and seven
+for `Block`. For example, `OldGNU.field.sp` selects a typed
+`Vector Sparse 4`, and `Block.reflectedArms.get? 3` returns the old GNU
+member only when that constructor is active. No constructor is inferred
+from a raw byte array. `CTypeLike` binds declaration indices to the
+default storage tree, and `CTypeLikeIn` uses the chosen ABI.
+
+`block_coherent` and `block_coherentIn` certify that the pointer metadata
+agrees with the selected storage tree and typed field providers.
+`block_pointerFree`, `v7_pointerFree` and `block_payloads` prove positive
+freedom and rule out unknown union payloads. The raw arrays use the shared
+`PointerMeta.Bytes` classification. `Block.storedFields` retains the
+generated evidence for all seven alternatives using a larger local instance
+search limit. Nested clients can use the default limit. These claims describe
+the file-facing C declarations. They do not apply to the runtime storage of
+`Entry` or a parsed, list-based `PaxRecord`.
+
 ### Reader contracts
 
 - `block?` accepts exactly 512 bytes. `member?` projects a checked span by

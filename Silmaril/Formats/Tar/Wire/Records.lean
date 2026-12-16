@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.ByteStruct.Thms
 public import Silmaril.Prelude.CUnion.Defs
+public import Silmaril.Prelude.PointerMeta.Bytes
 import Silmaril.Prelude.ByteStruct.Derive
 import Silmaril.Prelude.CUnion.Derive
 
@@ -10,12 +11,6 @@ import Silmaril.Prelude.CUnion.Derive
 namespace Silmaril.Formats.Tar.Wire
 
 open Blob (FixedBytes)
-
-variable {n : Nat} {T : Type}
-
-local instance : CLayout.HasType (FixedBytes n) := ⟨.array (.leaf .unsignedChar) n⟩
-local instance [CLayout.HasType T] : CLayout.HasType (Vector T n) :=
-  ⟨.array (CLayout.HasType.ty T) n⟩
 
 abbrev RawBlock := FixedBytes 512
 
@@ -72,7 +67,6 @@ structure OldGNU where
   isextended : UInt8
   realsize : FixedBytes 12
 
-set_option maxHeartbeats 400000 in
 @[c_struct]
 structure Star where
   name : FixedBytes 100
@@ -120,5 +114,8 @@ inductive Block where
   | sparse_header (value : SparseHeader)
   | star_in_header (value : StarIn)
   | star_ext_header (value : StarExt)
+
+set_option synthInstance.maxSize 256 in
+instance (priority := low) Block.storedFields : PointerMeta.Children Block := inferInstance
 
 end Silmaril.Formats.Tar.Wire

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Tar.Wire.Defs
+public import Silmaril.Prelude.PointerMeta.Full
 import Silmaril.Proofs.Formats.Tar.Wire.Pax
 
 public section
@@ -47,5 +48,18 @@ theorem sparseSlot_fits (slot : SparseSlot) : slot.span.Fits 512 := by
 theorem mode_read (s : Ustar) :
     Ustar.getter.mode.read? () (Ustar.byteLayout.encode s) = some s.mode :=
   Ustar.getter.mode.read_encode s
+
+theorem v7_pointerFree : PointerFree V7 := inferInstance
+
+theorem block_coherent : PointerMeta.Full Block ScalarABI.CScalar := inferInstance
+
+theorem block_coherentIn (abi : ScalarABI.Target) :
+    PointerMeta.FullIn abi Block ScalarABI.CScalar := inferInstance
+
+theorem block_pointerFree : PointerFree Block := inferInstance
+
+theorem block_payloads (v : Fin 7) :
+    PointerMeta.either Block v = [] ∧ PointerMeta.unknown Block v = [] := by
+  revert v; decide +kernel
 
 end Silmaril.Formats.Tar.Wire

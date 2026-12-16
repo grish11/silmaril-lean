@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Tar.Wire.Thms
+import Silmaril.Prelude.CReflect.Projection
 meta import Silmaril.Formats.Tar.Wire.Defs
 
 namespace Silmaril.Formats.Tar.Wire
@@ -32,5 +33,38 @@ private def records := utf8 "8 k=é=\n7 k=\nx\n06 k=\n"
 #guard pax? [] == some []
 #guard ["0 k=x\n", "9 k=x\n", "6 k=x", "6 k=z!", "6 =ab\n", "6 key\n", "6+k=x\n",
         "6 k=x\nZ", "999999999999999999999999 k=x\n"].all (fun x => (pax? (utf8 x)).isNone)
+
+open CReflect ScalarABI
+
+example : CTypeLike Ustar CScalar := inferInstance
+example (abi : Target) : CTypeLikeIn abi Block CScalar := inferInstance
+example : PointerMeta.Full V7 CScalar := inferInstance
+example : PointerMeta.Full Sparse CScalar := inferInstance
+example : PointerMeta.Full Ustar CScalar := inferInstance
+example : PointerMeta.Full OldGNU CScalar := inferInstance
+example : PointerMeta.Full SparseHeader CScalar := inferInstance
+example : PointerMeta.Full Star CScalar := inferInstance
+example : PointerMeta.Full StarIn CScalar := inferInstance
+example : (shapeOf Ustar).variants.count = 1 := rfl
+example : ((shapeOf Ustar).fields (0 : Fin 1)).count = 16 := rfl
+example : (StructLike.fields OldGNU).type OldGNU.field.sp = Vector Sparse 4 := rfl
+example (x : OldGNU) : (OldGNU.reflectedFields OldGNU.field.sp).get x = x.sp := rfl
+example : (shapeOf Block).variants.type (3 : Fin 7) = OldGNU := rfl
+example : (shapeOf Block).variants.fromFin 3 = (3 : Fin 7) := rfl
+example (b : OldGNU) : Block.reflectedArms.get? 3 (.oldgnu_header b) = some b := rfl
+example (b : Ustar) : Block.reflectedArms.get? 3 (.header b) = none := rfl
+example : (bindingOf Block).tag? = none := rfl
+example : (bindingOf Block).flatten.layout = layoutOf Block := HasLayoutTree.layout_eq (T := Block)
+example : ((bindingOf OldGNU).field (0 : Fin 1) OldGNU.field.sp).offset = 386 := by decide +kernel
+example : ((bindingIn Target.i386SysV Block).field (3 : Fin 7) (0 : Fin 1)).offset = 0 :=
+  by decide +kernel
+example : PointerMeta.direct OldGNU (0 : Fin 1) = [] ∧
+    PointerMeta.indirect OldGNU (0 : Fin 1) = [] := by decide +kernel
+
+example : PointerFree (Vector Block 2) := inferInstance
+
+example : True := by
+  fail_if_success have _ : PointerFree PaxRecord := inferInstance
+  trivial
 
 end Silmaril.Formats.Tar.Wire
