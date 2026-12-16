@@ -52,7 +52,8 @@ value, a mode or a type. No global choice of logic for a type is made. -/
 class HasHoareLogic {K : Sort k} (key : K) where
   logic : HoareLogic.{u, v, w, a, b} P
 
-abbrev logicFor {K : Sort k} (key : K) [h : HasHoareLogic P key] := h.logic
+abbrev logicFor {K : Sort k} (key : K) [h : HasHoareLogic P key] :=
+  match h with | ⟨L⟩ => L
 
 variable {P} (logic : HoareLogic.{u, v, w, a, b} P)
 
@@ -101,5 +102,23 @@ abbrev wlp [WLP logic] {i o} (prog : P.Code i o) (post : logic.Post i o) : logic
 
 abbrev wp [WP logic] {i o} (prog : P.Code i o) (post : logic.Post i o) : logic.Pre i :=
   WP.wp (logic := logic) prog post
+
+/-! Unindexed code has no type arguments from which Lean could infer the
+unit indices. These abbreviations supply both explicitly. -/
+
+namespace Plain
+
+abbrev logicFor (Prog : Type w) {K : Sort k} (key : K)
+    [HasHoareLogic (Program.plain Prog) key] :=
+  Typed.logicFor (Program.plain Prog) key
+
+variable {Prog : Type w} (L : HoareLogic (Program.plain Prog))
+
+abbrev PartialCorrectness := Typed.PartialCorrectness L (i := ()) (o := ())
+abbrev TotalCorrectness := Typed.TotalCorrectness L (i := ()) (o := ())
+abbrev wlp [WLP L] := Typed.wlp L (i := ()) (o := ())
+abbrev wp [WP L] := Typed.wp L (i := ()) (o := ())
+
+end Plain
 
 end Silmaril.Logic.Hoare.Typed

@@ -42,6 +42,15 @@ abbrev model : Pointwise (Program.plain Prog) where
 
 abbrev logic := (model M).logic
 
-instance : HasHoareLogic (Program.plain Prog) M := ⟨logic M⟩
+@[reducible] instance : HasHoareLogic (Program.plain Prog) M := ⟨logic M⟩
+
+/-- One entry. From true, either return via false or take a silent
+self-loop. The next decision can again choose the self-loop. -/
+def choice : HasRuns (Unit × Unit) Bool Unit Unit where
+  initial _ s := s = true
+  semantics.step s l _ := s = true ∧ l = none
+  semantics.observe s out := s = false ∧ out = .returned ()
+  semantics.blocked _ := False
+  semantics.ub _ := False
 
 end Silmaril.Logic.Hoare.Typed.Runs

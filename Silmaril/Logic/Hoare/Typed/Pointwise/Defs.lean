@@ -25,13 +25,13 @@ attribute [instance] Pointwise.postOrder
 
 variable {P : Program.{u, v, w}} (M : Pointwise.{u, v, w, a, b} P)
 
-abbrev Pointwise.logic : HoareLogic P where
+@[implicit_reducible] def Pointwise.logic : HoareLogic P where
   Pre i := Set (M.State i)
   Post := M.Post
   partialValid p c q := ∀ s ∈ p, M.valid c q s
   must p c := ∀ s ∈ p, M.ends c s
 
-instance : HasHoareLogic P M := ⟨M.logic⟩
+@[reducible] instance : HasHoareLogic P M := ⟨M.logic⟩
 
 instance : WLP M.logic where
   wlp c q := {s | M.valid c q s}
