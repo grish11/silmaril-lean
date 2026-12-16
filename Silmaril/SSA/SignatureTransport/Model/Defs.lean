@@ -31,7 +31,20 @@ namespace Restriction
 
 variable (p : Restriction h D B) (V : ThrModel D.toInterpretation (h.thr N))
 
-abbrev model := D.restrict h B p.flip p.loc
+/-- The frozen restriction defaults to permitting every observation. -/
+abbrev raw := D.restrict h B p.flip p.loc
+
+/-- Present a family on a source sort as a family on its image. -/
+def family (X : S.Ty) (P : Fam A (p.raw.ty X) W) : Fam A (D.ty (h.ty X)) W where
+  sat x := P.sat (TyDen.ofMap h.base D.base X x)
+  fs := by
+    obtain ⟨s, hs⟩ := P.fs
+    exact ⟨s, fun π hp x => (hs π hp _).trans (congrArg P.sat (TyDen.ofMap_smul _ _ π X x)).symm⟩
+
+/-- Keep the machine and values of the frozen restriction, pulling back
+the observation policy as well (decision 68). -/
+abbrev model : Model A B W :=
+  { p.raw with Observable := fun X P => D.Observable (h.ty X) (p.family X P) }
 
 /-- The thread layer uses the same closed formulas, levels and resource parts. -/
 @[reducible]
