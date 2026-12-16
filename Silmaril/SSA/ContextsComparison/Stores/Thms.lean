@@ -90,4 +90,12 @@ theorem dead_store {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ} (w : Tm sig .pur
     Der (.eqReg b L (.op SEOp.write (.pair l w) r.wk) r ((liftA T (ptAny l)).star F)) :=
   Proofs.dead_store w h ig
 
+/-- Eliminate a write before an exit protected by havoc. Instantiating
+the suffix with a jump gives the expanded form of the up-to law. -/
+theorem dead_before_havoc {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ} (w : Tm sig .pure Γ ValT)
+    (h : Der (.reg .part L r ((liftA T (ptAny l)).star F) ε)) :
+    Der (.eqReg b L (.op SEOp.write (.pair l w) (CTm.havoc (ptAny l) r).wk)
+      (CTm.havoc (ptAny l) r) ((liftA T (ptAny l)).star F)) :=
+  Proofs.dead_before_havoc w h
+
 end SSA.ContextsComparison.Stores

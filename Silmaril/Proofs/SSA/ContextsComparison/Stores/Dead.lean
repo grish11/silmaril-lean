@@ -57,6 +57,12 @@ private theorem typed_store {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ}
   have t' := CDer.conseq .part t (write_post (w := w))
   exact CDer.op (Sg := specs 𝔸) (L := L) (F := F) .part (f := SEOp.write) (.pair l w) .unit t'
 
+private theorem determinate (l : Tm sig .pure Γ LocT) :
+    ∀ γ, (((ptAny (𝔸 := 𝔸) l).wk (A := .unit)).fam γ).Determinate := by
+  intro γ
+  rw [fam_ptAny_wk]
+  exact ptAnyF_determinate _
+
 /-- Eliminate a dead store when the continuation ignores the cell for
 every content. No local, deterministic or total continuation is required. -/
 theorem dead_store {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ} (w : Tm sig .pure Γ ValT)
@@ -64,10 +70,7 @@ theorem dead_store {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ} (w : Tm sig .pur
     (ig : Der (.eqReg b L r (CTm.havoc (ptAny l) r) ((liftA T (ptAny l)).star F))) :
     Der (.eqReg b L (.op SEOp.write (.pair l w) r.wk) r ((liftA T (ptAny l)).star F)) := by
   have cl : CLaw.SubstClosed (eff 𝔸) (ax 𝔸) := CLaw.substClosed ax_substClosed
-  have hd : ∀ γ, ((ptAny (𝔸 := 𝔸) l).wk (A := .unit)).fam γ |>.Determinate := by
-    intro γ
-    rw [fam_ptAny_wk]
-    exact ptAnyF_determinate _
+  have hd := determinate (𝔸 := 𝔸) l
   have t := UpTo.typing cl hd h
   have s := typed_store (w := w) t
   have e := CDer.congOp (Sg := specs 𝔸) (L := L) (F := F) (f := SEOp.write) (.pair l w) .unit
@@ -114,5 +117,15 @@ theorem dead_read {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ}
     rw [← CTm.subst_ofRen, ← Subst.lift_ofRen, CTm.subst_wk, ← CTm.wk_eq_subst]
   rw [← wk] at e
   exact .eqConseq (.eqEx e) cover
+
+/-- Eliminate a write before an exit protected by havoc. Instantiating
+the suffix with a jump gives the expanded form of the up-to law. -/
+theorem dead_before_havoc {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ} (w : Tm sig .pure Γ ValT)
+    (h : Der (.reg .part L r ((liftA T (ptAny l)).star F) ε)) :
+    Der (.eqReg b L (.op SEOp.write (.pair l w) (CTm.havoc (ptAny l) r).wk)
+      (CTm.havoc (ptAny l) r) ((liftA T (ptAny l)).star F)) := by
+  have cl : CLaw.SubstClosed (eff 𝔸) (ax 𝔸) := CLaw.substClosed ax_substClosed
+  have hd := determinate (𝔸 := 𝔸) l
+  exact dead_store w (UpTo.typing cl hd h) (.symmReg (UpTo.idem cl hd h))
 
 end SSA.ContextsComparison.Stores.Proofs
