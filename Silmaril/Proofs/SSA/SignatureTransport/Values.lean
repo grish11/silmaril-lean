@@ -14,7 +14,7 @@ namespace SSA.SignatureTransport.Proofs
 
 variable {S U : Sig} {h : S.Hom U} {Γ Δ : Ctx S} {X Y : S.Ty} {Γ' Δ' : Ctx U}
 
-def RenAt (e : h.ctx Γ = Γ') (f : h.ctx Δ = Δ') (ρ : Ren Γ Δ) (σ : Ren Γ' Δ') : Prop :=
+@[expose] def RenAt (e : h.ctx Γ = Γ') (f : h.ctx Δ = Δ') (ρ : Ren Γ Δ) (σ : Ren Γ' Δ') : Prop :=
   Ren.Over h ρ (e.symm ▸ f.symm ▸ σ)
 
 namespace RenAt
