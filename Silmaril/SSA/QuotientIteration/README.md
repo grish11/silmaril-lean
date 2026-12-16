@@ -115,8 +115,17 @@ the linked loop has the `DivAt` observation there. This refutes
 general uniformity (`NameLoss.no_uniformity`). `NameLoss.no_elgot`
 rules out any `SSA.ElgotMonad` admitting these rounds, identifying
 this square and recovering both loop classes by one observation map.
-The example uses persistence and violates the stronger action locality
-condition. It leaves Krishnaswami's G4 resumption theorem intact.
+
+The two locality conditions matter here. The base actions can block
+but never fault. Hence `NameLoss.localEnabled` proves
+`PoolBisim.LocalEnabled`, and the
+[`resToPool`](../PoolBisim/Thms.lean) projection from G4 is defined
+and surjective. `NameLoss.resToPool_not_injective` proves that it
+identifies distinct resumptions at result type `Unit ⊕ ℕ`. Otherwise
+the square would already commute in G4, contrary to the loop
+separation. The machine satisfies persistence but fails the stronger
+`Machine.LocalAct` condition. The example leaves Krishnaswami's G4
+theorem and the question for machines with local actions intact.
 
 ## A complete Elgot model
 
