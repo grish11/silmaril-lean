@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.SeparationComparison.Frames.Defs
 import Silmaril.Proofs.SSA.SeparationComparison.LineTests
+import Silmaril.Proofs.SSA.SeparationComparison.Last
 
 /-! Sequence tests for Neel Krishnaswami's *ssa-v2*, parallel §§7.1–7.4.
 See `NOTICES/KrishnaswamiSSA` for the pinned source and attribution. -/
@@ -75,5 +76,13 @@ theorem agreeAlong_iff_lines :
     M.AgreeAlong c d h ↔ ∀ D f e, (line f e).Fits h (0 : ℕ) →
       Includes M (line f e) D c d h (0 : ℕ) ∧ Includes M (line f e) D d c h (0 : ℕ) :=
   Proofs.agreeAlong_iff_lines
+
+/-- If room only grows and the names avoid conflicts, move the environment first. -/
+theorem last_frame_iff {J : Tree S.R X → W → Prop} (inv : M.PersInv J) (hc : J c h)
+    (grow : ∀ i L b j, E.move i L b j → ∀ v, E.Fits v i → E.Fits v j)
+    (fit : E.Fits h q) (hd : Disjoint N (supp h)) (bd : Disjoint B (supp (𝔸 := A) (E.frame r))) :
+    M.ARuns E D c h q B N d k r ↔
+      E.Moves h D q N r ∧ M.ARuns E.still (D ∪ N) c h r B ∅ d k r :=
+  Proofs.last_frame_iff inv hc grow fit hd bd
 
 end SSA.SeparationComparison
