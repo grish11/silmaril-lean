@@ -64,13 +64,17 @@ def make_libarchive():
         return output.read_bytes()
 
 
-def check(topic, name, actual):
+def embedded(topic, name):
     root = Path(__file__).resolve().parents[2] / "Silmaril/Formats"
     source = (root / topic / "Examples.lean").read_text(encoding="utf-8")
     match = re.search(rf"private def {name} : ByteArray := ⟨#\[([\d,\s]+)\]⟩", source)
     assert match, name
-    expected = bytes(int(x) for x in match[1].split(","))
-    assert expected == actual, name
+    return bytes(int(x) for x in match[1].split(","))
+
+
+def check(topic, name, actual):
+    if embedded(topic, name) != actual:
+        raise ValueError(f"{name} differs from the embedded fixture")
     print(name, len(actual), hashlib.sha256(actual).hexdigest())
 
 
@@ -82,8 +86,15 @@ if __name__ == "__main__":
     check("Zip", "stream32", make_zip(True, False))
     with patch.object(zipfile, "ZIP64_LIMIT", 2):
         check("Zip", "stream64", make_zip(True, True))
+    lib = embedded("Zip", "libarchive64")
+    if hashlib.sha256(lib).hexdigest() != "795e38102f8e9f1ddba4d485d68165cf72ec48b2690dbd86fae5a0f088fbc697":
+        raise ValueError("libarchive64 SHA-256 mismatch")
+    with zipfile.ZipFile(io.BytesIO(lib)) as archive:
+        assert archive.read("archive.txt") == b"abcd"
     if options.bsdtar:
         check("Zip", "libarchive64", make_libarchive())
+    else:
+        print("libarchive64 verified embedded bytes without running bsdtar")
     named, full = make_gzip()
     check("Compression/Gzip/Wire", "named", named)
     check("Compression/Gzip/Wire", "allFlags", full)

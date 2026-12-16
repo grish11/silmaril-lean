@@ -110,7 +110,50 @@ payload length to the resolved compressed size. Full archive parsing, variable
 fields and directory consistency are exercised by regression tests. There is
 no theorem of full archive round trip or equivalence to an external decoder.
 
-From the repository root with the pinned toolchain, run
+### Suite runner
+
+In a checkout containing the shared reflection macros and pointer metadata,
+the combined integration runner needs one command for both gzip and ZIP.
+
+```sh
+ARCHIVE_REFLECTION=1 bash scripts/archive-wire/check.sh
+```
+
+For the standalone archive suite, run `bash scripts/archive-wire/check.sh`.
+Both modes build the two example roots with warnings fatal, check the
+fixtures, audit transitive axioms, replay both closures together in a fresh
+kernel, and read the full 65,535- and 65,536-entry archives. A failed step
+returns a nonzero exit status. Allow several minutes with warm dependencies.
+
+The [runner](../../../scripts/archive-wire/check.sh) needs Bash, standard
+Unix tools, Python 3 with zlib, and Lake on `PATH`. It checks the Lean
+nightly against [lean-toolchain](../../../lean-toolchain). Lake may fetch the
+dependencies pinned by [lake-manifest.json](../../../lake-manifest.json).
+The suite downloads no archive inputs and needs no network once the toolchain
+and Lake dependencies are present. It compares regenerated small files with
+the checked-in byte arrays and verifies the SHA-256 digests of the embedded
+libarchive file and both generated count fixtures before using them.
+
+| Environment variable | Default | Effect |
+| --- | --- | --- |
+| `ARCHIVE_REFLECTION` | `0` | Set to `1` to require the shared struct, union, shape and pointer metadata providers. Missing providers fail the run. |
+| `ARCHIVE_BSDTAR` | `0` | Set to `1` to also recreate the libarchive fixture with `bsdtar` on `PATH`. Both modes reopen the pinned file with Python. |
+| `TMPDIR` | System temporary directory | Use an absolute, writable directory for temporary sources, compiled checks and archive files. |
+| `LEAN_NUM_THREADS` | Lean default | Inherited by Lake and Lean. |
+
+The two archive flags accept only `0` or `1`. The
+[reflection test](../../../scripts/archive-wire/reflection.py) writes a temporary
+Lean module from an independent table of 19 record types and four descriptor arms.
+It checks all 91 field ordinals, names, types and projections, singleton and
+union variants, default and explicit bindings, pointer freedom, empty pointer
+and unknown lists, and selected offsets. Its declarations undergo the same
+axiom audit and kernel replay as the archive modules. It also checks that an
+unsigned offset does not infer a pointer and that the archive wrapper without
+metadata does not infer pointer freedom.
+
+### Individual checks
+
+To run individual steps from the repository root, use
 
 ```sh
 lake build --wfail +Silmaril.Formats.Compression.Gzip.Wire.Examples +Silmaril.Formats.Zip.Examples

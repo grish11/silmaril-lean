@@ -16,7 +16,10 @@ open Lean Elab Command
 run_cmd do
   let env := (← getEnv).setExporting false
   let allowed := [`propext, `Classical.choice, `Quot.sound]
-  for root in [`Silmaril.Formats.Compression.Gzip.Wire, `Silmaril.Formats.Zip] do
+  let roots := [`Silmaril.Formats.Compression.Gzip.Wire, `Silmaril.Formats.Zip]
+  let roots := if env.header.moduleNames.contains `ArchiveReflection then
+      `ArchiveReflection :: roots else roots
+  for root in roots do
     let mut count : Nat := 0
     let mut used := #[]
     for (name, _) in env.constants do
