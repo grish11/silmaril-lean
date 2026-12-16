@@ -26,6 +26,47 @@ alignment along the path. `CTypeLike T ι` and `CTypeLikeIn abi T ι` also
 certify agreement with the captured child providers, including leaf IDs and
 nested geometry. These comparisons ignore display labels.
 
+## Check a field against your own ABI provider
+
+`CTypeLikeIn.agrees` proves agreement with the dictionaries captured by the
+declaration. A local instance can describe `UInt64` as one byte and still
+satisfy that claim. Build your own `Provider.explicit` in the consuming
+module. Pin its tree, check the slot's Lean type and require `matches` on
+the projected node. Use the intrinsic node here, even for a packed member.
+
+```lean
+module
+import Silmaril.Prelude.CReflect.Thms
+import Silmaril.Prelude.LibC.Reflection.Thms
+
+open Silmaril CReflect ScalarABI
+open LibC.Linux (FutexWaitv)
+
+abbrev sysv := Target.x86_64SysV
+def expected : Provider UInt64 CScalar (.explicit sysv) := .explicit sysv
+
+example : expected.tree = .leaf .unsignedLongLong ⟨8, 8, by decide⟩ := rfl
+
+example :
+    let v := (0 : Fin 1)
+    let i := FutexWaitv.field.uaddr
+    ((shapeOf FutexWaitv).fields v).type i = UInt64 ∧
+    expected.matches ((bindingIn sysv FutexWaitv).field v i).node :=
+  ⟨rfl, rfl⟩
+
+example (node : LayoutTree.Tree CScalar) (one : node.layout.size = 1) :
+    ¬ expected.matches node := by
+  intro h
+  have eight : node.layout.size = 8 := congrArg (·.size) h.layout_eq
+  exact (by decide : 1 ≠ 8) (one.symm.trans eight)
+```
+
+The first check fixes the leaf ID, size and alignment even if imports change
+instance selection. The [consumer test](../../tests/formats/c-reflection/ReflectImports.lean)
+rejects a one-byte declaration with that same leaf ID. To check every field,
+require the match for each variant and field index. Check stored tags and
+independently typed union arms separately when your application uses them.
+
 ## SQLite in memory and on disk
 
 Select the [release and build flags](formats/sqlite-abi.md) before choosing

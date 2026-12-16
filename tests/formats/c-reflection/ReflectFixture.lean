@@ -36,4 +36,28 @@ structure Packet where
   tag : Status.Tag
   payload : Payload
 
+/- The child dictionaries below apply only while constructing this witness. -/
+structure Short where
+  value : UInt64
+
+namespace Short
+open CReflect ScalarABI
+abbrev sysv := Target.x86_64SysV
+
+instance : CReflect.StructLike Short := ⟨.single "value" UInt64⟩
+
+abbrev node : LayoutTree.Tree CScalar := .leaf .unsignedLongLong (.packed 1)
+abbrev tree : LayoutTree.Tree CScalar := .record .struct false 1 (fun _ => node)
+
+instance : HasLayoutIn sysv Short := ⟨tree.layout⟩
+instance : HasLayoutTreeIn sysv Short CScalar := ⟨tree, rfl⟩
+instance : HasBindingIn sysv Short CScalar :=
+  ⟨.record ⟨false, fun _ => node, rfl, fun _ => trivial⟩⟩
+
+instance : CTypeLikeIn sysv Short CScalar :=
+  letI : HasLayoutIn sysv UInt64 := ⟨node.layout⟩
+  letI : HasLayoutTreeIn sysv UInt64 CScalar := ⟨node, rfl⟩
+  ⟨fun _ => Provider.explicit sysv (T := UInt64), ⟨rfl, fun _ => rfl⟩⟩
+
+end Short
 end ReflectFixture

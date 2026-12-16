@@ -32,6 +32,23 @@ theorem layoutAgreement {A : Type} (abi : A) [ABI.Aligned abi CScalar]
     (b.field v i).node.layout = (b.fieldProvider (CTypeLikeIn.providers (abi := abi) (T := Payload)) v i).layout :=
   (bindingIn abi Payload).field_layout _ CTypeLikeIn.agrees v i
 
+private def standard : CReflect.Provider UInt64 CScalar (.explicit Target.x86_64SysV) :=
+  .explicit Target.x86_64SysV
+
+theorem standardTree : standard.tree = .leaf .unsignedLongLong ⟨8, 8, by decide⟩ := rfl
+
+theorem checkCaptured :
+    let b := bindingIn Target.x86_64SysV Short
+    let r := CTypeLikeIn.providers (abi := Target.x86_64SysV) (T := Short)
+    let i := (0 : Fin 1)
+    ((shapeOf Short).fields i).type i = UInt64 ∧
+    (b.fieldProvider r i i).matches (b.field i i).node ∧
+    ¬ standard.matches (b.field i i).node := by
+  refine ⟨rfl, (bindingIn Target.x86_64SysV Short).field_matches _ CTypeLikeIn.agrees _ _, ?_⟩
+  intro h
+  have bad : 1 = 8 := congrArg (·.size) h.layout_eq
+  contradiction
+
 theorem profiles :
     (layoutOf Packet).toPair = (24, 8) ∧
     (layoutIn Target.i386SysV Packet).toPair = (12, 4) ∧
