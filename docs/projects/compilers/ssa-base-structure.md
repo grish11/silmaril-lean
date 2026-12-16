@@ -466,7 +466,16 @@ theorems are Krishnaswami’s original ones.
 
 ### Weakening can require a different final rule
 
-This new example uses **unchanged** `Std.specs`. `ghostProducer`
+With a `HeapCode` producer, `heap_last_replace` keeps `replace` as
+the final inference when adding a variable of any sort. Each of
+the three typings need only omit `roInv`. Arbitrary nested
+replacements are allowed. The producer can recover nonblocking
+by `code_producer`. The endpoint effects are immaterial to the
+equation, so `loose_reg` forgets their guarantees while retaining
+the original stoup. `last_subst` uses either kind of producer
+certificate and permits simultaneous substitution.
+
+Here is a limit on that argument with **unchanged** `Std.specs`. `ghostProducer`
 inhales a location with the empty heap, allocates a temporary cell
 containing that pointer, frees the cell and returns the location.
 `returnedName` identifies the return value with the witness and
@@ -478,6 +487,7 @@ totality, determinism and nonblocking. It uses neither `replace` nor
 `newInhale` equation transfers the effect of explicit name generation
 to the inhale. `ghost_last_replace` proves that the resulting
 `ghostEquation` can end in the original replacement rule.
+`ghost_last_noInv` proves that every premise can omit `roInv`.
 
 Now add an unused location variable. `ghost_no_fresh` excludes every
 typing of the weakened producer at the **new** fresh exit, in either

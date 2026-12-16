@@ -218,6 +218,11 @@ theorem ghost_closed (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
 private theorem unique_return : NoChoice (returnedName 𝔸 Γ) :=
   ⟨fun _ _ _ _ _ h k => h.2.trans k.2.symm, fun _ _ _ _ _ _ _ _ _ _ h k => h.1.trans k.1.symm⟩
 
+private theorem relay : On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) R
+      (.lab .part (.arr N .top .one) (.lam (.app .stoup (.var .z))) (M 𝔸)) :=
+    .lam (𝓔 := HeapTypicality.effects 𝔸) (ε := Fx.one) ok
+      (.conseq ok (.app ok (.stoup ok) (.var .z) (Fx.one_le _)) (fun _ _ _ => trivial))
+
 /-- The comparison itself can still be weakened. First replace a name generator
 and transport the equation through the equivalence with the empty-heap inhale. -/
 theorem ghost_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
@@ -225,10 +230,7 @@ theorem ghost_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
   have h := via_new (𝔸 := 𝔸)
   have c := code_producer (c := .new (temporary 𝔸 [])) trivial (mono h (fun _ h => h.1))
   have he := forward_eq c unique_return (mono h (fun _ h => h.2))
-  have l : On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) R
-      (.lab .part (.arr N .top .one) (.lam (.app .stoup (.var .z))) (M 𝔸)) :=
-    .lam (𝓔 := HeapTypicality.effects 𝔸) (ε := Fx.one) ok
-      (.conseq ok (.app ok (.stoup ok) (.var .z) (Fx.one_le _)) (fun _ _ _ => trivial))
+  have l := relay (𝔸 := 𝔸)
   have hl := On.congSletReg (rules := R) ok (.reflLab ok l) equivalent
   exact step (by decide) (.transReg (of_noReplace (mono hl (fun _ h => h.2))) he)
 
@@ -244,17 +246,25 @@ private theorem statement_subst {Δ : Ctx Std.sig}
   simp only [statement, RTm.subst, csubst, subst_skip, subst_ren_wk_lift]
 
 /-- In the empty context the equation can end in the original replacement rule. -/
-theorem ghost_last_replace (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
-    Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸))
+theorem ghost_last_noInv (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) NoInv)
       .replace (ghostEquation 𝔸) := by
   have h := ghost_closed 𝔸
-  have hl := Der.forgetReg (toDer (forward_type (mono h (fun _ hc => hc.2))))
+  have l := relay (𝔸 := 𝔸)
+  have hl := On.sletReg (rules := R) ok l (.forgetReg ok h)
   rw [← Std.star_emp (Assn.emp (I := Std.model 𝔸) (Γ := []))] at hl
   have he := Step.replace (Sg := Std.specs 𝔸) (𝓔 := HeapTypicality.effects 𝔸)
-    (X := Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)) (.app .stoup (.var .z)) (toDer h)
+    (X := On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) R) (.app .stoup (.var .z)) h
     trivial (fun _ _ h _ h' => h.trans h'.symm) unique_return (fun x => ⟨x, rfl⟩)
-    hl (toDer (statement_type (returnedName 𝔸 [])))
-  rwa [Std.star_emp] at he
+    hl (statement_type (returnedName 𝔸 []))
+  rw [Std.star_emp] at he
+  exact step_mono (fun _ h => mono h (fun _ h => h.1)) he
+
+/-- The closed inference with ordinary base derivations for all premises. -/
+theorem ghost_last_replace (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Step (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸))
+      .replace (ghostEquation 𝔸) :=
+  step_mono (fun _ h => toDer h) (ghost_last_noInv 𝔸)
 
 /-- No derivation of the weakened equation can end in replacement, even with
 different hidden assertions or unrestricted derivations of its premises. -/
