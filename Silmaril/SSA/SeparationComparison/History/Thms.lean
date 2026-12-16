@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.SeparationComparison.History.Defs
 import Silmaril.Proofs.SSA.SeparationComparison.History.Atomic
 import Silmaril.Proofs.SSA.SeparationComparison.History.Pair
+import Silmaril.Proofs.SSA.SeparationComparison.History.Paths
 
 /-! Atomic invariant restoration on two cells of Neel Krishnaswami's
 release/acquire machine. See `NOTICES/KrishnaswamiSSA`. -/
@@ -54,5 +55,21 @@ theorem pair_bound (hn : τ ≠ ρ) (ht : τ ≠ x) (hr : ρ ≠ x) (m n : ℕ)
     let c := pair τ ρ x (.num n : Val A)
     ¬ M.Faults c w ∧ ∀ B u v w', M.Exits c w B (u, v) w' → v = .num m ∨ v = .num n :=
   Proofs.pair_bound hn ht hr m n frame
+
+/-- From one common successor of the writer, the reader can still choose either message. -/
+theorem after_write (hn : τ ≠ ρ) (ht : τ ≠ x) (hr : ρ ≠ x) (m n : ℕ)
+    {g w : WStore A (Val A)} (frame : Join (initial τ ρ x m) g w) :
+    let M := raW A (Val A)
+    ∃ s, M.Step (Tree.op ⟨RKind.write, (τ, x, .num n)⟩) w ∅ (Tree.ret ()) s ∧
+      ∀ b : Val A, b = .num m ∨ b = .num n →
+        ∃ t, M.Step (Tree.op ⟨RKind.read, (ρ, x)⟩) s ∅ (Tree.ret b) t :=
+  Proofs.after_write hn ht hr m n frame
+
+/-- With any well-formed frame both values occur in name-free scheduled exits. -/
+theorem pair_values (hn : τ ≠ ρ) (ht : τ ≠ x) (hr : ρ ≠ x) (m n : ℕ)
+    {g w : WStore A (Val A)} (frame : Join (initial τ ρ x m) g w) (b : Val A) :
+    (∃ w', (raW A (Val A)).Exits (pair τ ρ x (.num n)) w ∅ ((), b) w') ↔
+      b = .num m ∨ b = .num n :=
+  Proofs.pair_values hn ht hr m n frame b
 
 end SSA.SeparationComparison.History
