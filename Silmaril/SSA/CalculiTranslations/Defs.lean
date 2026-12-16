@@ -41,4 +41,29 @@ def ignoreMap (S : Sig) (P : EEC.CTy S.Base) :
 def expandMap (S : Sig) (P : EEC.CTy S.Base) : EEC.Val S [.lolli P P] (.lolli P P) :=
   .llam (.lapp (.var .z) .stoup)
 
+/-- Region contexts with at most one occurrence of the supplied region. The
+case join and loop body have their own bound stoup. Neither can access the
+hole. Renaming and substitution affect only data variables. -/
+inductive Affine (L : S.LTy) : {Γ Δ : Ctx S} → (Reg S Γ L → Reg S Δ L) → Prop
+  | ren {Γ Δ} (ρ : Ren Γ Δ) : Affine L (fun r => r.ren ρ)
+  | subst {Γ Δ} (σ : Subst Γ Δ) : Affine L (fun r => r.subst σ)
+  | abort {Γ Δ} (v : Tm S .pure Δ .zero) : Affine L (fun _ : Reg S Γ L => .abort v)
+  | bind {Γ A} (v : Tm S .pure Γ A) : Affine L (fun r => .let_ v r)
+  | split {Γ A B} (v : Tm S .pure Γ (.prod A B)) : Affine L (fun r => .letpair v r)
+  | op {Γ} (f : S.EOp) (v : Tm S .pure Γ (S.esrc f)) : Affine L (fun r => .op f v r)
+  | join {Γ A} (u : Reg S Γ (.arr A)) : Affine L (fun r => .slet (.lam r) u)
+  | loop {Γ A B} (u : Lbl S Γ (.prod (.arr B) (.arr A)) (.arr A)) (v : Tm S .pure Γ A) :
+      Affine L (fun r => .app (.fix (.lam r) u) v)
+  | comp {Γ Δ Θ} {f : Reg S Δ L → Reg S Θ L} {g : Reg S Γ L → Reg S Δ L} :
+      Affine L f → Affine L g → Affine L (fun r => f (g r))
+
+/-- Number of syntactic references to the incoming stoup. A stoup let and
+a fix rebind it in their second operand. This is not a dynamic jump count. -/
+def uses {Γ : Ctx S} {L : S.LTy} {P : S.CTy} : LTm S Γ L P → Nat
+  | .stoup => 1
+  | .top | .abort _ => 0
+  | .fst t | .snd t | .lam t | .app t _ | .slet t _ | .fix t _ => uses t
+  | .let_ _ r | .op _ _ r | .letpair _ r => uses r
+  | .pair t u | .case _ t u => uses t + uses u
+
 end SSA.CalculiTranslations
