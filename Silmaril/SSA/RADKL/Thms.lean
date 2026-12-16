@@ -13,6 +13,15 @@ namespace SSA.RADKL
 variable {n : ℕ} {V X Y : Type} {μ : Mem n V} {a b w : View n}
   {xs : List (Mem n V)} {p q : Code n V X} {r : X}
 
+/-- The decision tree for a primitive read gives its closed denotation. -/
+theorem denote_load (i : Fin n) : denote (Code.load (V := V) i) = read i :=
+  Proofs.denote_load i
+
+/-- Substituting decision trees computes closed monadic bind. -/
+theorem denote_bind (p : Code n V X) (f : X → Code n V Y) :
+    denote (p.bind f) = seq (denote p) (fun x => denote (f x)) :=
+  Proofs.denote_bind p f
+
 /-- Exact execution produces a closed trace with one transition. -/
 theorem sound (ev : Eval μ p a b r) (hm : ValidMem μ) (ha : Down μ a) :
     denote p a [μ] b r := Proofs.sound ev hm ha

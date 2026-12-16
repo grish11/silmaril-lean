@@ -14,6 +14,12 @@ open Nom Machine Silmaril.SSA.RAMovingFrame
 
 variable {n : ℕ} {V X Y : Type} {μ : Mem n V} {a b : View n} {c : Tick n}
 
+theorem lower_load (i : Fin n) :
+    lower (Code.load (V := V) i) = Tree.op (⟨.read, (n, i.val)⟩ : (raSig ℕ V).Act) := rfl
+
+theorem lower_bind (p : Code n V X) (k : X → Code n V Y) :
+    lower (p.bind k) = Tree.bind (lower p) (fun x => lower (k x)) := Proofs.lower_bind p k
+
 theorem ranks_rank (μ : Mem n V) : Ranks (rank μ) μ := Proofs.ranks_rank μ
 
 variable [Nominal ℕ V] {h l u : RA.WStore ℕ V}
@@ -47,6 +53,13 @@ theorem exits_iff (rep : Represents c μ a h) :
     (raW ℕ V).Exits (lower p) h B r l ↔
       B = ∅ ∧ ∃ b, Eval μ p a b r ∧ Represents c μ b l ∧ Unchanged n h l :=
   Proofs.exits_iff rep
+
+/-- The store represents the *closing* memory with the *initial* view.
+Every valid interrupted trace corresponds to an exit bounded by the final view. -/
+theorem trace_iff_exit {xs : List (Mem n V)} {w : View n} (rep : Represents c μ a h) :
+    denote p a (xs ++ [μ]) w r ↔ Valid a (xs ++ [μ]) w ∧
+      ∃ b l, (raW ℕ V).Exits (lower p) h ∅ r l ∧ Represents c μ b l ∧ b ≤ w :=
+  Proofs.trace_iff_exit rep
 
 /-- The pinned order tests exact final views and values. -/
 theorem refAt_iff (rep : Represents c μ a h) :

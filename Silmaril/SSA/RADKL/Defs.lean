@@ -128,11 +128,15 @@ def read (i : Fin n) : Beh n V V :=
   Close fun a xs w r => ∃ μ m, xs = [μ] ∧ m ∈ μ ∧ m.loc = i ∧
     m.time = a i ∧ a = w ∧ m.val = r
 
+/-- Closed trace bind of §6.3 with possibly different intermediate views. -/
+def seq {Y : Type} (P : Beh n V X) (K : X → Beh n V Y) : Beh n V Y :=
+  Close fun a xs w r =>
+    ∃ ys zs b c v, xs = ys ++ zs ∧ P a ys b v ∧ b ≤ c ∧ K v c zs w r
+
 /-- Closed return and closed bind of a primitive read with its continuation. -/
 def denote : Code n V X → Beh n V X
   | .ret x => Close fun a xs w r => ∃ μ, xs = [μ] ∧ a = w ∧ r = x
-  | .ask i k => Close fun a xs w r =>
-      ∃ ys zs b c v, xs = ys ++ zs ∧ read i a ys b v ∧ b ≤ c ∧ denote (k v) c zs w r
+  | .ask i k => seq (read i) fun v => denote (k v)
 
 /-- Direction of the order in §9.5(a). The implementation comes first. -/
 def Included (p q : Code n V X) : Prop :=

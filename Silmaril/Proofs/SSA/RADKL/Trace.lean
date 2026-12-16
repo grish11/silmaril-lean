@@ -83,14 +83,14 @@ private theorem rewritten {z} (ht : Valid a xs w) (rule : Rewrite a xs w b ys z)
     obtain ⟨μ, mem, u, ev, low⟩ := h
     exact ⟨μ, mem, u, ev, low.trans le⟩
 
-private theorem close_witness (h : Close P a xs w r)
+theorem close_witness (h : Close P a xs w r)
     (seed : ∀ a xs w, Valid a xs w → P a xs w r → Witness p a xs w r) :
     Witness p a xs w r := by
   induction h with
   | seed ht s => exact seed _ _ _ ht s
   | step h rule ht ih => exact rewritten (valid h) rule ht (ih seed)
 
-private theorem read_witness {i : Fin n} {v : V} (h : read i a xs w v) :
+theorem read_witness {i : Fin n} {v : V} (h : read i a xs w v) :
     Witness (Code.load i) a xs w v := by
   refine close_witness h ?_
   rintro a xs w ht ⟨μ, m, rfl, hit, key, time, rfl, rfl⟩
@@ -117,34 +117,44 @@ theorem witness (h : denote p a xs w r) : Witness p a xs w r := by
       cases done
       exact ⟨θ, List.mem_append_right _ mem, _, .ask m (sub hm) key can ev', low.trans up⟩
 
+theorem read_sound {i : Fin n} (hm : ValidMem μ) (ha : Down μ a)
+    (m : Msg n V) (hit : m ∈ μ) (key : m.loc = i) (can : a i ≤ m.time) :
+    read i a [μ] (a ⊔ m.view) m.val := by
+  have hd := down_sup ha (hm.causal m hit)
+  have same : m.time = (a ⊔ m.view) i := by
+    subst i
+    exact (max_eq_right can).symm
+  have raw : read i (a ⊔ m.view) [μ] (a ⊔ m.view) m.val :=
+    Close.seed (singleton hm hd hd le_rfl) ⟨_, m, rfl, hit, key, same, rfl, rfl⟩
+  exact Close.step raw (.rewind le_sup_left) (singleton hm ha hd le_sup_left)
+
+theorem seq_one {Y : Type} {K : X → Beh n V Y} {z : Y}
+    (left : P a [μ] b r) (right : K r b [μ] w z)
+    (hm : ValidMem μ) (ha : Down μ a) (hw : Down μ w) (le : a ≤ w) :
+    seq P K a [μ] w z := by
+  have two : Valid a [μ, μ] w := ⟨by simpa, by simp, by simpa, ⟨μ, by simp, hw⟩, le⟩
+  have joined : seq P K a [μ, μ] w z :=
+    Close.seed two ⟨[μ], [μ], b, b, r, rfl, left, le_rfl, right⟩
+  exact Close.step joined (.mumble (xs := []) (ys := [])) (singleton hm ha hw le)
+
 theorem sound (ev : Eval μ p a b r) (hm : ValidMem μ) (ha : Down μ a) :
     denote p a [μ] b r := by
   induction ev with
   | ret => exact Close.seed (singleton hm ha ha le_rfl) ⟨_, rfl, rfl, rfl⟩
-  | @ask i a k b r m hit key can rest ih =>
+  | ask m hit key can rest ih =>
     have hd := down_sup ha (hm.causal m hit)
-    have same : m.time = (a ⊔ m.view) i := by
-      subst i
-      exact (max_eq_right can).symm
-    have raw : read i (a ⊔ m.view) [μ] (a ⊔ m.view) m.val :=
-      Close.seed (singleton hm hd hd le_rfl) ⟨_, m, rfl, hit, key, same, rfl, rfl⟩
-    have rd := Close.step raw (.rewind le_sup_left) (singleton hm ha hd le_sup_left)
     obtain ⟨hb, le⟩ := finish rest hm hd
-    have one := singleton hm ha hb (le_sup_left.trans le)
-    have two : Valid a [μ, μ] b := ⟨by simpa, by simp, by simpa, ⟨μ, by simp, hb⟩, one.order⟩
-    have seq : denote (.ask i k) a [μ, μ] b r :=
-      Close.seed two ⟨[μ], [μ], _, _, m.val, rfl, rd, le_rfl, ih hd⟩
-    exact step_den seq (.mumble (xs := []) (ys := [])) one
+    exact seq_one (read_sound hm ha m hit key can) (ih hd) hm ha hb (le_sup_left.trans le)
 
-private theorem pad (ht : Valid a (xs ++ [μ]) w) (hw : Down μ w) (h : denote p a [μ] w r) :
-    denote p a (xs ++ [μ]) w r := by
+private theorem pad (ht : Valid a (xs ++ [μ]) w) (hw : Down μ w) (h : Close P a [μ] w r) :
+    Close P a (xs ++ [μ]) w r := by
   induction xs with
   | nil => exact h
   | cons θ xs ih =>
     have tail : Valid a (xs ++ [μ]) w :=
       ⟨fun _ m => ht.mem _ (.tail θ m), (List.pairwise_cons.mp ht.grows).2,
         fun _ m => ht.first _ (.tail θ m), ⟨μ, by simp, hw⟩, ht.order⟩
-    exact step_den (ih tail) (.stutter (xs := [])) ht
+    exact Close.step (ih tail) (.stutter (xs := [])) ht
 
 theorem trace_iff : denote p a (xs ++ [μ]) w r ↔
     Valid a (xs ++ [μ]) w ∧ ∃ b, Eval μ p a b r ∧ b ≤ w := by
@@ -158,7 +168,28 @@ theorem trace_iff : denote p a (xs ++ [μ]) w r ↔
     have hw := down_mono (bound ht.grows m) down
     have hm := ht.mem μ (by simp)
     have ha := ht.first μ (by simp)
-    exact pad ht hw (step_den (sound ev hm ha) (.forward le) (singleton hm ha hw ht.order))
+    have last := step_den (sound ev hm ha) (.forward le) (singleton hm ha hw ht.order)
+    cases p <;> exact pad ht hw last
+
+/-- Any least closure realizing each exact single-transition trace and
+admitting only bounded evaluations equals the decision tree denotation. -/
+theorem same_den
+    (real : ∀ μ a b r, ValidMem μ → Down μ a → Eval μ p a b r → Close P a [μ] b r)
+    (obs : ∀ a xs w r, Close P a xs w r → Witness p a xs w r) : denote p = Close P := by
+  funext a xs w r
+  apply propext
+  constructor
+  · intro tr
+    obtain ⟨ys, μ, rfl, hw, _⟩ := closing (valid_den tr)
+    obtain ⟨ht, b, ev, le⟩ := trace_iff.mp tr
+    have hm := ht.mem μ (by simp)
+    have ha := ht.first μ (by simp)
+    exact pad ht hw (Close.step (real μ a b r hm ha ev) (.forward le) (singleton hm ha hw ht.order))
+  · intro tr
+    have ht := valid tr
+    obtain ⟨ys, μ, rfl, _, large⟩ := closing ht
+    obtain ⟨θ, m, b, ev, le⟩ := obs _ _ _ _ tr
+    exact trace_iff.mpr ⟨ht, b, extend ev (large θ m), le⟩
 
 theorem included_iff {q : Code n V X} : Included p q ↔
     ∀ μ a b r, ValidMem μ → Down μ a → Eval μ p a b r → ∃ c, Eval μ q a c r ∧ c ≤ b := by

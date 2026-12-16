@@ -11,6 +11,14 @@ namespace SSA.RADKL.Proofs
 
 open Nom Machine
 
+theorem lower_bind {n : ℕ} {V X Y : Type} (p : Code n V X) (k : X → Code n V Y) :
+    lower (p.bind k) = Tree.bind (lower p) (fun x => lower (k x)) := by
+  induction p with
+  | ret x => exact (Tree.ret_bind x (fun y => lower (k y))).symm
+  | ask i f ih =>
+    simp only [Code.bind, lower, Tree.bind_node]
+    exact congrArg _ (funext ih)
+
 variable {n : ℕ} {V X : Type} [Nominal ℕ V] [Nominal ℕ X]
   {μ : Mem n V} {a b : View n} {c : Tick n} {h l u : RA.WStore ℕ V}
   {p : Code n V X} {B : Finset ℕ} {r : X}
@@ -75,6 +83,18 @@ theorem exits_iff [Finite V] (rep : Represents c μ a h) :
   rintro ⟨rfl, b, ev, rb, keep⟩
   obtain ⟨u, run, done, same⟩ := realize rep ev
   rwa [equal_store done rb same keep] at run
+
+theorem trace_iff_exit [Finite V] {xs : List (Mem n V)} {w : View n} (rep : Represents c μ a h) :
+    denote p a (xs ++ [μ]) w r ↔ Valid a (xs ++ [μ]) w ∧
+      ∃ b l, (raW ℕ V).Exits (lower p) h ∅ r l ∧ Represents c μ b l ∧ b ≤ w := by
+  rw [trace_iff]
+  constructor
+  · rintro ⟨ht, b, ev, le⟩
+    obtain ⟨l, run, rb, _⟩ := realize rep ev
+    exact ⟨ht, b, l, run, rb, le⟩
+  · rintro ⟨ht, b, l, run, rb, le⟩
+    obtain ⟨_, d, ev, rd, _⟩ := decode rep run
+    exact ⟨ht, d, ev, (equal_view rd rb).trans_le le⟩
 
 theorem frame (rep : Represents c μ a h) (j : SepAlg.Join h l u) : Represents c μ a u := by
   refine ⟨rep.valid, rep.down, rep.ranks, RA.Store.join_val j rep.reader, fun i => ?_⟩
