@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.HeapInterference.Pool
-public import Silmaril.SSA.OuterSoundness.Sound
+public import Silmaril.SSA.OuterSoundness.Thms
 
 import Silmaril.Proofs.SSA.HeapInterference.Equations
 
