@@ -57,6 +57,12 @@ inductive Code (n : ℕ) (V X : Type)
 
 def Code.load (i : Fin n) : Code n V V := .ask i .ret
 
+/-- Compose two decision trees, substituting for their return leaves. -/
+def Code.bind {Y : Type} (p : Code n V X) (k : X → Code n V Y) : Code n V Y :=
+  match p with
+  | .ret x => k x
+  | .ask i f => .ask i (fun v => (f v).bind k)
+
 /-- Exact operational evaluation without spontaneous view forwarding. -/
 inductive Eval (μ : Mem n V) : Code n V X → View n → View n → X → Prop
   | ret : Eval μ (.ret r) a a r
