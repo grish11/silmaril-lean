@@ -318,3 +318,38 @@ part. Only the initial partner must satisfy F. Locality and absence
 of blocking allow the optimized thread to run first in the sequential
 image. This result does not match the partner’s schedule or permit
 both threads to own the same history.
+
+## Counterexample for unrestricted environments (§9.5d, g)
+
+`unrestricted_loop_counterexample` disproves the extension of
+one-way loop monotonicity to Krishnaswami’s unrestricted `RefAlong`
+with its four observations. Both bodies have a common finite support,
+are safe on the initial part, and restore that part at every back edge.
+At each input the short body refines the long one in **every**
+environment. The loop fails the same comparison.
+`release_separates_orders` also proves that these same loops do refine
+under `RefNom`. `unrestricted_bind_counterexample` gives the failure
+with a single common continuation.
+
+The part initially holds two zero views. In the first round of
+`releaseBody`, the longer program forks and immediately joins a fresh
+view. The shorter program simply returns the next input. The second
+round joins view 1 into view 0. No memory history is involved.
+
+* `temporary_along` proves the first-round comparison for any return
+  value. The extra fork and join can wait until after all the moves of
+  a finite prefix. They restore the part, and the result and part
+  forget the private name. Infinitely many environment moves alone
+  require no program steps.
+* `enumeration_witness` shows the obstruction after the second round
+  is attached. The environment can move only after view 1 has been
+  released. It then makes marked moves, requesting each natural-number
+  name outside the initial finite bound in turn. The short program
+  permits infinitely many such moves. The long program must first
+  bind a name outside that bound. The accumulated run bound remembers
+  this name even after the join and forbids the move requesting it.
+  The initial bound can contain any prescribed finite set.
+
+This obstruction uses the infinite marked-move observation and an
+environment inspecting the numerical order of names. It does not
+refute fixed-frame loop refinement or the named composition rules.
