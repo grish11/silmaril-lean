@@ -68,6 +68,14 @@ def compare : roomFunctor.{u,v} Events p β ≅
     Functor.isoWhiskerLeft (equivalence p κ).functor
       ((equivalence q κ).invFunIdAssoc (Entry.roomFunctor Events q β)).symm
 
+/-- Reindexing retains the native reduct on both models and arrows. -/
+theorem reduct {P Q : Sign.{u,v} p κ} (g : P ⟶ Q) :
+    ((roomFunctor Events p β).map g).mod = FlatInstitution.reductFunctor Events g.hom := rfl
+
+theorem map_cls {P Q : Sign.{u,v} p κ} (g : P ⟶ Q) (s : Entry.Sentence p (Written.expand P) β) :
+    ((roomFunctor Events p β).map g).sen s.cls = (s.map g.hom).cls :=
+  Entry.map_cls Events g.hom s
+
 /-- Both the sentence translation and the model functor return along the signature unit. -/
 theorem roundTrip (P : Sign.{u,v} p κ) :
     (toNative Events p β).hom.app P ≫

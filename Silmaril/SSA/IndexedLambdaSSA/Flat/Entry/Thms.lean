@@ -17,7 +17,7 @@ namespace Silmaril.SSA.IndexedLambdaSSA.Flat.Entry
 
 open CategoryTheory Silmaril.Isotope
 open LambdaSSA.Semantics.Interaction.Typed LambdaSSA.Semantics.Interaction.Typed.Ordered
-open Silmaril.Logic.Institution (Room Inst)
+open Silmaril.Logic.Institution (Room Inst CoIns)
 
 universe u v
 variable {κ : Type (u + 1)} {n e : Nat} {β : BoundCtx (Ty κ) n} {D : Fin e → Ty κ}
@@ -69,9 +69,20 @@ def toNative (p : Profile) (β : BoundCtx (Ty κ) n) :
     roomFunctor.{u,v} Events p β ≅ EntryInstitution.roomFunctor Events β :=
   Institution.toBinary (EntryInstitution.roomFunctor Events β) (fun P => (split p β P).equiv)
 
+/-- The fixed-signature equivalence as mutually inverse institution comorphisms. -/
+def coInsIso (p : Profile) (β : BoundCtx (Ty κ) n) :
+    (show CoIns from institution.{u,v} Events p β) ≅
+      (show CoIns from EntryInstitution.institution Events κ β) :=
+  IndexedProducts.coInsIso (toNative Events p β)
+
 def compare (p q : Profile) (β : BoundCtx (Ty κ) n) :
     roomFunctor.{u,v} Events p β ≅ roomFunctor Events q β :=
   toNative Events p β ≪≫ (toNative Events q β).symm
+
+theorem compare_trans (p q r : Profile) (β : BoundCtx (Ty κ) n) :
+    compare.{u,v} Events p q β ≪≫ compare Events q r β = compare Events p r β := by
+  ext1
+  simp [compare]
 
 /-- The abstract sentence action agrees with relabelling the actual written operands. -/
 theorem map_cls (g : P ⟶ Q) (s : Sentence p P β) :
@@ -90,6 +101,21 @@ theorem models (p : Profile) (β : BoundCtx (Ty κ) n) (P : FlatInstitution.Sign
 theorem sat_cls (M : Model (κ := κ) Events P.Instr) (s : Sentence p P β) :
     ((roomFunctor Events p β).obj P).Sat (Discrete.mk M) s.cls ↔
       EntryInstitution.Satisfies Events M s.expand := Iff.rfl
+
+local notation "V" => AtomValues.carrier (κ := κ)
+local notation "A" => LambdaSSA.Region.packedInputType β.toList
+
+/-- A comparison holds exactly when the erased packed programs are in
+trace order at every typed entry record. -/
+theorem sat_trace_iff (M : Model (κ := κ) Events P.Instr) (s : Sentence p P β)
+    (env : LambdaSSA.Semantics.Env (Sigma V)) :
+    ((roomFunctor Events p β).obj P).Sat (Discrete.mk M) s.cls ↔
+      ∀ x : Ty.denote V A,
+        let input := LambdaSSA.Semantics.extend env (Isotope.Semantics.encodeValue V A x)
+        Silmaril.Elgot.ITree.TraceLE
+          (LambdaSSA.Semantics.Interaction.region M.raw input (Program.ofCFGEntry s.left.expand.typed).code)
+          (LambdaSSA.Semantics.Interaction.region M.raw input (Program.ofCFGEntry s.right.expand.typed).code) :=
+  satisfies_ofCFGEntry_iff M s.left.expand.typed s.right.expand.typed env
 
 /-- The native ordered weak-tree comparison commutes with the actual raw opcode map. -/
 theorem satisfaction (g : P ⟶ Q) (M : Model (κ := κ) Events Q.Instr) (s : Sentence p P β) :
