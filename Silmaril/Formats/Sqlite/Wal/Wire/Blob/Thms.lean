@@ -2,12 +2,15 @@ module
 
 public import Silmaril.Formats.Sqlite.Wal.Wire.Blob.Defs
 public import Silmaril.Formats.Sqlite.File.Image.Blob.Thms
+public import Silmaril.Prelude.Blob.Length.Defs
 import Silmaril.Proofs.Formats.Sqlite.Wal.Wire.Blob.Reads
 
 /-! Exact physical reads and separate WAL recovery and visibility guarantees. -/
 
 public section
 namespace Silmaril.Formats.Sqlite.Wal
+
+instance : Blob.HasWidth HeaderBytes 32 := ⟨rfl⟩
 
 theorem HeaderBytes.image (h : HeaderBytes) : Blob.IsImage h.value (Blob.toBlob h) := by
   change (Blob.ofBytes h.data).length = headerSize ∧ Header.read (Blob.ofBytes h.data).out = _
@@ -49,6 +52,9 @@ theorem readWhole?_iff (budget : Nat) (b : ByteArray) (c : Checked) :
 
 instance : Blob.Decoder codec :=
   ⟨fun b => read? b.size b, fun c => (read?_iff _ _ c).mpr ⟨rfl, Nat.le_refl _⟩⟩
+
+instance : Silmaril.Header.Faithful Checked :=
+  ⟨fun h => Blob.Decoder.encode_injective (codec := codec) (Blob.ofBytes_inj.mp h)⟩
 
 theorem frameAt?_valid {c : Checked} {f : FrameAt c.toRaw k} (e : c.frameAt? k = some f) :
     FrameValid c.source c.log.header k := by

@@ -3,6 +3,8 @@ module
 public import Silmaril.Formats.Sqlite.File.Image.Blob.Defs
 public import Silmaril.Formats.Sqlite.File.Thms
 public import Silmaril.Formats.Sqlite.File.Header.Blob.Thms
+public import Silmaril.Prelude.Blob.Codec.Thms
+public import Silmaril.Prelude.Framing.Defs
 import Silmaril.Proofs.Formats.Sqlite.File.Image.Blob.Reads
 
 /-! Source identity and exact reads of detached SQLite bytes. -/
@@ -19,6 +21,15 @@ variable {α : Type} {n : Nat} {read : ByteArray → Option α}
   exact ⟨x.value, x.decoded, rfl⟩
 
 instance : Blob.Decoder (codec n read) := ⟨decode? n read, decode?_encode⟩
+
+instance : Silmaril.Header.Faithful (WireBytes n read) :=
+  ⟨fun h => Blob.Decoder.encode_injective (codec := codec n read) (Blob.ofBytes_inj.mp h)⟩
+
+theorem valid_iff (b : ByteArray) :
+    Silmaril.Valid (WireBytes n read) (Blob.ofBytes b) ↔ b.size = n ∧ (read b).isSome := by
+  rw [Option.isSome_iff_exists]
+  exact ⟨fun ⟨⟨s, e⟩⟩ => (Blob.ofBytes_inj.mp e) ▸ ⟨s.size_eq, _, s.decoded⟩,
+    fun ⟨len, v, h⟩ => ⟨⟨⟨⟨b, len⟩, v, h⟩, rfl⟩⟩⟩
 
 @[simp] theorem decode?_eq_some {b : ByteArray} {x : WireBytes n read} :
     decode? n read b = some x ↔ b = x.encode := by
@@ -61,6 +72,9 @@ theorem header (x : Checked) :
   Option.pbind_eq_some_iff.mpr ⟨x.image, x.parsed, rfl⟩
 
 instance : Blob.Decoder codec := ⟨decode?, decode?_encode⟩
+
+instance : Silmaril.Header.Faithful Checked :=
+  ⟨fun h => Blob.Decoder.encode_injective (codec := codec) (Blob.ofBytes_inj.mp h)⟩
 
 theorem decode?_iff (b : ByteArray) (x : Checked) :
     decode? b = some x ↔ parse? ⟨b⟩ = some x.image := by
