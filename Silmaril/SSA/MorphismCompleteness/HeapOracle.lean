@@ -42,6 +42,19 @@ theorem standard_of_LEqv (eq : LEqv r s) (d : Typed (specs N) E L (embed (model 
     ExtReg (specs N) (effects N) L (embed (model N) r) (embed (model N) s) P :=
   Proofs.standard_of_LEqv eq d
 
+/-- Identity substitution on the port's refined syntax, including ghost operations. -/
+theorem subst_id {W : Type} [NomSepAlg N W] {S : Sig} {I : Model N S W}
+    {Δ : Ctx S} {k : S.LTy} {p : S.CTy} (t : RTm I Δ k p) :
+    t.subst (Subst.id Δ) = t :=
+  Proofs.subst_id t
+
+/-- The proof invariant survives arbitrary value substitutions, even when
+support shrinks and the effect algebra has no substitution operation. -/
+theorem typing_bound_subst (hs : sg.sp .alloc = allocSpec) (sound : ∀ {j}, Der sg E j → j.Valid)
+    {m : Mode} {ε : E.E Γ} {t : RTm (model N) Γ l .reg} (d : Der sg E (.reg m L t P ε))
+    {Δ} (σ : Subst Γ Δ) : Bounded (L.substS σ) (t.subst σ) (P.substS σ) :=
+  Proofs.typing_bound_subst hs sound d σ
+
 /-- Unlike the bound on *equations*, the bound on *typings* survives any
 sound equation table. In particular entries need no exception bound. -/
 theorem typing_bound (hs : sg.sp .alloc = allocSpec) (sound : ∀ {j}, Der sg E j → j.Valid)

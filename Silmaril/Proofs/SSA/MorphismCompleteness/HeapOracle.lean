@@ -47,38 +47,76 @@ theorem standard_of_LEqv (eq : LEqv r s) (d : Typed (specs N) E L (embed (model 
       (RestrictiveExits.Sequential.lift_heap eq src)⟩
 
 private def TypingBound : Judg (model N) E → Prop
-  | .reg _ L t P _ => Bounded L t P
+  | .reg _ L t P _ => ∀ {Δ} (σ : Subst _ Δ), Bounded (L.substS σ) (t.subst σ) (P.substS σ)
   | _ => True
 
 private theorem typing_invariant (hs : sg.sp .alloc = allocSpec)
     (sound : ∀ {j}, Der sg E j → j.Valid) {j} (d : Der sg E j) : TypingBound j := by
   induction d with
   | op v e d _ =>
-    exact action hs v e _ _ (fun γ w hw => (sound d).typ γ w hw.1)
-  | opFresh v e _ d _ => exact action hs v e _ _ (sound d).typ
-  | conseq _ h ih => exact mono ih h (fun _ _ => Set.Subset.rfl)
-  | narrowReg _ h ih => exact mono ih (fun _ => Set.Subset.rfl) h.sound.1
-  | or _ _ ih ih' => exact union ih ih'
-  | exReg _ ih => exact hide ih
-  | bot => exact fun _ _ _ _ _ => ⟨0, fun _ _ h => h.elim⟩
-  | frameReg _ F ih => exact frame ih F
+    intro Δ σ
+    have hd := ((sound d).substS σ.lift).typ
+    rw [LTyR.substS_wk, Assn.substS_star, Spec.postAt_substS, Assn.substS_wk] at hd
+    rw [Assn.substS_star, Spec.preAt_substS]
+    exact action hs _ _ _ _ (fun γ w hw => hd γ w hw.1)
+  | opFresh v e _ d _ =>
+    intro Δ σ
+    have hd := ((sound d).substS σ.lift).typ
+    rw [LTyR.substS_wk, Assn.substS_and, Assn.substS_star, Spec.postAt_substS, Assn.substS_wk] at hd
+    rw [Assn.substS_star, Spec.preAt_substS]
+    exact action hs _ _ _ _ (fun γ w hw => hd γ w ⟨hw.1, Assn.fresh_substS σ γ hw.2⟩)
+  | conseq _ h ih => exact fun σ => mono (ih σ) (fun _ => h _) (fun _ _ => Set.Subset.rfl)
+  | narrowReg _ h ih => exact fun σ => mono (ih σ) (fun _ => Set.Subset.rfl) (h.substS σ).sound.1
+  | or _ _ ih ih' =>
+    intro Δ σ
+    rw [Assn.substS_or]
+    exact union (ih σ) (ih' σ)
+  | exReg _ ih =>
+    intro Δ σ
+    rw [Assn.substS_ex]
+    apply hide
+    rw [← LTyR.substS_wk, ← BaseStructure.subst_wk]
+    exact ih σ.lift
+  | bot => exact fun _ _ _ _ _ _ => ⟨0, fun _ _ h => h.elim⟩
+  | frameReg _ F ih =>
+    intro Δ σ
+    rw [LTyR.substS_star, Assn.substS_star]
+    exact frame (ih σ) (F.substS σ)
   | subEffectReg _ _ ih => exact ih
   | eqEffectReg _ _ _ ih _ _ => exact ih
   | thenReg _ δ ih =>
-    exact mono ih (fun _ => Set.Subset.rfl) (fun γ a => by rw [LTyR.at_seq])
-  | roInv d hr F' F δ _ => exact read_only (sound d) hr F' F (E.fx δ)
+    intro Δ σ
+    rw [LTyR.substS_seq]
+    exact mono (ih σ) (fun _ => Set.Subset.rfl) (fun γ a => by rw [LTyR.at_seq])
+  | roInv d hr F' F δ _ =>
+    intro Δ σ
+    rw [LTyR.substS_seq, LTyR.substS_star, LTyR.substS_and, Assn.substS_star, Assn.substS_and]
+    exact read_only ((sound d).substS σ) hr (F'.substS σ) (F.substS σ) (E.fx δ)
   | forgetReg _ ih => exact ih
   | app | let_ | letpair | case | abort | sletReg | inhale | exhale | observe | new
-  | par | inhaleTotal | refillTotal | newInhaleTotal => intro v r eq; cases eq
+  | par | inhaleTotal | refillTotal | newInhaleTotal => intro Δ σ v r eq; cases eq
   | _ => exact True.intro
 
+
+/-- Identity substitution on the port's refined syntax, including ghost operations. -/
+theorem subst_id {W : Type} [NomSepAlg N W] {S : Sig} {I : Model N S W}
+    {Δ : Ctx S} {k : S.LTy} {p : S.CTy} (t : RTm I Δ k p) :
+    t.subst (Subst.id Δ) = t := by
+  induction t <;> simp only [RTm.subst, Subst.lift_id, Tm.subst_id, Assn.substS_id, *]
+
+/-- The proof invariant survives arbitrary value substitutions, even when
+support shrinks and the effect algebra has no substitution operation. -/
+theorem typing_bound_subst (hs : sg.sp .alloc = allocSpec) (sound : ∀ {j}, Der sg E j → j.Valid)
+    {m : Mode} {ε : E.E Γ} {t : RTm (model N) Γ l .reg} (d : Der sg E (.reg m L t P ε))
+    {Δ} (σ : Subst Γ Δ) : Bounded (L.substS σ) (t.subst σ) (P.substS σ) := by
+  exact typing_invariant hs sound d σ
 
 /-- Unlike the bound on *equations*, the bound on *typings* survives any
 sound equation table. In particular entries need no exception bound. -/
 theorem typing_bound (hs : sg.sp .alloc = allocSpec) (sound : ∀ {j}, Der sg E j → j.Valid)
     {m : Mode} {ε : E.E Γ} {t : RTm (model N) Γ l .reg} (d : Der sg E (.reg m L t P ε)) :
     Bounded L t P := by
-  exact typing_invariant hs sound d
+  simpa only [LTyR.substS_id, subst_id, Assn.substS_id] using typing_bound_subst hs sound d (Subst.id Γ)
 
 /-- Even access to any sound region equations during typing cannot give
 the missing typing at this exit. The allocation specification is fixed. -/

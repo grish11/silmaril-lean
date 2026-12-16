@@ -10,7 +10,8 @@ The theorems here are new Silmaril proofs. The pinned rules are unchanged.
 valid equations at a contract, completeness by this last rule is equivalent
 to typing completeness at that contract. The latter fails even on two
 closed real allocation programs and the full semantic entailment oracle
-of the standard heap.
+of the standard heap. **Even arbitrary interleaving** of the proposed
+region rule with the existing rules fails to prove this equation.
 
 ## Model and oracle
 
@@ -80,15 +81,40 @@ the standard allocation specification. No bound on table entries is
 needed to exclude the typing. This argument alone does not exclude
 every equational use of a larger table.
 
+## Interleaving all the rules
+
+[`WithExt`](../../../Silmaril/SSA/MorphismCompleteness/Extension.lean)
+uses `BaseStructure.Step`, generated from `Der`. It permits arbitrary
+nesting of the original steps and the region rule in §6.8. Both
+endpoint typings can themselves use (Ext). The extension does not
+add any new typing rule.
+
+* [`of_der`, `of_typed`, `sound`](../../../Silmaril/SSA/MorphismCompleteness/Interleaved.lean)
+  embed original proofs, prove completeness on typed endpoints and
+  validate the extended calculus under the original model hypotheses.
+* `interleaved_bound` compiles proofs into a table of valid equations
+  satisfying the allocation invariant after every substitution. This
+  table is a proof device. It absorbs (Ext) because
+  `typing_bound_subst` works even for substitutions that lose support,
+  by equivariance and the direction of the freshness entailment.
+  The induction needs no substitution operation on grades.
+* `not_C4` excludes the concrete equation in this extended calculus
+  for **every** sequential effect algebra of the standard model.
+  More generally the invariant works for every sound original table
+  with `AllocationFreshness.BoundedEntries` and the same allocation
+  specification. There is no claim for new primitive typing rules,
+  extra program ghost sorts, the separate label analogue interleaved
+  as a primitive rule, or tables without the bound.
+
 ## Reproduce
 
-Run `lake build --wfail +Silmaril.SSA.MorphismCompleteness.HeapOracle`.
+Run `lake build --wfail +Silmaril.SSA.MorphismCompleteness.Interleaved`.
 Save the following as `Client.lean` and run
 `lake env lean -DautoImplicit=false -DwarningAsError=true Client.lean`.
 
 ```lean
 module
-import Silmaril.SSA.MorphismCompleteness.HeapOracle
+import Silmaril.SSA.MorphismCompleteness.Interleaved
 
 open SSA SSA.Ref SSA.Std Silmaril.SSA.MorphismCompleteness
 
@@ -102,8 +128,8 @@ example {Γ : Ctx sig} {l : sig.LTy} {L : LTyR (model ℕ) Γ l}
     EqReg L r s P :=
   eqReg_iff.mpr ⟨a, b, h⟩
 
-#check standard_gap (SSA.HeapTypicality.effects ℕ)
+#check not_C4 (SSA.HeapTypicality.effects ℕ)
 #print axioms complete_iff
 #print axioms standard_iff
-#print axioms no_final_ext
+#print axioms not_C4
 ```
