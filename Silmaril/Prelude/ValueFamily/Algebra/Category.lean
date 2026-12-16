@@ -13,8 +13,9 @@ open CategoryTheory
 
 /-- The two propositions select independent requirements on objects and arrows. -/
 structure Obj (d : Direction) (labels order : Prop) where
-  key : Type
-  [fam : Family.{0,0,0} key]
+  {Dom : Type}
+  key : Dom
+  [fam : Family.{_,0,0} key]
   names : labels → Labels key
   ord : order → Ordered key
 
@@ -24,10 +25,10 @@ namespace Obj
 
 variable {d : Direction} {l o : Prop}
 
-abbrev plain (d : Direction) (F : Type) [Family.{0,0,0} F] : Obj d False False :=
+abbrev plain (d : Direction) {A : Type} (F : A) [Family.{_,0,0} F] : Obj d False False :=
   ⟨F, False.elim, False.elim⟩
 
-abbrev fields (d : Direction) (F : Type) [Family.{0,0,0} F] [Labels F] [Ordered F] :
+abbrev fields (d : Direction) {A : Type} (F : A) [Family.{_,0,0} F] [Labels F] [Ordered F] :
     Obj d True True := ⟨F, fun _ => inferInstance, fun _ => inferInstance⟩
 
 abbrev pair (X Y : Obj d l o) : Obj d l o where
@@ -179,7 +180,7 @@ instance : MonoidalCategory (Obj d l o) :=
 
 end Obj
 
-variable {d : Direction} {F G : Type} [Family.{0,0,0} F] [Family.{0,0,0} G]
+variable {d : Direction} {A B : Type} {F : A} {G : B} [Family.{_,0,0} F] [Family.{_,0,0} G]
 
 def Map.asPlain (f : Map d F G) : Obj.plain d F ⟶ Obj.plain d G :=
   ⟨f, fun h => h.elim, fun h => h.elim⟩

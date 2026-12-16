@@ -8,7 +8,7 @@ public import Silmaril.Prelude.ValueFamily.Transport
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable (F G : Type) [Family.{0,0,0} F] [Family.{0,0,0} G]
+variable {A B : Type _} (F : A) (G : B) [Family.{_,0,0} F] [Family.{_,0,0} G]
 
 def Pair.tupleEquiv : Tuple (Pair F G) ≃ Tuple F × Tuple G :=
   ⟨Pair.split, Pair.join, Pair.join_split, Pair.split_join⟩
@@ -23,7 +23,7 @@ def Pair.payloadEquiv : Payload (Pair F G) ≃ Payload F ⊕ Payload G where
   left_inv := by rintro ⟨s | t, v⟩ <;> rfl
   right_inv := by rintro (x | y) <;> rfl
 
-variable {F G} {H K : Type} [Family.{0,0,0} H] [Family.{0,0,0} K]
+variable {F G} {C D : Type _} {H : C} {K : D} [Family.{_,0,0} H] [Family.{_,0,0} K]
 
 theorem push_pair (f : Push F G) (g : Push H K) (x : Payload (Pair F H)) :
     Pair.payloadEquiv G K (push (f.pair g) x) =

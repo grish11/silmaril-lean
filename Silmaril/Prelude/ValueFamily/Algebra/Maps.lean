@@ -28,14 +28,14 @@ def compose {A B C : Type} : (d : Direction) → d.Fiber B C → d.Fiber A B →
 end Direction
 
 /-- One target tag and one fibre arrow per source tag. Neither order nor names are required. -/
-structure Map (d : Direction) (F G : Type) [Family.{0,0,0} F] [Family.{0,0,0} G] where
+structure Map (d : Direction) {A B : Type _} (F : A) (G : B) [Family.{_,0,0} F] [Family.{_,0,0} G] where
   run : (s : Tag F) → (t : Tag G) × d.Fiber (El F s) (El G t)
 
-abbrev Push := Map .push
-abbrev Pull := Map .pull
+abbrev Push {A B : Type _} := @Map .push A B
+abbrev Pull {A B : Type _} := @Map .pull A B
 
-variable {d : Direction} {F G H K : Type}
-variable [Family.{0,0,0} F] [Family.{0,0,0} G] [Family.{0,0,0} H] [Family.{0,0,0} K]
+variable {d : Direction} {A B C D : Type _} {F : A} {G : B} {H : C} {K : D}
+variable [Family.{_,0,0} F] [Family.{_,0,0} G] [Family.{_,0,0} H] [Family.{_,0,0} K]
 
 namespace Map
 
@@ -45,7 +45,7 @@ abbrev fiber (f : Map d F G) (s : Tag F) := (f.run s).2
 def of (r : Tag F → Tag G) (a : (s : Tag F) → d.Fiber (El F s) (El G (r s))) : Map d F G :=
   ⟨fun s => ⟨r s, a s⟩⟩
 
-def id (d : Direction) (F : Type) [Family.{0,0,0} F] : Map d F F :=
+def id (d : Direction) (F : A) [Family.{_,0,0} F] : Map d F F :=
   ⟨fun s => ⟨s, d.identity⟩⟩
 
 def comp (g : Map d G H) (f : Map d F G) : Map d F H :=

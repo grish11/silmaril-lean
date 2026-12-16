@@ -8,31 +8,40 @@ public import Silmaril.Prelude.ValueFamily.Defs
 namespace Silmaril.ValueFamily
 
 /-- The empty family key. -/
-inductive Nil : Type
+inductive NilKey : Type
+  | mk
 
-instance : Family Nil := ⟨Empty, fun _ => Unit⟩
-instance : Labels Nil := ⟨Empty.elim⟩
-instance : Ordered Nil := ⟨0, Empty.elim, Fin.elim0, (fun t => nomatch t), fun i => Fin.elim0 i⟩
+abbrev Nil := NilKey.mk
+
+instance : FamilyClass NilKey := .const _ Empty (fun _ => Unit)
+instance : LabelsFamilyClass NilKey := ⟨fun _ => ⟨Empty.elim⟩⟩
+instance : OrderedFamilyClass NilKey where
+  ordered _ := ⟨0, Empty.elim, Fin.elim0, (fun t => nomatch t), fun i => Fin.elim0 i⟩
 
 /-- A fresh family key, even when the two inputs use the same tag vocabulary. -/
-inductive Pair (F G : Type) : Type
+inductive PairKey {A B : Type _} (F : A) (G : B) : Type
+  | mk
+
+abbrev Pair {A B : Type _} (F : A) (G : B) : PairKey F G := .mk
 
 namespace Pair
 
-variable {F G : Type} [Family.{0,0,0} F] [Family.{0,0,0} G]
+variable {A B : Type _} {F : A} {G : B} [Family.{_,0,0} F] [Family.{_,0,0} G]
 
-instance : Family (Pair F G) := ⟨Tag F ⊕ Tag G, Sum.elim (El F) (El G)⟩
+instance : FamilyClass (PairKey F G) :=
+  .const _ (Tag F ⊕ Tag G) (Sum.elim (El F) (El G))
 
-instance [Labels F] [Labels G] : Labels (Pair F G) :=
-  ⟨Sum.elim (label? F) (label? G)⟩
+instance [Labels F] [Labels G] : LabelsFamilyClass (PairKey F G) where
+  labels _ := ⟨Sum.elim (label? F) (label? G)⟩
 
-instance [Ordered F] [Ordered G] : Ordered (Pair F G) where
-  count := Ordered.count F + Ordered.count G
-  toFin := Sum.elim (Fin.castAdd (Ordered.count G) ∘ toFin F) (Fin.natAdd (Ordered.count F) ∘ toFin G)
-  fromFin := Fin.addCases (Sum.inl ∘ fromFin F) (Sum.inr ∘ fromFin G)
-  from_to t := by cases t <;> simp [toFin, fromFin, Ordered.from_to]
-  to_from i := by
-    refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;> simp [toFin, fromFin, Ordered.to_from]
+instance [Ordered F] [Ordered G] : OrderedFamilyClass (PairKey F G) where
+  ordered _ := {
+    count := Ordered.count F + Ordered.count G
+    toFin := Sum.elim (Fin.castAdd (Ordered.count G) ∘ toFin F) (Fin.natAdd (Ordered.count F) ∘ toFin G)
+    fromFin := Fin.addCases (Sum.inl ∘ fromFin F) (Sum.inr ∘ fromFin G)
+    from_to t := by cases t <;> simp [toFin, fromFin, Ordered.from_to]
+    to_from i := by
+      refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;> simp [toFin, fromFin, Ordered.to_from] }
 
 def split (f : Tuple (Pair F G)) : Tuple F × Tuple G :=
   (fun t => f (.inl t), fun t => f (.inr t))

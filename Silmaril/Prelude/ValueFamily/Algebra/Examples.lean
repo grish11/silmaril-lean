@@ -8,9 +8,9 @@ import Silmaril.Prelude.ValueFamily.Metadata
 namespace Silmaril.ValueFamily.Algebra.Examples
 open CategoryTheory
 
-inductive Column (A : Type)
+abbrev Column (A : Type) : Descriptor A "column" := .mk
 
-instance (A : Type) : Family (Column A) := ⟨Unit, fun _ => A⟩
+instance (A : Type) : FamilyClass (Descriptor A "column") := .const _ Unit (fun _ => A)
 instance (A : Type) : Labels (Column A) := ⟨fun _ => some "id"⟩
 instance (A : Type) : Ordered (Column A) :=
   ⟨1, fun _ => 0, fun _ => (), fun _ => rfl, fun i => by apply Fin.ext; omega⟩
@@ -18,6 +18,14 @@ instance (A : Type) : Ordered (Column A) :=
 abbrev Word := Column UInt32
 abbrev Text := Column String
 abbrev Row := Pair Word Text
+
+-- The input order and label instances are per descriptor. The pair exports
+-- uniform dictionaries to generic clients without requiring uniform inputs.
+def labels {Fam : Type} [FamilyClass Fam] [OrderedFamilyClass Fam] [LabelsFamilyClass Fam]
+    (f : Fam) := List.ofFn (fun i => label? f (fromFin f i))
+
+example : labels Row = [some "id", some "id"] := rfl
+example : labels Nil = [] := rfl
 
 def row : Tuple Row := Pair.join ((fun _ => (42 : UInt32)), (fun _ => "rack-7"))
 
@@ -80,7 +88,7 @@ example : (Obj.payloadFunctor True True).map arrow ⟨(), (37 : UInt32)⟩ =
 example : ((Obj.tupleFunctor False False).map display.asPlain.op (fun _ => (9 : UInt32)))
     (.inl ()) = (9 : UInt32) := rfl
 example (d : Direction) (l o : Prop) : MonoidalCategory (Obj d l o) := inferInstance
-example (F : Type) [Family.{0,0,0} F] : Tuple (Pair F Nil) ≃ Tuple F × Tuple Nil :=
+example (F : Type) [Family.{_,0,0} F] : Tuple (Pair F Nil) ≃ Tuple F × Tuple Nil :=
   Pair.tupleEquiv F Nil
 
 end Silmaril.ValueFamily.Algebra.Examples

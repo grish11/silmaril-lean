@@ -1,8 +1,8 @@
 # Combine field families and lift maps
 
 [Value reflection](value-families.md) associates a tag type and a payload type
-at each tag with a family key. The algebra below works with keys, tags and
-payload types in `Type`. It requires no ABI, storage tree or codec.
+at each tag with a family key. The algebra takes descriptors from arbitrary
+domains and works with tags and payload types in `Type`. It requires no ABI, storage tree or codec.
 
 ## Read a column in two representations
 
@@ -12,8 +12,8 @@ import Silmaril.Prelude.ValueFamily.Algebra.Maps
 
 open Silmaril.ValueFamily
 
-inductive Column (A : Type)
-instance (A : Type) : Family (Column A) := ⟨Unit, fun _ => A⟩
+abbrev Column (A : Type) : Descriptor A "column" := .mk
+instance (A : Type) : FamilyClass (Descriptor A "column") := .const _ Unit (fun _ => A)
 
 abbrev Number := Column UInt32
 abbrev Display := Pair Number (Column String)
@@ -41,6 +41,11 @@ only the core definitions. `Tag (Pair F G)` reduces to `Tag F ⊕ Tag G`.
 At `.inl s` the payload type reduces to `El F s`, and at `.inr t` to
 `El G t`. `Pair.split` and `Pair.join` are inverses on complete tuples.
 The unit key `Nil` has no tags.
+
+`Pair F G` is the sole value of `PairKey F G`. A generic consumer can
+require `FamilyClass`, `LabelsFamilyClass` and `OrderedFamilyClass` on
+that descriptor type. The inputs need only the corresponding per-key
+instances. No uniform interpretation of all Lean types is needed.
 
 When both sides have `Labels`, the pair copies the optional labels verbatim.
 Equal labels leave the two tags distinct. Uniqueness requires a separate
@@ -85,7 +90,8 @@ equal numeric ordinals. Equal counts keep the right offset stable under
 Both conditions compose and hold componentwise under pairing.
 
 The optional [Algebra.Category](../../Silmaril/Prelude/ValueFamily/Algebra/Category.lean)
-imports Mathlib category theory. `Obj d l o` bundles a family with labels
+imports Mathlib category theory and uses descriptor domains in `Type`.
+`Obj d l o` bundles a family with labels
 when `l` holds and declaration order when `o` holds. Its arrows must
 preserve the selected metadata. `Obj.plain` and `Map.asPlain` impose no
 requirements. `Obj.fields` and `Map.asFields` require both. Neither condition

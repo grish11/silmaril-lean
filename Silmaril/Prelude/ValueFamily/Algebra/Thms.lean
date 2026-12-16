@@ -7,8 +7,8 @@ public import Silmaril.Prelude.ValueFamily.Algebra.Maps
 @[expose] public section
 namespace Silmaril.ValueFamily.Map
 
-variable (d : Direction) (F G H : Type)
-variable [Family.{0,0,0} F] [Family.{0,0,0} G] [Family.{0,0,0} H]
+variable (d : Direction) {A B C : Type _} (F : A) (G : B) (H : C)
+variable [Family.{_,0,0} F] [Family.{_,0,0} G] [Family.{_,0,0} H]
 
 def assocR : Map d (Pair (Pair F G) H) (Pair F (Pair G H)) where
   run
@@ -36,7 +36,7 @@ def dropR : Map d (Pair F Nil) F where
 
 def addR : Map d F (Pair F Nil) := ⟨fun t => ⟨.inl t, d.identity⟩⟩
 
-variable {d F G H} {K : Type} [Family.{0,0,0} K]
+variable {d F G H} {D : Type _} {K : D} [Family.{_,0,0} K]
 
 /-- Missing labels must also agree. Distinct tags may share a label. -/
 def KeepsLabels [Labels F] [Labels G] (f : Map d F G) : Prop :=
