@@ -4,6 +4,7 @@ public import Silmaril.SSA.TraceComparison.Defs
 public import Silmaril.SSA.TraceComparison.Pools.Thms
 public import Silmaril.SSA.TraceComparison.Segments.Thms
 import Silmaril.Proofs.SSA.TraceComparison.Before
+import Silmaril.Proofs.SSA.TraceComparison.Bottom
 import Silmaril.Proofs.SSA.TraceComparison.Exhaustion
 import Silmaril.Proofs.SSA.TraceComparison.Silent
 
@@ -66,6 +67,15 @@ theorem dagger_divAt_iff (n : ℕ) :
   rw [← Tree.dagger_cutOff c n a]
   exact one _
 
+/-- Any continuation that preserves immediate bottom can replay every
+finite run to a bottom thread at the same known set and position. -/
+theorem reach_bot_cutOff {B : Finset 𝔸} (hk : ∀ x, Tree.dagger c x = ⊥ → d x = ⊥)
+    (hr : (sys M sem E).Reach (D, Cfg.one T t (Tree.dagger c a) p o, q) (B, ρ, q'))
+    (hb : ρ.AtBot) :
+    ∃ n υ, (sys M sem E).Reach (D, Cfg.one T t (Tree.cutOff c d n a) p o, q) (B, υ, q') ∧
+      υ.AtBot :=
+  Proofs.reach_bot_cutOff hk hr hb
+
 /-- Exhaustion alone can never witness pool divergence. -/
 theorem not_divBefore (h : ∀ t ∈ σ.pool.dom, Awaiting σ t) : ¬ DivBefore M sem E D σ q q' :=
   Proofs.not_divBefore h
@@ -100,6 +110,14 @@ variable (hs : s ⊆ D) (hk : Start E D T t p o q)
   (ho : StopOk sem (fun _ => ∅) o) (hf : Fits sem (Cfg.one T t (Tree.dagger c a) p o) (E.part q))
 
 include H hle hsd ha hm hs hk ho hf
+
+/-- A finite run to *any* bottom thread suffices, even when bottom
+arises from infinite silent feedback after an active prefix. The
+target may diverge by steps instead of reaching bottom. -/
+theorem unif_divAt_of_reach_bot {B : Finset 𝔸}
+    (hr : (sys M sem E).Reach (D, Cfg.one T t (Tree.dagger c a) p o, q) (B, ρ, q'))
+    (hb : ρ.AtBot) : DivAt M sem E D (Cfg.one T t (Tree.dagger c' (τ a)) p o) q q' :=
+  Proofs.unif_divAt_of_reach_bot H hle hsd ha hm hs hk ho hf hr hb
 
 /-- Forward divergence at a fixed position with a finite round witness.
 The state map can forget names and the pool-only tail can be infinite. -/
