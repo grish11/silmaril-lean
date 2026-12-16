@@ -136,5 +136,12 @@ def specs : Specs model where
   fresh k := k = Op.alloc
   ax _ _ _ _ := False
 
+/-- A real primitive in the extended machine, with its typed argument. -/
+abbrev inst (k : Op) (a : model.ty (sig.esrc k)) : model.sig.Act := ⟨.inl k, a⟩
+
+/-- An action followed by its identity exit. -/
+def runCmd (c : Cmd) : RTm model [] (.arr (.sum .unit .unit)) .reg :=
+  .op (Op.cmd c) .unit (.exit (.var .z))
+
 end
 end SSA.PrimitiveExchange
