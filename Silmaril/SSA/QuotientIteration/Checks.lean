@@ -3,6 +3,7 @@ module
 import Silmaril.SSA.QuotientIteration.Laws.Thms
 import Silmaril.SSA.QuotientIteration.Fork.Thms
 import Silmaril.SSA.QuotientIteration.Positive.Thms
+import Silmaril.SSA.QuotientIteration.NameLoss.Thms
 
 /-! # Safe pool operations on Krishnaswami's actual tree and pool quotients -/
 
