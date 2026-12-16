@@ -52,7 +52,8 @@ theorem typed (p : Placement) (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determi
   · exact ha
   · exact .subEffectReg .part (UpTo.typing closed hd ha) (Fx.le_none _)
 
-private theorem cong (p : Placement) (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
+/-- Replace a typed suffix equation at any of the three placements. -/
+theorem placement_congr (p : Placement) (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
     (h : D (.eqReg b L.wk r s (input Q.wk ((spec f).postAt v e) F.wk))) :
     D (.eqReg b L (p.region Q f v r) (p.region Q f v s) (input Q ((spec f).preAt v e) F)) := by
   have hr := UpTo.congruence closed (Q := Q.wk (A := sig.etrg f)) (fun γ => hd γ.1) h
@@ -121,7 +122,7 @@ theorem of_response {p t : Placement}
       D (.eqReg b L (.slet (.lam r) (i.region Q f v (response (sig.etrg f))))
         (i.region Q f v r) (input Q R F)) := by
     have hj' := (typed i hd hj).conseq .part entry
-    have hc := (cong i hd β).eqConseq entry
+    have hc := (placement_congr i hd β).eqConseq entry
     rw [← cut] at hj' hc
     have first := (typed i hd (typed_response (v := v) (e := e) (F := F))).conseq .part entry
     exact .transReg (.stoupBetaReg (.sletReg .part hr first) hj') hc

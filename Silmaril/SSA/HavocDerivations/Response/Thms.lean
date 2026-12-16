@@ -29,6 +29,12 @@ theorem typed (p : Placement) (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determi
     D (.reg .part L (p.region Q f v r) (input Q ((spec f).preAt v e) F) Fx.none) :=
   Proofs.typed p hd h
 
+/-- Replace a typed suffix equation at any of the three placements. -/
+theorem placement_congr (p : Placement) (hd : ∀ γ, ((Q.wk (A := .unit)).fam γ).Determinate)
+    (h : D (.eqReg b L.wk r s (input Q.wk ((spec f).postAt v e) F.wk))) :
+    D (.eqReg b L (p.region Q f v r) (p.region Q f v s) (input Q ((spec f).preAt v e) F)) :=
+  Proofs.placement_congr p hd h
+
 /-- An equation on the primitive response transports through a framed
 stoup and a response-dependent, possibly threaded, suffix. -/
 theorem of_response {p t : Placement}
