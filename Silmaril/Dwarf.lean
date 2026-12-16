@@ -16,3 +16,15 @@ public import Silmaril.Dwarf.Package.Thms
 public import Silmaril.Dwarf.Bindings.Projection.Thms
 public import Silmaril.Dwarf.Bindings.Sections.Thms
 public import Silmaril.Dwarf.Types.Entries.Thms
+public import Silmaril.Dwarf.Bindings.Constants.Thms
+public import Silmaril.Dwarf.Types.Signatures.Thms
+public import Silmaril.Dwarf.Bindings.Transfer.Thms
+public import Silmaril.Dwarf.Location.Control.Thms
+
+/-!
+# DWARF 4 and 5
+
+The [feature review](../docs/ssa/dwarf/features.md) cross-references
+the consumer and producer profiles, their proof obligations and tests.
+Executables can import individual definitions without this proof closure.
+-/
