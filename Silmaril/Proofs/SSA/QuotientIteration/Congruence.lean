@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.QuotientIteration.Defs
 import Silmaril.Proofs.SSA.QuotientIteration.Safety
 import Silmaril.SSA.PoolBisim.Thms
+import Silmaril.SSA.Krishnaswami.Thread.PoolFrameRun.Thms
 
 public section
 
@@ -32,6 +33,11 @@ theorem equiv_at (hm : Safe M sem m) (hn : Safe M sem n) (he : toPool M sem m = 
 private theorem eq_of_equiv {D : Finset 𝔸}
     (h : ∀ p, Pool.Equiv M sem D m.val n.val p) : toPool M sem m = toPool M sem n :=
   Quotient.sound ⟨D, fun p => ⟨(h p).1.shows, (h p).2.shows⟩⟩
+
+include H in
+theorem eq_of_equiv_emp {D : Finset 𝔸} (he : Pool.Equiv M sem D m.val n.val emp) :
+    toPool M sem m = toPool M sem n :=
+  eq_of_equiv fun p => he.frame H.w1 H.formulas (join_comm (join_emp p))
 
 include H in
 theorem eq_of_bisim (hm : Safe M sem m) (hn : Safe M sem n) (hb : M.Bisim m.val n.val) :

@@ -34,6 +34,7 @@ Atoms have decidable equality and form an infinite type.
 | `bind a ha k`, `bind_eq` | Sequence an eligible class with an arrow. Compute with **any** safe representative and admissible safe continuation lift. |
 | `Arrow.seq H f g`, `Arrow.dagger H f` | Compose two arrows, or iterate a body with results in `Y ⊕ X`. Left exits and right repeats. Both operations produce arrows. |
 | `Lift.seq`, `Lift.dagger` | Compute an output lift from any input lifts. `Arrow.seq_run` identifies composition with class bind. |
+| `eq_iff_equiv_emp` | Test safe representatives at the empty resource and a common support. By the frame rule P1 this determines all-parts equality. |
 | `eq_of_toRes_eq` | Equality in the original resumption monad implies equality of safe representatives in the pool quotient. |
 
 For example, given `hf : Lift f.run body`, the term
@@ -62,8 +63,31 @@ There is no assumption that every representative of an eligible class is safe.
   and the safe bisimulation theorem.
 
 Uniformity for arbitrary many-to-one maps from a quotient square alone
-remains open on this safe domain. We therefore do not claim a complete
-Elgot monad of safe pool classes. Neither progress nor fairness is assumed.
+is **false even on this safe domain**. Neither progress nor fairness is
+assumed.
+
+### Forgetting a private name
+
+[NameLoss.Thms](NameLoss/Thms.lean) uses the existing
+[pool uniformity counterexample](../../../docs/projects/ssa-pool-uniformity.md).
+The projection `forgetKey : ℕ × ℤ → ℕ` keeps the round index and
+discards a private name. Both bodies are safe from the empty part.
+The source can pass the private name to its next round to extend a
+linked chain. The target has to descend through well-founded ranks.
+Every individual projected round can be matched, even beside an
+environment that moves infinitely often.
+
+The original square was proved at an invariant where the parent's
+world is empty. `NameLoss.commutes` uses `eq_of_equiv_emp` to extend
+it to the **actual quotient**, including every resource part and
+every input. `NameLoss.separates` converts a hypothetical equality
+of loop classes into a comparison at the initial empty part. Only
+the linked loop has the `DivAt` observation there. This refutes
+general uniformity (`NameLoss.no_uniformity`). `NameLoss.no_elgot`
+rules out any `SSA.ElgotMonad` admitting these rounds, identifying
+this square and recovering both loop classes by one observation map.
+The example uses persistence and violates the stronger action locality
+condition. It leaves Krishnaswami's G4 resumption theorem intact.
 
 ## Programs that need resources
 
