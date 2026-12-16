@@ -18,11 +18,12 @@ instance (a : Atom) : HasPointerInfo (Object a) := ⟨a.info⟩
 instance (a : Alias) : HasPointerInfo (Stable.Typedef a) := ⟨a.atom.info⟩
 instance (h : Handle) : HasPointerInfo (Stable.Opaque h) := ⟨.unknown⟩
 
-instance (k : ScalarABI.CScalar) (n : Nat) : HasPointerInfo (Object (Member.array k n)) :=
-  ⟨(Atom.scalar k).info.array n⟩
+/-- Classification of the base object only. Allocated flexible tails are outside it. -/
+instance (m : Member) : HasPointerInfo (Object m) :=
+  ⟨PointerMeta.ofTy Atom.info (m.ty id)⟩
 
-/-- A flexible tail can contain pointers even though the base layout has zero elements. -/
-instance (a : Atom) : HasPointerInfo (Object (Member.flex a)) := ⟨a.info.nested⟩
+instance (a : Atom) [p : PointerDecl (Object a)] : PointerDecl (Object (Member.atom a)) :=
+  ⟨p.target?, p.nullable?⟩
 
 instance (s : String) : PointerDecl (Object (Atom.ptr s)) :=
   ⟨(Atom.ptr s).pointee?.map Pointee.type, none⟩

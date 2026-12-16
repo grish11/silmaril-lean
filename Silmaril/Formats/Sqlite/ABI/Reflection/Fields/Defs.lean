@@ -3,7 +3,7 @@ module
 public import Silmaril.Formats.Sqlite.ABI.Layout.Defs
 public import Silmaril.Formats.Sqlite.ABI.Reflection.Pointer.Defs
 public import Silmaril.Prelude.CReflect.Typed
-public import Silmaril.Prelude.PointerMeta.Shape
+public import Silmaril.Prelude.PointerMeta.Full
 
 /-! Typed providers for SQLite declarations. The original tree checks every
 child, including its name, leaf identity, nesting and selected geometry. -/
@@ -14,6 +14,8 @@ namespace Silmaril.SqliteABI.Reflection
 open LayoutTree (Tree)
 open CReflect (Slots Shape)
 
+instance : PointerMeta.Leaves Atom := ⟨Atom.info⟩
+
 /-- A field retains the declaration needed to interpret its type in any profile. -/
 structure Field where
   Code : Type
@@ -21,16 +23,18 @@ structure Field where
   declaration : Declaration Code
   pointers : HasPointerInfo (Object code)
   pointee? : Option Pointee
+  coherent : ∀ f, pointers.info = PointerMeta.ofTree Atom.info (declaration.tree code f)
 
 abbrev Field.type (f : Field) := Object f.code
 
 abbrev Field.of {K : Type} (x : K) [d : Declaration K] [p : HasPointerInfo (Object x)]
-    (target : Option Pointee := none) : Field := ⟨K, x, d, p, target⟩
+    (ok : ∀ f, p.info = PointerMeta.ofTree Atom.info (d.tree x f))
+    (target : Option Pointee := none) : Field := ⟨K, x, d, p, target, ok⟩
 
 def Field.tree (f : Field) (storage : Atom → Layout) : Tree Atom :=
   f.declaration.tree f.code storage
 
-abbrev Field.atom (a : Atom) : Field := .of a a.pointee?
+abbrev Field.atom (a : Atom) : Field := .of a (fun _ => rfl) a.pointee?
 
 variable {K A : Type}
 
@@ -39,6 +43,13 @@ structure Members where
   count : Nat
   name : Fin count → String
   field : Fin count → Field
+
+/-- Missing names, including arms from a different release, have no index. -/
+def Members.index? (ms : Members) (name : String) : Option (Fin ms.count) :=
+  (List.finRange ms.count).find? fun i => ms.name i == name
+
+def Members.field? (ms : Members) (name : String) : Option Field :=
+  (ms.index? name).map ms.field
 
 abbrev Members.slots (ms : Members) : Slots :=
   .ofFin ms.count ms.name fun i => (ms.field i).type

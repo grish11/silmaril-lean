@@ -13,12 +13,15 @@ def arms (xs : List (String × Atom)) : Members :=
 instance (u : InternalUnion) : Reflected u :=
   ⟨.union, u.cName, arms u.fields, fun _ => rfl⟩
 
+instance (u : InternalUnion) : Reflected (Member.embedded u) :=
+  ⟨.union, u.cName, arms u.fields, fun _ => rfl⟩
+
 /-- Scalar members and embedded unions use their own canonical object types. -/
 def Field.ofMember : Member → Field
   | .atom a => .atom a
-  | .embedded u => .of u
-  | .array k n => .of (Member.array k n)
-  | .flex a => .of (Member.flex a)
+  | .embedded u => .of u (by intro f; cases u <;> rfl)
+  | .array k n => .of (Member.array k n) (fun _ => rfl)
+  | .flex a => .of (Member.flex a) (fun _ => rfl)
 
 theorem Field.ofMember_tree (m : Member) (f : Atom → Layout) :
     (Field.ofMember m).tree f = m.tree f := by cases m <;> rfl
@@ -76,7 +79,7 @@ instance : (v : V35103.Variant) → Reflected v
   | .p4 => p4V35103
   | .vdbeOp =>
     letI := p4V35103
-    let p4 := Field.of V35103.Variant.p4
+    let p4 := Field.of V35103.Variant.p4 (fun _ => rfl)
     ⟨.struct, InternalStruct.vdbeOp.cName, instructionMembers p4, instructionMembers_tree p4⟩
 
 instance : (v : V35300.Variant) → Reflected v
@@ -84,7 +87,7 @@ instance : (v : V35300.Variant) → Reflected v
   | .backup => ⟨.struct, InternalStruct.backup.cName, members V35300.backupFields.get, members_tree _ _ _⟩
   | .vdbeOp =>
     letI := p4V35300
-    let p4 := Field.of V35300.Variant.p4
+    let p4 := Field.of V35300.Variant.p4 (fun _ => rfl)
     ⟨.struct, InternalStruct.vdbeOp.cName, instructionMembers p4, instructionMembers_tree p4⟩
 
 instance (s : PublicStruct) : CReflect.StructLike (Stable.Struct s) := ⟨(membersOf s).slots⟩
