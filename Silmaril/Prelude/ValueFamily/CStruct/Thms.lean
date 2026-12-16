@@ -29,7 +29,7 @@ variable (ps : FieldProviders (.explicit abi) ι s)
 
 theorem layout_atTag (t : Tag F) :
     ((FieldLayouts.ofProviders abi F ps).atTag t).layout = (ps (SlotMap.index F s t)).layout := by
-  rw [← SlotMap.provider_layout F ps t, ← fieldProvider_ofProviders abi F ps t]
+  rw [← SlotMap.atProvider_layout F ps t, ← fieldProvider_ofProviders abi F ps t]
   rfl
 
 theorem placement_ofProviders (g : Group .struct s node)
@@ -68,6 +68,6 @@ theorem member_ofProviders (g : Group .struct s node)
     (fieldProvider abi F t).matches (g.member (SlotMap.index F s t)) := by
   rw [fieldProvider_ofProviders]
   unfold CReflect.Provider.matches
-  rw [SlotMap.provider_tree]; exact ok _
+  rw [SlotMap.atProvider_tree]; exact ok _
 
 end Silmaril.ValueFamily.CStruct
