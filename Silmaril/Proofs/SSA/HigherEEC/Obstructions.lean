@@ -17,19 +17,26 @@ open scoped CategoryTheory.SemilatticeInf Silmaril.SSA.HigherEEC.Obstructions
 
 -- An exponential of the bottom by {0} would be the largest set disjoint
 -- from {0}. It cannot be the whole space or any finite subset.
-theorem no_exponential :
-    ¬ ∃ E : Sets, ∀ Γ : Sets, Nonempty (Γ ⟶ E) ↔ Nonempty (Γ ⊗ atom 0 ⟶ (⊥ : Sets)) := by
+theorem no_context_arrow :
+    ¬ ∃ E : Sets, ∀ Γ : _root_.SSA.EEC.Ctx (sorts ℕ),
+      Nonempty (setsInterp.ctx Γ ⟶ E) ↔
+        Nonempty (setsInterp.ctx (.base 0 :: Γ) ⟶ setsInterp.vt .zero) := by
   rintro ⟨E, h⟩
   induction E using WithTop.recTopCoe with
   | top =>
-    obtain ⟨f⟩ := (h ⊤).mp ⟨𝟙 _⟩
+    obtain ⟨f⟩ := (h []).mp ⟨𝟙 _⟩
     have bad : ⊤ ⊓ atom 0 ≤ ⊥ := leOfHom f
     simp [atom, ← WithTop.coe_bot] at bad
   | coe s =>
     obtain ⟨n, hn⟩ := Finset.exists_nat_subset_range s
     have good : atom (n + 1) ⊓ atom 0 ≤ ⊥ := by
       simp [atom, ← WithTop.coe_inf, ← WithTop.coe_bot]
-    obtain ⟨f⟩ := (h (atom (n + 1))).mpr ⟨homOfLE good⟩
+    have ctx : setsInterp.ctx [.base (n + 1)] = atom (n + 1) := top_inf_eq _
+    have hx := h [.base (n + 1)]
+    change Nonempty (setsInterp.ctx [.base (n + 1)] ⟶ (s : Sets)) ↔
+      Nonempty (setsInterp.ctx [.base (n + 1)] ⊗ atom 0 ⟶ (⊥ : Sets)) at hx
+    rw [ctx] at hx
+    obtain ⟨f⟩ := hx.mpr ⟨homOfLE good⟩
     have mem : n + 1 ∈ s := Finset.singleton_subset_iff.mp (WithTop.coe_le_coe.mp (leOfHom f))
     exact Nat.not_succ_lt_self (Finset.mem_range.mp (hn mem))
 

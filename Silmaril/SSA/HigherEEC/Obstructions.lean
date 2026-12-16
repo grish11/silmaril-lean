@@ -103,7 +103,9 @@ noncomputable scoped instance : Distributive Sets where
 
 def atom (n : ℕ) : Sets := ↑({n} : Finset ℕ)
 
-abbrev oneSort : Sig := ⟨Unit, Empty, Empty, Empty.elim, Empty.elim, Empty.elim, Empty.elim⟩
+abbrev sorts (B : Type) : Sig := ⟨B, Empty, Empty, Empty.elim, Empty.elim, Empty.elim, Empty.elim⟩
+
+abbrev oneSort := sorts Unit
 
 def interpretation {V : Type u} [Category.{v} V] [CartesianMonoidalCategory V] [Distributive V]
     (N : ElgotModel V) (A : V) : _root_.SSA.EEC.Interp oneSort N where
@@ -112,7 +114,12 @@ def interpretation {V : Type u} [Category.{v} V] [CartesianMonoidalCategory V] [
   eopD x := x.elim
   eopL x := x.elim
 
-noncomputable def setsInterp := interpretation (pointModel Sets) (atom 0)
+/-- A base sort for each singleton, so the obstruction is visible in native contexts. -/
+noncomputable def setsInterp : _root_.SSA.EEC.Interp (sorts ℕ) (pointModel Sets) where
+  base := atom
+  pop x := x.elim
+  eopD x := x.elim
+  eopL x := x.elim
 
 abbrev endofunction : Value oneSort.Base := .fn (.base ()) (.base ())
 
