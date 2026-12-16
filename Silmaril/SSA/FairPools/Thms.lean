@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.Defs
 import Silmaril.Proofs.SSA.FairPools.Scheduling
+import Silmaril.Proofs.SSA.FairPools.Realization
 
 /-!
 # Fair growing pools in Neel Krishnaswami's concurrent SSA
@@ -28,5 +29,11 @@ theorem Scheduled.fair (hs : Scheduled m F a) : m.fair (fun n i => i ∈ F n) a 
 /-- Ageing only enabled threads still gives weak fairness in a growing pool. -/
 theorem Ageing.weak {z : ℕ → ι → ℤ} (hs : Ageing P F a z) : Weak (fun n i => i ∈ F n) a :=
   Proofs.ageing_weak hs
+
+/-- Both forms of fairness have exact operational characterizations,
+without a bound on the population or the number of turns. -/
+theorem scheduled_iff : Scheduled m F a ↔ (∀ n, a n ∈ F n) ∧ m.fair (fun n i => i ∈ F n) a :=
+  ⟨fun h => ⟨fun n => (h.choose_spec n).1.1, h.fair⟩,
+    fun ⟨ha, hf⟩ => Proofs.fair_scheduled ha hf⟩
 
 end SSA.FairPools

@@ -70,4 +70,9 @@ def Ageing (P E : ℕ → Finset ι) (pick : ℕ → ι) (z : ℕ → ι → ℤ
     ∀ i ∈ P (n + 1), if i ∉ P n ∨ i = pick n then 0 ≤ z (n + 1) i
       else z (n + 1) i = if i ∈ E n then z n i - 1 else z n i
 
+/-- Thread zero is enabled on even turns. The other threads remain
+enabled and one more is added on each turn. -/
+def growing (n : ℕ) : Finset ℕ :=
+  if n % 2 = 0 then Finset.range (n + 2) else (Finset.range (n + 2)).erase 0
+
 end SSA.FairPools
