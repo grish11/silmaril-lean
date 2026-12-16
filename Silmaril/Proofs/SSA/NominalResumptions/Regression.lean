@@ -42,3 +42,16 @@ example : HasBinaryCoproduct (partiality ℕ) (free (one ℕ)) :=
 
 example : insertNodes (freeResumptions Fml) = 𝟙 (free Fml) :=
   (freeOn Fml (free Fml) (generator Fml)).unique (generator_insertNodes _) (by simp)
+
+example (F : NomSet A ⥤ NomSet A) [F.IsAccessible.{0}] :
+    HasTerminal (Endofunctor.Coalgebra F) :=
+  accessible_hasTerminal F
+
+example (K : Type) (fixed : Bool) :
+    HasTerminal (Endofunctor.Coalgebra ((Early.frames fit K fixed).layer Fml X)) :=
+  haveI := (Early.accessible fit K fixed).2 Fml X
+  accessible_hasTerminal _
+
+example (T : Total A) [T.obj.monad.toFunctor.IsAccessible.{0}] :
+    HasBinaryCoproduct T (free Fml) :=
+  accessible_hasBinaryCoproduct Fml T

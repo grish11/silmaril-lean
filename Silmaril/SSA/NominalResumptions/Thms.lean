@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.NominalResumptions.Coproduct
+public import Silmaril.SSA.NominalResumptions.AccessibleExtension
 public import Silmaril.SSA.NominalResumptions.Obstruction
 public import Silmaril.SSA.NominalResumptions.Runs
 
@@ -16,4 +16,6 @@ frame proposal. `no_bounded_base` refutes the claimed monad premise.
 For lawful bases, `Display.resumptions` gives final coalgebras,
 `freeOn` gives the free complete Elgot monad and `coproduct`
 proves the universal property of the extension.
+`accessible_hasTerminal` and `accessibleResumptions` give an independent
+existence proof for arbitrary accessible nominal endofunctors and bases.
 -/
