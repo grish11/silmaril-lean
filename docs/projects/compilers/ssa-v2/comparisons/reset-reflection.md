@@ -65,10 +65,16 @@ deterministic annotation][spin] in the cell example.
 This discharges the silent example of [the removal proof][removal] in
 the original `Std.specs`, whose region-equation field is empty. The
 earlier `ResetSimulation.Cell.signature` adds free-exhale and havoc-free
-for its arbitrary-body result. Neither is used here. For general bodies
-the printed premise does not supply the square with the *unmodified*
-second body used in the silent proof. The new semantic reflection does
-not give a syntactic cancellation law or a completeness theorem for
+for its arbitrary-body result. Neither is used here.
+
+There is a stronger obstruction than the lack of a nonblocking effect for
+inhale. At the matching cell contract, the two-round body and its entry
+reset both admit multiple outcomes. [`Exit.direct_impossible`][exit]
+excludes **both** disjuncts of the §4.6 effect test for every choice of
+target body, even with a nonblocking effect for that body. The same
+example has a derivation by the [reset-prefix rule][prefix]. The
+obstruction concerns direct simulation with the original reset. Semantic
+reflection supplies neither syntactic cancellation nor completeness for
 `Ref.Der`.
 
 ## Reproduce
@@ -105,3 +111,4 @@ open SSA.ResetReflection
 [spin]: ../../../../../Silmaril/SSA/ResetSimulation/Spin/Thms.lean
 [removal]: reset-simulation.md
 [clients]: ../../../../../Silmaril/SSA/ResetReflection/Examples.lean
+[prefix]: ../../../../../Silmaril/SSA/ResourceLaws/Cell/Thms.lean

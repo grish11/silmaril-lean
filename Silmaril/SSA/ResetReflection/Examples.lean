@@ -3,7 +3,7 @@ module
 public import Silmaril.SSA.ResetReflection.Exit.Thms
 
 /-! Public clients of the definedness theorem and the original proof rules.
-All three use the standard model of Neel Krishnaswami's λ_lab. -/
+These use the standard model of Neel Krishnaswami's λ_lab. -/
 
 public section
 
@@ -29,5 +29,19 @@ example : Der (Std.specs ℕ) (HeapTypicality.effects ℕ)
 example : AgreeLab (.fix .stoup body) (hv owns (.fix .stoup body)) (invariant (𝔸 := ℕ)) ∧
     ¬ EqLab (Exit.emptyExit (N := ℕ)) (.fix .stoup body) (hv owns (.fix .stoup body)) invariant :=
   ⟨HeapExample.equation.2.2, fun h => Exit.neither_endpoint.1 h.1.typ⟩
+
+-- At the matching contract the conclusion is derivable. The effect test
+-- fails for every target effect when the simulator is the original reset.
+example {m : Mode} {φ ψ η : Fx}
+    (d : Der (Std.specs ℕ) (HeapTypicality.effects ℕ)
+      (.lab m ((LTyR.prod invariant invariant).set Fx.one) body (invariant.set φ)))
+    (h : Der (Std.specs ℕ) (HeapTypicality.effects ℕ)
+      (.lab .tot (invariant.set Fx.one) (entry owns) (invariant.set η))) :
+    Der (Std.specs ℕ) (HeapTypicality.effects ℕ)
+      (.eqLab invariant (.fix .stoup body) (hv owns (.fix .stoup body)) invariant) ∧
+    ¬ (η.det ∨ φ.det ∧ ψ.nb) :=
+  ⟨ResourceLaws.cell_loop _, Exit.direct_impossible
+    (d.sound equivariant noInvent Heap.w1 w2 specs_valid (fun _ _ _ _ e => e.elim))
+    (h.sound equivariant noInvent Heap.w1 w2 specs_valid (fun _ _ _ _ e => e.elim))⟩
 
 end SSA.ResetReflection.Examples

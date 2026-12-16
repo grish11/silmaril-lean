@@ -40,4 +40,13 @@ theorem unused_exit :
       (.eqLab emptyExit (.fix .stoup repeatRound) (hv owns (.fix .stoup repeatRound)) invariant) :=
   Proofs.unused_exit
 
+/-- Even with the original matching exit contract, no target body can meet
+the §4.6 effect test with this source round and this reset as the simulator. -/
+theorem direct_impossible {m : Mode} {φ ψ η : Fx}
+    (round : ValidLab m ((LTyR.prod invariant invariant).set Fx.one)
+      (body (𝔸 := N)) (invariant.set φ))
+    (map : ValidLab .tot ((invariant (𝔸 := N)).set Fx.one) (entry owns) (invariant.set η)) :
+    ¬ (η.det ∨ φ.det ∧ ψ.nb) :=
+  fun h => h.elim (no_det_entry map) (fun k => HeapExample.no_det round k.1)
+
 end SSA.ResetReflection.Exit
