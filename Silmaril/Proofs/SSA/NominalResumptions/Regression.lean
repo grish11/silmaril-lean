@@ -70,3 +70,19 @@ example : PairsAtoms ℕ (partiality ℕ).obj.monad :=
 
 example (h : H) : Nontrivial ((Early.frames fit Empty true).functor.obj X).carrier :=
   Early.fixed_nontrivial fit Empty h X
+
+example {p : H} (hp : Early.Neutral fit p) (fixed : Bool) :
+    ¬ HasTerminal (Endofunctor.Coalgebra (heads Fml X ⋙ Early.unrestricted fit fixed)) :=
+  Early.unrestricted_no_final hp fixed Fml X
+
+example (fixed : Bool) :
+    ¬ (Early.unrestricted (H := one ℕ) ⟨fun _ _ => True, fun _ _ => True⟩ fixed).IsAccessible.{0} :=
+  Early.unrestricted_not_accessible (p := ()) ⟨fun _ => rfl, fun _ => trivial, fun _ => trivial⟩ fixed
+
+example {p : H} (hp : Early.Neutral fit p) :
+    ¬ (∀ Y, Function.Surjective ((Early.inclusion fit false (Early.Code A H S)).app Y)) :=
+  Early.no_uniform_bound hp false _
+
+example {p : H} (hp : Early.Neutral fit p) :
+    ¬ HasTerminal (Endofunctor.Coalgebra (heads (empty A) (empty A) ⋙ Early.unrestricted fit true)) :=
+  Early.unrestricted_no_final hp true _ _

@@ -58,6 +58,15 @@ theorem unrestricted_not_accessible : ¬ (unrestricted fit fixed).IsAccessible.{
   have := heads_accessible (empty A) (empty A)
   exact unrestricted_layer_not_accessible hp fixed (empty A) (empty A) inferInstance
 
+/-- No bound independent of results covers all legal frame families.
+This does not concern the smaller family projected from a given tree. -/
+theorem no_uniform_bound (K : Type) :
+    ¬ (∀ X, Function.Surjective ((inclusion fit fixed K).app X)) := by
+  intro h
+  obtain ⟨κ, _, _⟩ := (accessible fit K fixed).1.exists_cardinal
+  exact unrestricted_not_accessible hp fixed
+    ⟨κ, inferInstance, Functor.isCardinalAccessible_of_natIso (isoOfUniformBound fit fixed K h) κ⟩
+
 end Early
 
 end Silmaril.SSA.NominalResumptions

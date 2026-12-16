@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.NominalResumptions.AccessibleExtension
+public import Silmaril.SSA.NominalResumptions.Cantor
 public import Silmaril.SSA.NominalResumptions.Obstruction
 public import Silmaril.SSA.NominalResumptions.Runs
 public import Silmaril.SSA.NominalResumptions.Strength
@@ -21,4 +21,6 @@ proves the universal property of the extension.
 existence proof for arbitrary accessible nominal endofunctors and bases.
 `Early.resumption_no_pairing` rules out cartesian strength for individually
 invariant frame families, independently of the sequencing operations.
+`Early.unrestricted_no_final` and `Early.no_uniform_bound` show why a
+result-dependent bound fails in the presence of a neutral part.
 -/

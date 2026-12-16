@@ -45,6 +45,22 @@ instance {X : NomSet A} : Nominal A (AllFamilies fit fixed X) where
   map_id _ := Hom.ext fun s => Subtype.ext ((frames fit Empty fixed).push_id s.val)
   map_comp f g := Hom.ext fun s => Subtype.ext ((frames fit Empty fixed).push_comp f g s.val)
 
+/-- The bounded families form a natural subfunctor. -/
+def inclusion (K : Type) : (frames fit K fixed).functor ⟶ unrestricted fit fixed where
+  app _ := ⟨fun z => ⟨z.val, K, z.property⟩, fun _ _ => Subtype.ext rfl, fun _ => rfl⟩
+  naturality _ _ _ := Hom.ext fun _ => Subtype.ext rfl
+
+theorem inclusion_injective (K : Type) (X : NomSet A) :
+    Function.Injective ((inclusion fit fixed K).app X) :=
+  fun _ _ e => Subtype.ext (congrArg (fun z : AllFamilies fit fixed X => z.val) e)
+
+/-- A bound covering every result object would identify the two functors. -/
+noncomputable def isoOfUniformBound (K : Type)
+    (h : ∀ X, Function.Surjective ((inclusion fit fixed K).app X)) :
+    (frames fit K fixed).functor ≅ unrestricted fit fixed :=
+  NatIso.ofComponents (fun X => HeapAccessible.bijection _ ⟨inclusion_injective fit fixed K X, h X⟩)
+    (fun f => (inclusion fit fixed K).naturality f)
+
 /-- The unit part of a separation algebra fits every frame.
 Only these two compatibility facts and invariance are used. -/
 structure Neutral (p : H) : Prop where
