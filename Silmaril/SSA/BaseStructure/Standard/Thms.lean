@@ -8,6 +8,7 @@ import Silmaril.Proofs.SSA.BaseStructure.Standard.Fresh
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Replace
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Allocation
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Refine
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Nonblocking
 
 /-!
 # Structural rules for the standard heap
@@ -238,6 +239,24 @@ theorem producer_exit (σ : Subst Γ Δ) (hp : HeapTypicality.Exact P) (h : Prod
     ∃ ε : Fx, ε.nb ∧ Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸)
       (.reg .tot (.arr A (freshExit (Q.substS σ.lift.lift)) .one) (c.subst σ) (P.substS σ) ε) :=
   Proofs.producer_exit σ hp h
+
+end
+
+/-! ## Nonblocking certificates for heap code -/
+
+section
+
+variable {l : Std.sig.LTy} {A : Std.sig.Ty}
+
+/-- For heap code, a total typing that omits only read-only invariance
+suffices. It need not have the nonblocking effect, and its equations
+can introduce intermediate programs outside the heap fragment. -/
+theorem code_producer {P : Assn (Std.model 𝔸) Γ} {Q : Assn (Std.model 𝔸) (A :: .base .loc :: Γ)}
+    {c : RTm (Std.model 𝔸) Γ (.arr A) .reg} {ε : Fx}
+    (hc : HeapCode c)
+    (h : On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) NoInv (.reg .tot (.arr A (freshExit Q) .one) c P ε)) :
+    Producer Q c P :=
+  Proofs.code_producer hc h
 
 end
 

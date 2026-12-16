@@ -32,6 +32,19 @@ def HeapRule : Rule → Prop
   | .eqEffectReg | .eqEffectLab => False
   | _ => True
 
+/-- Real SSA control flow and standard actions, also allowing name generation
+and exhale. This tests only the syntax of the producer. -/
+def HeapCode : {Γ : Ctx Std.sig} → {l : Std.sig.LTy} → {k : Std.sig.CTy} →
+    RTm (Std.model 𝔸) Γ l k → Prop
+  | _, _, _, .stoup | _, _, _, .top | _, _, _, .abort _ => True
+  | _, _, _, .fst t | _, _, _, .snd t => HeapCode t
+  | _, _, _, .pair t u | _, _, _, .fix t u | _, _, _, .slet t u => HeapCode t ∧ HeapCode u
+  | _, _, _, .lam r | _, _, _, .app r _ => HeapCode r
+  | _, _, _, .let_ _ r | _, _, _, .letpair _ r | _, _, _, .op _ _ r => HeapCode r
+  | _, _, _, .case _ r t => HeapCode r ∧ HeapCode t
+  | _, _, _, .new r | _, _, _, .exhale _ _ r => HeapCode r
+  | _, _, _, .inhale .. | _, _, _, .observe .. | _, _, _, .par .. => False
+
 /-- A total, nonblocking certificate for the first premise of replacement.
 The block case allows an unrestricted derivation and any allocation bound. -/
 inductive Producer (Q : Assn (Std.model 𝔸) (A :: .base .loc :: Γ))
