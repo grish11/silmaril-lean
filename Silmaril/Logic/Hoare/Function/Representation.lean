@@ -57,6 +57,16 @@ def Exclusive (a : A) (x : X) : Prop := C.entry a x ∧ ∀ a', C.entry a' x →
 def Isolates (a : A) (b : B) (x : X) (y : Y) : Prop :=
   C.Exclusive a x ∧ C.decode a x y b ∧ ∀ b', C.decode a x y b' → b' = b
 
+/-- A logical argument determines one concrete entry. -/
+def DeterminesEntry (x : X) (a : A) : Prop :=
+  C.entry a x ∧ ∀ x', C.entry a x' → x' = x
+
+/-- Some observations can determine both endpoints even without a
+one-to-one encoding of arguments. -/
+def DeterminesPair (x : X) (y : Y) (a : A) (b : B) : Prop :=
+  C.entry a x ∧ C.decode a x y b ∧
+    ∀ x' y', C.entry a x' → C.decode a x' y' b → x' = x ∧ y' = y
+
 end Representation
 
 export Representation (lowerPre lowerPost liftPre liftPost)

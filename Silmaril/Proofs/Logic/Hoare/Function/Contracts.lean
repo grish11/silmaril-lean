@@ -70,4 +70,54 @@ theorem post_roundtrip_iff :
       rw [unique a' e']
       exact ⟨⟨b, d⟩, fun b' d' => (onlyB b' d').symm ▸ yes⟩
 
+theorem lower_lift_pre_iff :
+    (∀ u, C.lowerPre (C.liftPre u) = u) ↔ ∀ x, ∃ a, C.DeterminesEntry x a := by
+  constructor
+  · intro h x
+    have k : C.lowerPre (C.liftPre (· = x)) x := by rw [h]
+    exact k
+  · intro h u
+    funext x
+    apply propext
+    constructor
+    · rintro ⟨a, e, each⟩
+      exact each x e
+    · intro yes
+      obtain ⟨a, e, unique⟩ := h x
+      exact ⟨a, e, fun x' e' => (unique x' e').symm ▸ yes⟩
+
+theorem lower_lift_post_iff (p : A → Prop) :
+    (∀ r, C.lowerPost p (C.liftPost r) = r) ↔
+      C.Covers p (fun _ _ => True) ∧ ∀ x y, ∃ a b, p a ∧ C.DeterminesPair x y a b := by
+  constructor
+  · intro h
+    have cover : C.Covers p (fun _ _ => True) := by
+      intro a x y ha e _
+      have k : C.lowerPost p (C.liftPost (fun _ _ => True)) x y := by rw [h]; trivial
+      exact (k a e ha).1
+    refine ⟨cover, ?_⟩
+    intro x y
+    by_contra no
+    let r := fun i j => ¬ (i = x ∧ j = y)
+    have k : C.lowerPost p (C.liftPost r) x y := by
+      intro a e ha
+      refine ⟨cover a x y ha e trivial, ?_⟩
+      intro b d
+      by_contra missing
+      apply no
+      exact ⟨a, b, ha, e, d, fun i j ei dj =>
+        Classical.byContradiction fun ne => missing ⟨i, j, ei, ne, dj⟩⟩
+    rw [h] at k
+    exact k ⟨rfl, rfl⟩
+  · rintro ⟨cover, each⟩ r
+    funext x y
+    apply propext
+    constructor
+    · intro k
+      obtain ⟨a, b, ha, e, d, unique⟩ := each x y
+      obtain ⟨i, j, ei, hr, dj⟩ := (k a e ha).2 b d
+      obtain ⟨rfl, rfl⟩ := unique i j ei dj
+      exact hr
+    · exact fun hr a e ha => ⟨cover a x y ha e trivial, fun b d => ⟨x, y, e, hr, d⟩⟩
+
 end Silmaril.Proofs.Logic.Hoare.Function

@@ -41,4 +41,17 @@ theorem post_roundtrip_iff :
       ∀ a b, ∃ x y, C.Isolates a b x y :=
   Proofs.Logic.Hoare.Function.post_roundtrip_iff C
 
+/-- Exact recovery of every fragment precondition. -/
+theorem lower_lift_pre_iff :
+    (∀ u, C.lowerPre (C.liftPre u) = u) ↔ ∀ x, ∃ a, C.DeterminesEntry x a :=
+  Proofs.Logic.Hoare.Function.lower_lift_pre_iff C
+
+/-- Exact recovery of *all* fragment postconditions with a fixed
+logical guard. Malformed exits and unobservable clobbers can prevent
+this even when every logical precondition round-trips. -/
+theorem lower_lift_post_iff (p : A → Prop) :
+    (∀ r, C.lowerPost p (C.liftPost r) = r) ↔
+      C.Covers p (fun _ _ => True) ∧ ∀ x y, ∃ a b, p a ∧ C.DeterminesPair x y a b :=
+  Proofs.Logic.Hoare.Function.lower_lift_post_iff C p
+
 end Silmaril.Logic.Hoare.Function.Representation
