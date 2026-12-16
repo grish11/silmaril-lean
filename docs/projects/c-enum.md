@@ -145,9 +145,11 @@ with the code tree. Full agreement checks the declared code type
 (`PointerMeta.policyOf`) and its selected tree (`PointerMeta.treePolicy`).
 If a local override classifies a tag as free using only its integer tree,
 `PointerFree` can succeed even when the declared code lacks metadata.
-In that case `Full` and `FullIn` fail. The standard providers infer both
-certificates for the supported integers. Open words and bitflag collections
-inherit just the code metadata.
+In that case `Full` and `FullIn` fail. With the standard enum providers,
+instance search checks the code once. The equivalence proofs cover every
+erased alternative without enumerating the constructors. This works for
+any aligned ABI, even with an abstract ordinal table. Open words and
+bitflag collections inherit just the code metadata.
 
 The enum attribute assigns no storage or pointer classification to a
 payload source. A separate `@[c_union]` can describe the stored payload.

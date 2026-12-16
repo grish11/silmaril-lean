@@ -31,6 +31,12 @@ example : (layoutIn Target.i386SysV Wide).toPair = (8, 4) := rfl
 example : treeIn Target.i386SysV Wide = treeIn Target.i386SysV UInt64 :=
   stored_treeIn Wide _
 
+-- Keep the entire ordinal table abstract. Instance search cannot iterate
+-- through the alternatives to establish agreement.
+example [Ordinal Wide] : PointerMeta.Full Wide CScalar := inferInstance
+example [Ordinal Wide] {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
+    PointerMeta.FullIn abi (Closed Wide) CScalar := inferInstance
+
 section
 -- An unrelated default tree cannot reuse the code tree certificate.
 local instance : HasLayout Wide := ⟨layoutOf UInt8⟩
@@ -52,6 +58,7 @@ example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
 example : PointerFree Step.Tag := PointerFree.ofFree _ (PointerFree.free Step.Tag)
 example : (pointerFree? Step.Tag).isSome = true := rfl
 example : PointerFree (Closed Row) := inferInstance
+example : PointerMeta.ArmInfo.evidence? (T := Step.Tag) Step.Tag.row = none := rfl
 example : PointerMeta.eitherPaths (Closed Row) = [] := stored_paths _ _
 example : PointerMeta.either (Closed Row) Step.Tag.row = [] := rfl
 #check_failure (inferInstance : HasShape Row)
@@ -96,6 +103,7 @@ local instance : Children (Closed CodeWord) :=
   ⟨fun _ i => Fin.elim0 i, treePolicy (bindingOf (Closed CodeWord)) CTypeLike.providers⟩
 example : PointerFree (Closed CodeWord) := inferInstance
 example : policyOf (bindingOf (Closed CodeWord)) CTypeLike.providers = .tagOnly .unknown := rfl
+#check_failure (inferInstance : Full (Closed CodeWord) CScalar)
 example : ¬Full (Closed CodeWord) CScalar := by decide +kernel
 example {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
     ¬FullIn abi (Closed CodeWord) CScalar := of_decide_eq_false rfl
