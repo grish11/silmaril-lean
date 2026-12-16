@@ -47,6 +47,12 @@ Only positions through `k` are observed. -/
 def Prefix (R : Point α σ → Point α σ → Prop) (path : Nat → Point α σ) (k : Nat) : Prop :=
   path 0 = .entry ∧ ∀ i, i < k → R (path i) (path (i + 1))
 
+/-- A final successful jump from a specified point of the written graph. -/
+def ExitAt (env : Env α) (g : FiniteCFG p Φ b e n) (s : σ)
+    (i : Fin e) (v : Value α) (t : σ) : Point α σ → Prop
+  | .entry => Flat.Step instr env g.entry s (i.natAdd b) v t
+  | .block j a m => ∃ hj : j < b, Flat.Step instr (extend env a) (g.block ⟨j, hj⟩) m (i.natAdd b) v t
+
 /-- Test the next body in an outer native CFG. Only original captures
 and the last payload are in scope. Inner regions use native evaluation. -/
 def At (env : Env α) (entry : LambdaSSA.Region Φ) (rows : Fin b → LambdaSSA.Region Φ)
