@@ -29,6 +29,12 @@ theorem specs_valid (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] (f : Std.SE
     exact ⟨B, x, h', w', eq, hd, hj, Or.inl he, hp, fun _ => hf trivial⟩
   | _ => exact Std.specs_valid _
 
+/-- The standard machine validates every derivation for the weaker contracts. -/
+theorem sound {j : Judg (Std.model 𝔸) (HeapTypicality.effects 𝔸)}
+    (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) j) : j.Valid :=
+  Der.sound (Sg := specs 𝔸) Std.equivariant Std.noInvent Heap.w1 Std.w2 (specs_valid 𝔸)
+    (fun _ _ _ _ h => h.elim) d
+
 theorem val_ptr (x : Var Γ (.base .loc)) (γ : (Std.model 𝔸).env Γ) :
     (Std.model 𝔸).val (ptr x) γ = Val.name ((Std.model 𝔸).var x γ) := by
   simp only [ptr, Model.val]

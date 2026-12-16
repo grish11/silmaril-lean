@@ -130,11 +130,11 @@ private theorem relay (Sg : Specs (Std.model 𝔸)) (Q : Assn (Std.model 𝔸) (
   change w ∈ Q.sat (γ.1, (Std.model 𝔸).val (.var .z) γ)
   simpa only [Model.val, Model.var] using hw
 
-private theorem left_type :
-    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .part (.arr V .top Fx.one)
-      (.slet (.lam (.app .stoup (.var .z))) (code 𝔸)) .emp codeFx) := by
-  exact .forgetReg (.sletReg (.narrowLab (relay (specs 𝔸) freshResult)
-    (.arr (fun _ _ _ => trivial) (Fx.le_refl _))) code_type)
+private theorem forward_type {r : RTm (Std.model 𝔸) [] (.arr V) .reg} {ε : Fx}
+    (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .tot (.arr V freshResult Fx.one) r .emp ε)) :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .tot (.arr V .top Fx.one) (forward r) .emp ε) :=
+  .sletReg (.narrowLab (relay (specs 𝔸) freshResult)
+    (.arr (fun _ _ _ => trivial) (Fx.le_refl _))) d
 
 private theorem right_type :
     Der (specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .part (.arr V .top Fx.one)
@@ -149,17 +149,24 @@ private theorem right_type :
     exact .conseq (.app .stoup (.var .z) (Fx.one_le _)) (fun _ _ _ => trivial)
   · exact fun _ w hw => ⟨w, emp, hw, rfl, join_emp w⟩
 
-/-- The closed equation is derivable by one use of replacement. -/
-theorem closed_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
-    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (equation 𝔸) := by
+private theorem replace_closed {r : RTm (Std.model 𝔸) [] (.arr V) .reg} {ε : Fx}
+    (d : Der (specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .tot (.arr V freshResult Fx.one) r .emp ε))
+    (hn : ε.nb) :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸)
+      (.eqReg (.arr V .top Fx.one) (forward r) (RTm.specTm .emp (result 𝔸)) .emp) := by
   have he := Std.star_emp (Assn.emp (I := Std.model 𝔸) (Γ := []))
   have h := Der.replace (F := .emp) (L := .arr V .top Fx.one) (Sg := specs 𝔸)
-    (𝓔 := HeapTypicality.effects 𝔸) (Q := result 𝔸) (RTm.exit (.var .z)) code_type
-    ⟨trivial, trivial, trivial, trivial, trivial⟩ (fun _ _ ha _ hb => ha.trans hb.symm)
-    noChoice (fun a => ⟨a, rfl⟩) (.conseq left_type (fun γ _ h => by rwa [he] at h))
+    (𝓔 := HeapTypicality.effects 𝔸) (Q := result 𝔸) (RTm.exit (.var .z)) d hn
+    (fun _ _ ha _ hb => ha.trans hb.symm)
+    noChoice (fun a => ⟨a, rfl⟩) (.conseq (.forgetReg (forward_type d)) (fun γ _ h => by rwa [he] at h))
     (.conseq right_type (fun γ _ h => by rwa [he] at h))
   rw [he] at h
   exact h
+
+/-- The closed equation is derivable by one use of replacement. -/
+theorem closed_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (equation 𝔸) :=
+  replace_closed code_type ⟨trivial, trivial, trivial, trivial, trivial⟩
 
 private theorem exact_code :
     Der (withAlloc Std.allocSpec) (HeapTypicality.effects 𝔸)
@@ -182,5 +189,65 @@ theorem exact_left (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
   · intro f
     cases f <;> exact Std.specs_valid _
   · exact fun _ _ _ _ h => h.elim
+
+private abbrev U : Std.sig.Ty := .unit
+private abbrev T : Std.sig.Ty := .sum U U
+
+private theorem unit_support (u : (Std.model 𝔸).ty U) : supp (𝔸 := 𝔸) u = ∅ :=
+  Finset.subset_empty.mp (supp_subset (fun _ _ => Subsingleton.elim _ _))
+
+private theorem bit_support (b : (Std.model 𝔸).ty T) : supp (𝔸 := 𝔸) b = ∅ :=
+  Finset.subset_empty.mp (supp_subset (by intro π _; cases b <;> rfl))
+
+private theorem direct_type :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .tot (.arr V freshResult Fx.one)
+      (direct 𝔸) .emp (Fx.detNb.both Fx.one)) := by
+  refine .new (Sg := specs 𝔸) (𝓔 := HeapTypicality.effects 𝔸) (ε := Fx.one) ?_
+  refine .conseq (.app .stoup (ptr .z) (Fx.one_le _)) ?_
+  rintro ⟨γ, a⟩ w ⟨he, hf⟩
+  exact ⟨a, ⟨rfl, he⟩, hf⟩
+
+private abbrev branchFx := (Std.actFx .ch).both (codeFx.both (Fx.detNb.both Fx.one))
+
+private theorem branch_type :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (.reg .tot (.arr V freshResult Fx.one)
+      (branch (code 𝔸) (direct 𝔸)) .emp branchFx) := by
+  have d := weaken_nameFree (heapSubst 𝔸)
+    (weaken_nameFree (heapSubst 𝔸) (code_type (𝔸 := 𝔸)) T bit_support) U unit_support
+  have d' := weaken_nameFree (heapSubst 𝔸)
+    (weaken_nameFree (heapSubst 𝔸) (direct_type (𝔸 := 𝔸)) T bit_support) U unit_support
+  refine .conseq (.op (Sg := specs 𝔸) (𝓔 := HeapTypicality.effects 𝔸)
+    (f := .ch) (F := .emp) (ε := codeFx.both (Fx.detNb.both Fx.one)) .unit .unit ?_) ?_
+  · refine .conseq (.case (𝓔 := HeapTypicality.effects 𝔸) (ε := codeFx)
+      (ε' := Fx.detNb.both Fx.one) (P := .emp) ?_ ?_) ?_
+    · exact .conseq d (fun _ _ h => h.1)
+    · exact .conseq d' (fun _ _ h => h.1)
+    · rintro γ w ⟨p, q, rfl, rfl, j⟩
+      exact join_func j (join_emp _)
+  · exact fun _ w hw => ⟨w, emp, hw, rfl, join_emp w⟩
+
+theorem direct_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    ∃ ε : Fx, ValidReg (I := Std.model 𝔸) .tot (.arr (.base Std.SBase.val) .top Fx.one)
+      (forward (direct 𝔸)) .emp ε := by
+  exact ⟨_, sound (forward_type direct_type)⟩
+
+/-- Replacement identifies both closed implementations with the same specification. -/
+theorem region_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (regionTyping 𝔸 .tot Fx.detNb) := by
+  have h := replace_closed (branch_type (𝔸 := 𝔸))
+    ⟨trivial, ⟨trivial, trivial, trivial, trivial, trivial⟩, trivial, trivial⟩
+  have eq := Der.transReg h (.symmReg (closed_equation 𝔸))
+  have d := Der.eqEffectReg (forward_type branch_type) eq (.forgetReg (forward_type code_type))
+  exact .subEffectReg d ⟨False.elim, fun _ => ⟨trivial, trivial, trivial, trivial, trivial⟩,
+    fun _ => ⟨trivial, trivial, trivial, trivial, trivial⟩⟩
+
+theorem label_total (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelTyping 𝔸 .tot Fx.detNb) := by
+  refine .lam (𝓔 := HeapTypicality.effects 𝔸) (ε := Fx.detNb) ?_
+  exact weaken_nameFree (heapSubst 𝔸) (region_total 𝔸) U unit_support
+
+theorem closed_label_equation (𝔸 : Type) [DecidableEq 𝔸] [Infinite 𝔸] :
+    Der (specs 𝔸) (HeapTypicality.effects 𝔸) (labelEquation 𝔸) := by
+  exact .congLam (weaken_nameFree (heapSubst 𝔸) (closed_equation 𝔸) U unit_support)
 
 end SSA.BaseStructure.Weakening.Proofs
