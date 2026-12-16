@@ -64,7 +64,7 @@ theorem behavior (h : Choices I n γ D δ B) (r : RTm I (context I n Γ) k .reg)
   induction n generalizing Γ D B with
   | zero =>
     obtain ⟨rfl, rfl⟩ := h
-    exact ⟨Iff.rfl, Iff.rfl, Iff.rfl, fun _ => by simp [Res.nu_empty, generate]; rfl⟩
+    exact ⟨Iff.rfl, Iff.rfl, Iff.rfl, fun _ => by simp [Res.nu_empty, generate]⟩
   | succ n ih =>
     obtain ⟨x, hx, C, hc, rfl⟩ := h
     have hd := Finset.disjoint_singleton_left.mpr (show x ∉ supp (𝔸 := N) γ from

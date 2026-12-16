@@ -15,7 +15,7 @@ variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W]
   {S : Sig} {I : Model N S W} {Γ : Ctx S} {k : S.LTy} {A : S.Ty}
 
 /-- The last generated location is at index zero. -/
-def context (I : Model N S W) : ℕ → Ctx S → Ctx S
+@[reducible] def context (I : Model N S W) : ℕ → Ctx S → Ctx S
   | 0, Γ => Γ
   | n+1, Γ => context I n (.base I.loc :: Γ)
 
