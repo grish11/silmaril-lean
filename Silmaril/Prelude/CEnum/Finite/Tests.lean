@@ -90,14 +90,21 @@ example (F : Descriptor Status "enum") : Coproduct Status F := inferInstance
 example : Family Status.VariantFamily := inferInstance
 example : Coproduct Status Status.VariantFamily := inferInstance
 example : LawfulTag Compact Compact.VariantFamily := inferInstance
+example : UniqueLabels Compact.VariantFamily := variants_uniqueLabels Compact (by decide +kernel)
 example : Named Compact.VariantFamily := variants_named Compact
 example : position? Compact.VariantFamily Compact.intr = some 2 := rfl
 example : label? Status.VariantFamily Status.again = some "again" := rfl
 example : getTag Status.VariantFamily Status.again = Status.VariantTag.again := rfl
 example : (injectVariant Status.VariantFamily Status.ok () : Status) = Status.ok := rfl
-example : CheckTag.check (F := Status.VariantFamily) Status.ok Status.again = false := rfl
-example : KnownArm.recover? (F := Status.VariantFamily) Status.ok Status.ok = some () := rfl
-example : KnownArm.recover? (F := Status.VariantFamily) Status.ok Status.again = none := rfl
+-- Compile actual consumers as well as checking kernel reduction. An equality
+-- dictionary for a private associated tag used to fail Lean's compiler.
+def isOk (x : Status) := CheckTag.check (F := Status.VariantFamily) Status.ok x
+def retryArm (x : Compact) : Option Unit :=
+  KnownArm.recover? (F := Compact.VariantFamily) Compact.retry x
+
+example : isOk Status.again = false := rfl
+example : retryArm Compact.retry = some () := rfl
+example : retryArm Compact.intr = none := rfl
 example : Coproduct Step.Tag Step.Tag.VariantFamily := inferInstance
 example : Coproduct (Closed (Step Empty)) (Variants (Closed (Step Empty))) := inferInstance
 

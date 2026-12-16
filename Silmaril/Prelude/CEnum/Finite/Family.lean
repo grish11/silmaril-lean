@@ -34,11 +34,22 @@ instance : ValueFamily.Coproduct T F where
     (Finite.project_restore t)
   inject_unpack := Finite.restore_project
 
-instance (priority := low) : DecidableEq (ValueFamily.Tag F) := fun a b =>
-  decidable_of_iff (o.index a = o.index b)
-    ⟨ValueFamily.Ordered.toFin_injective F, congrArg o.index⟩
+/-- Resolve the keyed equality while the tag type is still abstract. Lean's
+module compiler cannot eta-expand equality of a private enum's associated
+tag at a consumer site. Both operations use the standard family defaults. -/
+instance (priority := low + 1) (t : ValueFamily.Tag F) : ValueFamily.CheckTag T F t :=
+  ValueFamily.CheckTag.ofGetTag t
+
+instance (priority := low + 1) : ValueFamily.KnownArm T F := inferInstance
 
 theorem variants_named : ValueFamily.Named (Variants T) := fun _ => rfl
+
+/-- An arbitrary ordinal table may repeat display names. Require a check on
+the declaration-order names before using them as unique addresses. -/
+theorem variants_uniqueLabels (h : ∀ i j, nameAt T i = nameAt T j → i = j) :
+    ValueFamily.UniqueLabels (Variants T) :=
+  (ValueFamily.Labels.ofInjective (Variants T) (nameAt T) h
+    fun t => congrArg (fun x => some (o.name x)) (o.tagAt_index t).symm).2
 
 theorem variant_toFin (x : T) :
     ValueFamily.toFin (Variants T) (ValueFamily.getTag (Variants T) x) = variant x := rfl
