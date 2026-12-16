@@ -184,14 +184,44 @@ The construction uses `Pool.CutGE` and `Pool.PRel` from
 The limit and transfer proofs are new. The theorem leaves arbitrary
 infinite branching modulo fresh renaming open.
 
+## Which steps can branch?
+
+Import [Outcomes.Thms](../../Silmaril/SSA/LocalDivergence/Outcomes/Thms.lean).
+`finiteBranching` discharges the extra premise of `transfer_divAt`
+if each successful `M.step a w = some O` returns a finite set `O`.
+These are nominal outcomes. Individual fresh representatives can
+still be infinite in number. There is no bound on the size of the
+machine state, signature, return types, or formulas.
+
+For a single configuration, `choices_at` needs `FiniteChoices` only
+at the active instructions on the actors' own worlds. Persistence
+transports each machine outcome to the empty frame. W1 lets us
+erase the frame from the update to the known set. Representatives
+of the same outcome avoiding the known names are related by a
+permutation that fixes those names. The same permutation carries
+the continuation and the rest of the pool to the required successor.
+The pool has finitely many actors at each step.
+
+`structural_orbit` gives a stronger result for each actor at a
+structural node. The fresh set, learned set and successor have at
+most one joint orbit. In particular, release can be derived
+using different fractional lock shares. Precision fixes the
+released resource. Cancellation fixes the remainder and flipping
+its cell gives exactly the same part in either derivation.
+
+This analysis adapts the reasoning about shares in Krishnaswami's
+`lean/SSA/Thread/PoolSafe.lean` and uses the nominal representatives
+of `lean/SSA/Nom/Restriction.lean`. The branching bounds are new.
+Locality does not imply finiteness of the bare outcome set.
+
 ## Verification
 
 ```sh
-make check CHECK_TARGETS=+Silmaril.SSA.LocalDivergence.Orbits.Thms
+make check CHECK_TARGETS=+Silmaril.SSA.LocalDivergence.Outcomes.Thms
 git ls-files 'Silmaril/SSA/LocalDivergence/*.lean' 'Silmaril/Proofs/SSA/LocalDivergence/*.lean' |
   sed -e 's/\.lean$//' -e 's|/|.|g' |
   LEAN_NUM_THREADS=1 lake env xargs -I% env SILMARIL_REPLAY_MODULE=% lean tools/compiler-explorer/Replay.lean
 ```
 
-After importing `Orbits.Thms` use `#print axioms SSA.LocalDivergence.divAt` and
+After importing `Outcomes.Thms` use `#print axioms SSA.LocalDivergence.divAt` and
 `#print axioms SSA.LocalDivergence.transfer_divAt`.
