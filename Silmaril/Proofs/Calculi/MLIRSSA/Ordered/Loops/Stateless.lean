@@ -55,7 +55,8 @@ private theorem feedback_iff (body : Code A.pure [a] (.control 2 :: a))
     | refl => exact .refl
     | tail _ h ih => exact ih.tail ((step _ _).2 h)
 
-theorem stateless_iff (c : Code A.pure g b) (env : Env (deterministic (stateless m)) g) (y : Data (deterministic (stateless m)) b) :
+theorem stateless_iff (c : Code A.pure g b) (env : Env (deterministic (stateless m)) g)
+    (y : Data (deterministic (stateless m)) b) :
     Sum.inr (y, ()) ∈ run (deterministic (stateless m)) c env () ↔ Feedback.Block.Exec m c env y := by
   induction c with
   | «yield» w =>

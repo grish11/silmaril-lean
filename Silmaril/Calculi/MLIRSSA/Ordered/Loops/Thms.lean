@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Calculi.MLIRSSA.Ordered.Loops.Deterministic
+public import Silmaril.Calculi.MLIRSSA.Ordered.Loops.Validation
 public import Silmaril.Calculi.SSABridge.Relational.Thms
 import Silmaril.Proofs.Calculi.MLIRSSA.Ordered.Loops.Stateless
 

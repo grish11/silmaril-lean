@@ -43,7 +43,8 @@ def model (n : Nat) (fail : Fin n → Bool) : Ordered.Model (Op n) where
 def body (n : Nat) : Ordered.Block (Op n) [args n] (returns n) :=
   ⟨.prim (.memory .store) (storeArgs n)
     (.prim .latch ((identityPorts (args n)).map fun _ => Origin.output (past := [args n, []]) 0)
-      (.yield ((identityPorts (returns n)).map fun _ => Origin.output (past := [args n, [], returns n]) 2))), trivial⟩
+      (.yield ((identityPorts (returns n)).map fun _ => Origin.output (past := [args n, [], returns n]) 2))),
+    trivial⟩
 
 /-- Discard the final carry. The updated buffer is still observable. -/
 def code (n : Nat) : Code (Op n) [args n] [] :=

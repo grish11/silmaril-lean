@@ -14,7 +14,7 @@ open SSA.TypeModel (Reach rel)
 variable {V : Type} {D : Dialect.{0,0} V PUnit} (M : Model D)
   {g : Scope V} {a b : Row V} {Γ : SSA.Ctx (sig D)}
 
-private theorem continue_eq (v : Program D g a Γ)
+theorem continue_eq (v : Program D g a Γ)
     (k : Program D (g ++ [a]) b (packet a :: frame g :: Γ))
     (d : (interpretation M).ctx Γ) (env : Env M g) (s : M.State) :
     (interpretation M).interp (continueWith v k) (d, (env, s)) =
@@ -55,7 +55,7 @@ theorem loopBody_eq (t : Program D [a] (.control 2 :: a) (packet a :: Γ))
   erw [rel.pure_bind_pure, rel.pure_bind]
   rfl
 
-private theorem iterate_eq (w : Operands g a)
+theorem iterate_eq (w : Operands g a)
     (t : Program D [a] (.control 2 :: a) (packet a :: frame g :: Γ))
     (d : (interpretation M).ctx Γ) (env : Env M g) (s : M.State) :
     (interpretation M).interp (iterate w t) (d, (env, s)) =
@@ -96,7 +96,8 @@ theorem compile_correct (c : Code D g b)
   | @feedback g a b w body k hb hk =>
     erw [compile, continue_eq, run, iterate_eq]
     refine congrArg₂ sequence ?_ (funext fun r => hk _ _ _)
-    have eq : (fun p => (interpretation M).interp (loopBody (Γ := frame g :: Γ) (compile body)) ((d, (env, s)), p)) =
+    have eq : (fun p => (interpretation M).interp (loopBody (Γ := frame g :: Γ) (compile body))
+          ((d, (env, s)), p)) =
         activation M (run M body) := by
       funext p
       erw [loopBody_eq, hb]
