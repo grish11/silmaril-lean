@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.RuleCorrespondence.Choice
 public import Silmaril.SSA.RuleCorrespondence.Continuation
+public import Silmaril.SSA.RuleCorrespondence.Designs
 public import Silmaril.SSA.RuleCorrespondence.Grades
 public import Silmaril.SSA.RuleCorrespondence.Inversion
 public import Silmaril.SSA.RuleCorrespondence.Labels
