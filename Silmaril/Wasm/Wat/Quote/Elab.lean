@@ -23,8 +23,9 @@ namespace Silmaril.Wasm.Wat.Quote
 
 open Lean
 
-/-- Quote the module returned by `Tools.Parse.textModule`. Its errors have no inner span,
-so the diagnostic points at the entire literal. Raw multiline strings work verbatim. -/
+/-- Quote the raw Core module returned by `Tools.Parse.textModule`. Check it separately
+with `Validation.validate?`. Parse errors have no inner span, so the diagnostic points
+at the entire literal. Raw multiline strings work verbatim. -/
 elab "wat% " src:term:max : term => withRef src do
   let some source := src.raw.isStrLit?
     | throwError "wat%: expected a string literal. For dynamic input use Tools.Parse.textModule."
