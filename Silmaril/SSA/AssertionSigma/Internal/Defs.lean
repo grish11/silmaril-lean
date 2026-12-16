@@ -77,4 +77,9 @@ theorem sat_restrict (q : U ⟶ D.power A) {i k : C} (f : k ⟶ i) {v x} (h : Sa
     Sat q (U.map f.op v) (A.map f.op x) :=
   (D.contextual A U q).restrict f h
 
+/-- An observable relation on A and B, acting on all parameterized tests. -/
+def IsKernel (t : D.power B ⟶ D.power A) (k : B ⟶ D.power A) : Prop :=
+  ∀ ⦃U : PSh C⦄ (q : U ⟶ D.power B) (i : C) (u : U.obj (op i)) x,
+    Sat (q ≫ t) u x ↔ ∃ y, Sat k y x ∧ Sat q u y
+
 end Silmaril.SSA.AssertionSigma.Dominance
