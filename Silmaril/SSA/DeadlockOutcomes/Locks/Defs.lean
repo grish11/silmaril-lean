@@ -49,4 +49,18 @@ def results {W : Type u} [NomSepAlg 𝔸 W] (swap : Bool) (w : W) :
     Set (Outcome (Res 𝔸 (PUnit.{u+1} × W))) :=
   {a | a = .exit (Res.mk ∅ (PUnit.unit, w)) ∨ (swap = true ∧ a = .deadlock)}
 
+def names (ℓ m : 𝔸) (k : Bool) : 𝔸 := if k then m else ℓ
+
+/-- Fork the two scripts. The parent does not use the handle. -/
+noncomputable def launch (ℓ m : 𝔸) (swap : Bool) : Tree (thrSig 𝔸 S).R PUnit :=
+  Tree.node ⟨.inr .fork, PUnit.unit⟩ fun r =>
+    match r with
+    | .inl _ => code (names ℓ m) false (script false)
+    | .inr _ => code (names ℓ m) true (script swap)
+
+/-- Closed scheduler input with no auxiliary threads, locks, or names supplied. -/
+noncomputable def program (swap : Bool) : Tree (thrSig 𝔸 S).R PUnit :=
+  Tree.node ⟨.inr .newlock, PUnit.unit⟩ fun ℓ =>
+    Tree.node ⟨.inr .newlock, PUnit.unit⟩ fun m => launch ℓ m swap
+
 end SSA.DeadlockOutcomes.Locks
