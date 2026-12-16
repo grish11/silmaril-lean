@@ -5,6 +5,7 @@ import Silmaril.Proofs.SSA.FairPools.Spin.Labels
 import Silmaril.Proofs.SSA.FairPools.Spin.Progress
 import Silmaril.Proofs.SSA.FairPools.Spin.Examples
 import Silmaril.Proofs.SSA.FairPools.Spin.Offers
+import Silmaril.Proofs.SSA.FairPools.Spin.Cycle
 
 /-!
 # Fairness and starvation in Neel Krishnaswami's concurrent SSA
