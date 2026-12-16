@@ -61,16 +61,14 @@ def times (U V : Bool → Prop) : Bool → Prop
   | false => U false ∧ V false
   | true => (U true ∧ V false) ∨ (U false ∧ V true)
 
-def tag (b : Bool) : Predicate B [.inr .ghost] → Color
-  | .entry => if b then .second else .first
-  | .exit => .bad
+def entryColor (b : Bool) : Color := if b then .second else .first
 
 def holds {Δ : List B.lang.Kind} (γ : Env b Δ) : Form B.lang Δ → Bool → Prop
   | .bot | .cell .. => fun _ => False
   | .top => fun _ => True
   | .emp => fun w => w = false
   | .eq e f => fun w => w = true → term γ e = term γ f
-  | .atom .entry g => fun w => w = true ∧ term γ (g .here) = tag (B := B) b .entry
+  | .atom .entry g => fun w => w = true ∧ term γ (g .here) = entryColor b
   | .atom .exit g => fun w => w = true ∧ term γ (g .here) = .bad
   | .bin .and U V => fun w => holds γ U w ∧ holds γ V w
   | .bin .or U V => fun w => holds γ U w ∨ holds γ V w

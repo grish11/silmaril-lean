@@ -55,7 +55,7 @@ variable {ρ : Names B.lang [] Δ} {Q : Label B.lang Δ (.arr .unit)} {U : Form 
 
 /-- The input consumes the full resource. Any frame must then pass
 at empty, hence also at the bad ghost. This would type the suffix
-on an impossible postcondition in the test. -/
+on an input the second instruction cannot accept. -/
 private theorem incompatible_step (h : step E Δ ρ U Q) (γ : Env false Δ) (δ : Env true Δ) :
     ¬ holds δ U true := by
   obtain ⟨e, F, rfl, k⟩ := h
