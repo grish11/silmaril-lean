@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Vault
+public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Transfer
 public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Unmarked
 public import Silmaril.Proofs.SSA.RestrictiveExits.Cycles.Rules
 
@@ -14,6 +14,7 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {l k m : sig.LTy} {p : sig.CTy}
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
+variable {eager : Bool}
 
 def arrive (L : LTyR (T).parts Γ l) (γ : (I).env Γ) (z : Owned 𝔸) (e : (I).lab l) (s : State 𝔸) :=
   s.1.Knows e ∧ At γ z (L.at γ e) s
@@ -24,11 +25,11 @@ def Valid (L : LTyR (T).parts Γ l) (γ : (I).env Γ) (z : Owned 𝔸) (a b : Pr
 def Equal (L : LTyR (T).parts Γ l) (γ : (I).env Γ) (z : Owned 𝔸) (s : State 𝔸)
     (f g : Cmd 𝔸 ((I).lab l)) := Safe (arrive L γ z) s f ∧ f s = g s
 
-def Holds : CJudg T (eff 𝔸) → Prop
-  | .reg μ L u P ε => ∀ γ z s, At γ z (P.sat γ) s → Valid L γ z (total μ) ε.ro s (test u γ ())
-  | .lab μ L u M => ∀ γ z x s, arrive M γ z x s → Valid L γ z (total μ) (promise M x) s (test u γ x)
-  | .eqReg b L u v P => b = false → ∀ γ z s, At γ z (P.sat γ) s → Equal L γ z s (test u γ ()) (test v γ ())
-  | .eqLab b L u v M => b = false → ∀ γ z x s, arrive M γ z x s → Equal L γ z s (test u γ x) (test v γ x)
+def Holds (eager : Bool) : CJudg T (eff 𝔸) → Prop
+  | .reg μ L u P ε => ∀ γ z s, At γ z (P.sat γ) s → Valid L γ z (total μ) ε.ro s (test eager u γ ())
+  | .lab μ L u M => ∀ γ z x s, arrive M γ z x s → Valid L γ z (total μ) (promise M x) s (test eager u γ x)
+  | .eqReg b L u v P => b = false → ∀ γ z s, At γ z (P.sat γ) s → Equal L γ z s (test eager u γ ()) (test eager v γ ())
+  | .eqLab b L u v M => b = false → ∀ γ z x s, arrive M γ z x s → Equal L γ z s (test eager u γ x) (test eager v γ x)
 
 variable {γ : (model 𝔸).env Γ} {z : Owned 𝔸} {s t : State 𝔸} {A : sig.Ty}
   {P Q : Set (Owned 𝔸)} {L N : LTyR (thr 𝔸).parts Γ l} {K : LTyR (thr 𝔸).parts Γ k}
@@ -140,19 +141,19 @@ def Framed (F : CAssn T Γ) (γ : (I).env Γ) (z z' : Owned 𝔸) :=
 
 theorem At.unframe {U : Set (Owned 𝔸)} (h : At γ z (star U (F.sat γ)) s) :
     ∃ z', Framed F γ z z' ∧ At γ z' U s := by
-  obtain ⟨u, ⟨o, v, m, n⟩, a⟩ := h
-  obtain ⟨w, ⟨e, i, y, p, j⟩, k⟩ := a.unframe
+  obtain ⟨u, ⟨v, m, n⟩, a⟩ := h
+  obtain ⟨w, ⟨e, _, y, p, j⟩, k⟩ := a.unframe
   obtain ⟨r, g, l⟩ := join_assoc' j n
-  exact ⟨r, ⟨y, p, g⟩, w, ⟨i.trans o, v, e.symm ▸ m, l⟩, k⟩
+  exact ⟨r, ⟨y, p, g⟩, w, ⟨v, e.symm ▸ m, l⟩, k⟩
 
 theorem Framed.restore {z'} (i : Framed F γ z z') (h : arrive L γ z' x s) :
     arrive (L.star F) γ z x s := by
   obtain ⟨y, p, j⟩ := i
-  obtain ⟨w, ⟨o, v, m, n⟩, k⟩ := h.to_here
+  obtain ⟨w, ⟨v, m, n⟩, k⟩ := h.to_here
   obtain ⟨r, g, l⟩ := join_assoc j n
   let u := {w with frame := r}
   have e : HeapTest.Framed F γ u w := ⟨rfl, rfl, y, p, l⟩
-  exact arrive.of_here (u := u) ⟨o, v, m, g⟩ (e.restore k)
+  exact arrive.of_here (u := u) ⟨v, m, g⟩ (e.restore k)
 
 theorem arrive.unframe (h : arrive (L.star F) γ z x s) :
     ∃ z', Framed F γ z z' ∧ arrive L γ z' x s := by
@@ -173,9 +174,9 @@ theorem Valid.then_ (h : Valid L γ z a b s f) (δ : Fx) : Valid (L.seq δ) γ z
 box (including the reserve) can be reused even for an intersection of exits. -/
 theorem readonly {r : CTm T Γ l .reg} {u : Box 𝔸}
     (j : Covers z u) (h : HeapTest.Valid L γ u a b s (HeapTest.test r γ ())) (hb : b) :
-    Valid L γ z a b s (test r γ ()) := by
+    Valid L γ z a b s (test eager r γ ()) := by
   obtain ⟨v, e, n⟩ := h.read hb
-  have eq : Same s (HeapTest.test r γ ()) (test r γ ()) := by
+  have eq : Same s (HeapTest.test r γ ()) (test eager r γ ()) := by
     intro t i
     apply preserved
     rw [e t i]

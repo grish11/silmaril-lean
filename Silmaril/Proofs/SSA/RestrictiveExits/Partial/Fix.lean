@@ -12,26 +12,27 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {l k m : sig.LTy} {p : sig.CTy}
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
+variable {eager : Bool}
 
 variable {L : LTyR (thr 𝔸).parts Γ l} {K : LTyR (thr 𝔸).parts Γ k} {M : LTyR (thr 𝔸).parts Γ m}
   {s s' : CTm (thr 𝔸) Γ l (.lab k)} {t t' : CTm (thr 𝔸) Γ (.prod k m) (.lab m)}
 
-theorem fix_type (hs : Holds (.lab .part L s K)) (ht : Holds (.lab .part (.prod K M) t M)) :
-    Holds (.lab .part L (.fix s t) M) := by
+theorem fix_type (hs : Holds eager (.lab .part L s K)) (ht : Holds eager (.lab .part (.prod K M) t M)) :
+    Holds eager (.lab .part L (.fix s t) M) := by
   intro γ z x v p
   have h := ht γ z
   unfold Valid at h
   rw [arrive_prod, promise_prod] at h
   exact Good.seq (loop_good h p) (hs γ z)
 
-theorem fix_equal {b : Bool} (hs : Holds (.eqLab b L s s' K)) (ht : Holds (.eqLab b (.prod K M) t t' M)) :
-    Holds (.eqLab b L (.fix s t) (.fix s' t') M) := by
+theorem fix_equal {b : Bool} (hs : Holds eager (.eqLab b L s s' K)) (ht : Holds eager (.eqLab b (.prod K M) t t' M)) :
+    Holds eager (.eqLab b L (.fix s t) (.fix s' t') M) := by
   intro i γ z x v p
   have h := ht i γ z
   unfold Equal at h
   rw [arrive_prod] at h
   have safe := fun a u p => (h a u p).1
-  have j : Equal K γ z v (loop (test t γ) x) (loop (test t' γ) x) :=
+  have j : Equal K γ z v (loop (test eager t γ) x) (loop (test eager t' γ) x) :=
     ⟨loop_safe safe p, loop_eq safe (fun a u p => (h a u p).2) p⟩
   exact j.bind (hs i γ z)
 
@@ -51,9 +52,9 @@ theorem arrive.pack (h : arrive N (γ, n) z x v) : arrive N.ex γ z x v := by
   rw [LTyR.at_ex]
   exact fun _ a => ⟨n, a⟩
 
-theorem fix_total (wf : WellFounded ρ) (hs : Holds (.lab .tot L s K))
-    (ht : Holds (.lab .tot (.prod K.wk (N.lower ρ eqv)) t.wk N)) :
-    Holds (.lab .tot L (.fix s t) N.ex) := by
+theorem fix_total (wf : WellFounded ρ) (hs : Holds eager (.lab .tot L s K))
+    (ht : Holds eager (.lab .tot (.prod K.wk (N.lower ρ eqv)) t.wk N)) :
+    Holds eager (.lab .tot L (.fix s t) N.ex) := by
   intro γ z x v p
   obtain ⟨n, h⟩ := p.ex
   clear p
@@ -78,9 +79,9 @@ theorem fix_total (wf : WellFounded ρ) (hs : Holds (.lab .tot L s K))
       exact ih m j y u k
 
 theorem fix_unique {b : Bool} {r : CTm T Γ l (.lab m)} (wf : WellFounded ρ)
-    (ht : Holds (.lab .part (.prod K.wk (N.lower ρ eqv)) t.wk N))
-    (hr : Holds (.eqLab b L r (t.ssubst (.pair s r)) N.ex)) :
-    Holds (.eqLab b L r (.fix s t) N.ex) := by
+    (ht : Holds eager (.lab .part (.prod K.wk (N.lower ρ eqv)) t.wk N))
+    (hr : Holds eager (.eqLab b L r (t.ssubst (.pair s r)) N.ex)) :
+    Holds eager (.eqLab b L r (.fix s t) N.ex) := by
   intro flag γ z x v p
   refine ⟨(hr flag γ z x v p).1, ?_⟩
   obtain ⟨n, h⟩ := p.ex

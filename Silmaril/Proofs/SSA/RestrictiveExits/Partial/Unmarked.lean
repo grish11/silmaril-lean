@@ -12,10 +12,11 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {l k m : sig.LTy} {p : sig.CTy}
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
+variable {eager : Bool}
 
 variable {X Y : Type}
 
-/-- When the old test does not signal, the new test preserves the entire answer. -/
+/-- When the old test eager does not signal, the new test eager preserves the entire answer. -/
 def Preserved (f g : Cmd 𝔸 X) := ∀ s, ¬ (f s).mark → f s = g s
 
 omit [Infinite 𝔸] in
@@ -50,7 +51,7 @@ theorem Preserved.loop {f g : X → Cmd 𝔸 (Y ⊕ X)} (i : ∀ x, Preserved (f
     exact i _ _ (fun m => k (.inl m))
 
 theorem preserved (t : CTm T Γ l p) (γ : (I).env Γ) (x : Input 𝔸 p) :
-    Preserved (HeapTest.test t γ x) (test t γ x) := by
+    Preserved (HeapTest.test t γ x) (test eager t γ x) := by
   induction t <;> simp only [test, HeapTest.test]
   case fix s t hs ht => exact (Preserved.loop (ht γ) x).seq (hs γ)
   case slet t u ht hu => exact (hu γ x).seq (ht γ)
