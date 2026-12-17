@@ -65,4 +65,17 @@ def Exposed (keys : Set (Slot A)) (w : A) (T : Tbl A (Heap A) F) (g : Part A (He
   (∃ a Q r, T.lk.val a = some (Q, .free r) ∧ Slot.lock a ∉ keys ∧ a ∈ g.2.2.1.dom ∧ w ∈ supp r) ∨
   (∃ a Q r, T.th.val a = some (Q, .stopped r) ∧ Slot.ent a ∉ keys ∧ a ∈ g.2.1.dom ∧ w ∈ supp r)
 
+/-- A local obligation only on observer moves in the displayed history.
+The second observer may substitute heap values, including values it deposits.
+No condition here mentions coverage, selected steps, or the final read. -/
+def Outside (sem : F → Set (Part A (Heap A) F)) (w : A) (keys : Set (Slot A))
+    (S : ActSig) {E : Env A (Heap A) F X} (H : Env A (Heap A) F X) (f : E.Q → H.Q)
+    (e : Event E) : Prop :=
+  ∀ (σ τ : Cfg A S (Heap A) F X) U N,
+    Patch sem w keys σ.toTbl U → E.move e.src e.made N e.label e.mark e.dst →
+    Move sem σ (E.part e.src) e.label τ (E.part e.dst) →
+    ∃ l V, H.move (f e.src) e.made N l e.mark (f e.dst) ∧
+      Move sem (σ.withTbl U) (H.part (f e.src)) l (τ.withTbl V) (H.part (f e.dst)) ∧
+      Patch sem w keys τ.toTbl V ∧ SameLayout (E.part e.dst) (H.part (f e.dst)) ∧ w ∉ deposited l
+
 end SSA.Pool.RoundNames.Receipt
