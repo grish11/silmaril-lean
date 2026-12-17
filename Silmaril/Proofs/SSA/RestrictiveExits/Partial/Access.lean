@@ -13,10 +13,6 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
-local notation "W" => Heap 𝔸
-local notation "K" => Tok 𝔸 (ThrModel.Fml (thr 𝔸))
-local notation "V" => Owned 𝔸
-local notation "Rsrc" => Part 𝔸 W (ThrModel.Fml (thr 𝔸))
 
 local infixl:70 " ⋆ " => SepAlg.star
 variable {Γ : Ctx sig} {γ : (model 𝔸).env Γ} {f : Owned 𝔸} {s : State 𝔸}
@@ -37,17 +33,17 @@ private theorem plusObs (b : Bool) :
 private theorem ready :
     (((Ref.obsA T Γ m O).star (lockA q hp hl v R)).star F).sat γ ⋆ {f} =
       {share ((I).val v γ) ⟨q, false, R.at γ, hp, hl⟩ (.obs m O)} ⋆
-        (due (.lock true) (R.at γ) ⋆ (F.sat γ ⋆ {f})) := by
+        (contents (.lock true) (R.at γ) ⋆ (F.sat γ ⋆ {f})) := by
   change ((Ref.obsA T Γ m O).star (cellA q hp hl false v R)).sat γ ⋆ _ ⋆ _ = _
-  rw [plusObs, due, show {emp} ⋆ (F.sat γ ⋆ {f}) = (F.sat γ ⋆ {f}) ⋆ {emp} by ac_rfl, zero]
+  rw [plusObs, contents, show {emp} ⋆ (F.sat γ ⋆ {f}) = (F.sat γ ⋆ {f}) ⋆ {emp} by ac_rfl, zero]
   ac_rfl
 
 private theorem busy :
     ((((Ref.obsA T Γ m O).star R.assn).star (heldA q hp hl v R)).star F).sat γ ⋆ {f} =
       {share ((I).val v γ) ⟨q, true, R.at γ, hp, hl⟩ (.obs m O)} ⋆
-        (due (.lock false) (R.at γ) ⋆ (F.sat γ ⋆ {f})) := by
+        (contents (.lock false) (R.at γ) ⋆ (F.sat γ ⋆ {f})) := by
   rw [Std.star_right_comm (Ref.obsA ..)]
-  change ((Ref.obsA T Γ m O).star (cellA q hp hl true v R)).sat γ ⋆ due (.lock false) (R.at γ) ⋆ _ ⋆ _ = _
+  change ((Ref.obsA T Γ m O).star (cellA q hp hl true v R)).sat γ ⋆ contents (.lock false) (R.at γ) ⋆ _ ⋆ _ = _
   rw [plusObs]
   ac_rfl
 

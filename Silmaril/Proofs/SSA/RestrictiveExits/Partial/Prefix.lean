@@ -107,7 +107,7 @@ theorem new (h : At γ z (P.sat γ) s) :
   exact prefix_of_box i (HeapTest.new j)
 
 theorem lock_set (v : Tm sig .pure Γ (.base .lck)) (U : FmlIn T Γ) :
-    (lockA 1 one_pos (le_refl 1) v U).sat γ = {ticket (.lock false) ((I).val v γ) (U.at γ)} := by
+    (lockA 1 one_pos (le_refl 1) v U).sat γ = {token (.lock false) ((I).val v γ) (U.at γ)} := by
   ext w
   exact ⟨fun h => Prod.ext h.1 h.2, fun h => by cases h; exact ⟨rfl, rfl⟩⟩
 

@@ -16,7 +16,7 @@ variable {eager : Bool}
 
 variable {X Y : Type}
 
-/-- When the old test eager does not signal, the new test eager preserves the entire answer. -/
+/-- When the old test does not signal, either new test preserves the entire answer. -/
 def Preserved (f g : Cmd 𝔸 X) := ∀ s, ¬ (f s).mark → f s = g s
 
 omit [Infinite 𝔸] in

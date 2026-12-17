@@ -31,6 +31,29 @@ example : LEqv (suspend Scheduler.one) (suspend Scheduler.two) ∧
   ⟨.lam_congr Scheduler.dead_entry.wk, suspend_type (Scheduler.both U).1,
     suspend_type (Scheduler.both U).2, separate_lab (w := SepAlg.emp) rfl .none⟩
 
+-- Both cancellation laws for forks may be present.
+private abbrev serial := Outer.Der (specs ℕ) (eff ℕ) (ax ℕ) withoutForkMotion
+
+example : ¬ serial (.eqReg true .top (Scheduler.one.emb T) (Scheduler.two.emb T) U) :=
+  serial_separate (w := SepAlg.emp) (o := .none) rfl
+
+example : ¬ serial (.eqLab true .top ((suspend Scheduler.one).emb T) ((suspend Scheduler.two).emb T) K) :=
+  serial_separate_lab (w := SepAlg.emp) (o := .none) rfl .none
+
+-- A real obligation as well as a nonempty heap is allowed.
+example {A : Outer.Law → Prop}
+    (d : Outer.Der (specs ℕ) (eff ℕ) (ax ℕ) A
+      (.eqReg true .top (Scheduler.one.emb T) (Scheduler.two.emb T) .top)) :
+    (A .forkJoin ∨ A .forkFirst) ∧ (A .forkFork ∨ A .forkPast) :=
+  needs_both (w := Heap.single 0 (.num 1)) (o := .obs ⊤ ∅) trivial d
+
+private abbrev motion : CJudg T (eff ℕ) := .eqReg true Outer.Witness.target
+  (spawnTwo ℕ Scheduler.one Scheduler.two) (spawnTwo ℕ Scheduler.two Scheduler.one) U
+
+example : D motion ∧ ¬ serial motion := by
+  obtain ⟨d, h⟩ := exchange_children (N := ℕ) (A := fun c => c = .forkFork) rfl
+  exact ⟨d.pinned, h⟩
+
 -- The correspondence holds in the full calculus.
 example : D (.eqLab true .top ((suspend Scheduler.one).emb T) ((suspend Scheduler.two).emb T) K) ↔
     D (.eqReg true .top (Scheduler.one.emb T) (Scheduler.two.emb T) U) :=
@@ -44,3 +67,6 @@ example : ¬ LabelS8 ℕ false :=
 #print axioms Silmaril.SSA.RestrictiveExits.Partial.region_iff_label
 #print axioms Silmaril.SSA.RestrictiveExits.Partial.needs_fork
 #print axioms Silmaril.SSA.RestrictiveExits.Partial.separate_lab
+#print axioms Silmaril.SSA.RestrictiveExits.Partial.needs_both
+#print axioms Silmaril.SSA.RestrictiveExits.Partial.label_needs_both
+#print axioms Silmaril.SSA.RestrictiveExits.Partial.exchange_children

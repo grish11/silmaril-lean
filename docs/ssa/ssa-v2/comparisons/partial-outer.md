@@ -1,10 +1,18 @@
-# S8 · A partial comparison requires fork serialization
+# S8 · Removing a dead entry needs two kinds of fork law
 
-**Even with both lock cancellations and all eleven exchanges, deleting a
-dead scheduler entry can fail at a common partial type.** This holds for
-regions and labels on an ordinary heap, including the empty heap. In the
-full outer calculus a proof of this example must use `forkJoin` or
-`forkFirst`. **Whether it has such a proof remains open here.**
+**No single outer law suffices to remove a dead entry from a partially
+typed scheduler on the standard heap.** For both regions and labels,
+a derivation of this example requires at least one law from each row.
+
+| Required in the selection | What it does |
+| --- | --- |
+| `forkJoin` or `forkFirst` | Serializes a child into the parent. |
+| `forkFork` or `forkPast` | Moves a fork across another fork or a local computation. |
+
+The other eleven outer laws and every inner rule can be present in
+either case. **Whether the two kinds of law together suffice remains
+open.** This is a question about derivations. The two real schedulers
+have the same executions.
 
 [Neel Krishnaswami][notice] wrote *ssa-v2* and its calculi. See revision
 `80df7eaef18731316a51ccf036a32b6eb662b033`,
@@ -12,7 +20,7 @@ full outer calculus a proof of this example must use `forkJoin` or
 and `notes/concurrent/theorems.md` §6.1. He poses the multi-step case
 as a question. The original threaded rules in `lean/SSA/Conc/{Embed,Rules,EqLaw}.lean`
 give single-axiom lifting except pure uniformity. The label reduction
-and the test through lock creation below are new Silmaril proofs.
+and the two tests below are new Silmaril proofs.
 
 ## Exact scope
 
@@ -27,7 +35,9 @@ already known. The issue is derivability of the equations.
 | `suspend_type`, `suspend_iff` | In unrestricted `CDer`, unit abstraction preserves the mode and grade of a region. Given two partial typings, it preserves and reflects their equation at either flag and every incoming label grade. |
 | `region_iff_label`, `label_iff` | Unrestricted partial region S8, label S8 with identical promises, and `Uniform.LoopS8` are equivalent. For regions, `Uniform.heap_common_grade` even allows both premises to use `Fx.none`. |
 | `separate`, `separate_lab` | Negative outer tests with all inner rules, and all outer schemas except the two that serialize a fork. The precondition need only admit one heap with empty tokens and no obligation. |
-| `needs_fork` | Any selection deriving the region comparison on this input includes at least one of the two fork schemas. |
+| `serial_separate`, `serial_separate_lab` | With both serializations and both lock cancellations, omit only `forkFork` and `forkPast`. |
+| `needs_both`, `label_needs_both` | Both necessary conditions above. The precondition must admit one heap with empty tokens and **any** obligation. The label grade is arbitrary. `needs_fork` specializes the first condition. |
+| `spawnTwo`, `exchange_children` | Exchanging two non-returning children gives a full-calculus equation outside the second selection. |
 
 The [scheduler][inner] consults choice and jumps back to the same unit
 entry. The second layout adds an unreachable entry. Pure uniformity
@@ -37,29 +47,38 @@ same arrow. Applying a suspended label to unit and using arrow β
 recovers the original region. The labels need no additional assumption
 on the precondition or stoup.
 
-## How the test survives lock cancellation
+## Two tests on the same syntax
 
 The [earlier test][exchanges] distinguishes recurrent scheduler events
 on a singleton feedback carrier from those on a sum. It signals
 immediately at every thread node, so creating and destroying a fresh
-lock invalidates the test. The [new interpretation][proofs] generates
-a fresh name at creation and continues unchanged at destruction.
+lock invalidates the test. The [new proofs][proofs] retain the same
+feedback but give a common interpretation to all the lock operations.
 
-* `Vault.add` stores the invariant as part of the frame while the
-  caller owns the full token. `Vault.remove` can retrieve any whole
-  lock, even out of creation order. Deposits can contain other tokens.
-  `At.deposit` and `At.redeem` establish both changes of ownership.
-* `preserved` proves agreement with the previous test whenever that
-  test has no mark. Read-only code therefore retains its original
-  resource witness, including for the read-only invariant rule.
-* `rules` checks all typings and inner equations. `sound` checks the
-  [selected outer calculus][selection], including contextual equations,
-  transitivity and well-founded uniqueness. A fresh lock followed by
-  destruction is invisible. Whole-lock acquire/release needs an
-  obligation token, which these inputs and deposits never carry.
-* Fork still signals immediately. This explains the two exclusions.
-  No cancellation equation is assumed for a loop, and the test
-  distinguishes proofs, without distinguishing the real executions.
+* `Reserve` stores each free lock’s invariant, a private cell with
+  each lock’s held bit, and each completed child’s postcondition.
+  Only the test heap contains the extra cells. Deposits can contain
+  tokens and can be withdrawn in any order. `Accounted.flip` updates
+  the held bit using a possibly fractional share. Trying a held lock
+  signals. Two acquisitions commute and whole-lock cancellation
+  restores both the bit and the invariant.
+* `preserved` proves agreement wherever the earlier test has no
+  mark. In particular, read-only code retains its resource witness.
+  `rules` validates every original typing and inner equation. `sound`
+  handles the [selected outer calculus][selection], including
+  transitivity, congruence under loops and well-founded uniqueness.
+* The first test signals immediately at a fork. This validates all
+  eleven exchanges. The second runs the child first. `child` and
+  `parent` switch obligation tokens while preserving the physical
+  frame. Joining redeems the child’s deposit. Both serialization
+  laws now hold because unused fresh handle names can be hidden.
+
+The second test **cannot** model arbitrary exchange. In
+`exchange_children` each child runs one of the two schedulers with
+no possible return. The eager test therefore sees only the first
+child’s mark. The real `forkFork` equation exchanges them at `emp`
+with no other outer law. This proves strictness for a threaded
+equation, without settling the comparison of the two real layouts.
 
 The [base fix-ignores derivation][reset] concerns M9 and uses
 `Ref.Der.fixSim`. It answers a different question about a reset on a

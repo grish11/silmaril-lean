@@ -1,10 +1,11 @@
 module
 
 public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Rules
+public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Atomic
 public import Silmaril.SSA.RestrictiveExits.Partial.Defs
 public import Silmaril.SSA.RestrictiveExits.Outer.Thms
 
-/-! Outer structural steps and the thirteen laws including both lock cancellations. -/
+/-! Outer structural steps and the two selections of thirteen laws. -/
 
 @[expose] public section
 noncomputable section
@@ -14,18 +15,19 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {l k m : sig.LTy} {p : sig.CTy}
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
+variable {eager : Bool}
 
 open Silmaril.SSA.RestrictiveExits.Outer Silmaril.SSA.RestrictiveExits.Partial
 
-def Both (j : CJudg T (eff 𝔸)) :=
-  CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) j ∧ Holds (inner j)
+def Both (eager : Bool) (j : CJudg T (eff 𝔸)) :=
+  CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) j ∧ Holds eager (inner j)
 
-private theorem original {j : CJudg T (eff 𝔸)} (h : Both j) : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) j := h.1
+private theorem original {j : CJudg T (eff 𝔸)} (h : Both eager j) : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) j := h.1
 
 -- Adapt the equational closure cases of HeapTest.rules. For rules whose
 -- premises are ordinary typings or inner equations, reuse it directly.
 theorem step {c : CRule} {j : CJudg T (eff 𝔸)} (ne : c ≠ .law)
-    (d : CStep (specs 𝔸) (eff 𝔸) (ax 𝔸) Both c j) : Holds (inner j) := by
+    (d : CStep (specs 𝔸) (eff 𝔸) (ax 𝔸) (Both eager) c j) : Holds eager (inner j) := by
   cases d with
   | law => exact (ne rfl).elim
   | symmReg ih => exact fun b γ z s h => (ih.2 b γ z s h).symm
@@ -80,9 +82,12 @@ theorem step {c : CRule} {j : CJudg T (eff 𝔸)} (ne : c ≠ .law)
   | congObserve _ i ih => exact fun b γ _ _ h => (observe (a := False) h (i γ)).cong (fun _ => ih.2 b)
   | congNew ih => exact fun b _ _ _ h => (new (a := False) h).cong (fun _ => ih.2 b)
   | congNewlock _ ih => exact fun b _ _ _ h => (newlock (a := False) h).cong (fun _ => ih.2 b)
-  | congDestroy ih => exact fun b γ z s h => ih.2 b γ z s (destroy h)
-  | congFork | congJoin | congDetach | congAcquire | congRelease =>
-    exact fun _ _ _ _ _ => ⟨fun _ _ _ => False.elim, rfl⟩
+  | congDestroy ih => exact fun _ _ _ _ h => (destroy h).cong ih.2
+  | congAcquire ih => exact fun _ _ _ _ h => (acquire h).cong ih.2
+  | congRelease ih => exact fun _ _ _ _ h => (release h).cong ih.2
+  | congFork _ ih ik => exact fun _ _ _ _ h => fork_cong h ih.2 ik.2
+  | congJoin ih => exact fun b γ z s h => ih.2 b γ z s (joined h)
+  | congDetach i ih => exact fun b γ z s h => ih.2 b γ z s (detached i h)
   | _ =>
     apply rules
     rule_by_tag SSA.Ref.CDer <;> first | assumption | exact original ‹_›
@@ -107,45 +112,60 @@ private theorem followed {X Y : Type} {f : Cmd 𝔸 X} {s : State 𝔸} (h : Has
 variable {L : LTyR (thr 𝔸).parts Γ l} {r s : CTm (thr 𝔸) Γ l .reg} {P : CAssn (thr 𝔸) Γ}
   {ε δ : Fx}
 
--- Most thread exchanges immediately signal on both sides. In fork-past
--- only one side starts with a fork. The total premise on the other side
--- supplies either a mark already or a finite path to the fork.
-theorem exchange (d : LawOn (eff 𝔸) (ax 𝔸) (CDer (specs 𝔸) (eff 𝔸) (ax 𝔸)) withoutForkCancellation true L r s P)
+def allowed : Bool → Law → Prop
+  | true => withoutForkMotion
+  | false => withoutForkCancellation
+
+theorem exchange (d : LawOn (eff 𝔸) (ax 𝔸) (CDer (specs 𝔸) (eff 𝔸) (ax 𝔸)) (allowed eager) true L r s P)
     (dr : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) (.reg .part L r P ε))
     (ds : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) (.reg .part L s P δ)) :
-    Holds (.eqReg false L r s P) := by
+    Holds eager (.eqReg false L r s P) := by
   cases d with
-  | forkJoin h => exact (h.1 rfl).elim
-  | forkFirst h => exact (h.2 rfl).elim
+  | forkJoin i =>
+    cases eager
+    · exact (i.1 rfl).elim
+    · intro _ γ z u h
+      refine (rules (eager := true) dr γ z u h).equal ?_
+      simp only [test, ↓reduceIte, test_wk (𝔸 := 𝔸), skipNew, test_wait]
+  | forkFirst i =>
+    cases eager
+    · exact (i.2 rfl).elim
+    · intro _ γ z u h
+      refine (rules (eager := true) dr γ z u h).equal ?_
+      simp only [test, ↓reduceIte, test_wk (𝔸 := 𝔸), test_ren, (I).renEnv_lift,
+        (I).renEnv_wk, skipNew, wait_seq]
+      rw [test_wait]
   | newlockDestroy =>
-    intro _ γ z s h
-    refine (rules dr γ z s h).equal ?_
-    simp only [test, test_wk (𝔸 := 𝔸), skipNew, test_wait]
-  | acquireRelease =>
-    rintro _ γ z s ⟨w, ⟨e, _⟩, _, _, _, ⟨_, _, ⟨_, _, a, _, p⟩, _, q⟩, r⟩
-    have left {u v w : Obs} (h : Join u v w) (n : w = .none) : u = .none :=
-      h.elim (fun j => j.1) (fun j => j.2.symm.trans n)
-    have n := left p.2 (left q.2 (left r.2 e))
-    rw [a.2] at n
-    cases n
-  | detachNewlock =>
-    intro _ γ z s h
-    refine (rules dr γ z s h).equal ?_
-    simp only [test, skipNew, wait_signal]
-  | forkFork | joinJoin | acquireAcquire | detachFork | detachJoin | detachDetach
-  | detachAcquire | detachRelease | detachDestroy =>
-    exact fun _ γ z u h => (rules dr γ z u h).equal rfl
-  | forkPast _ _ _ _ _ _ t =>
     intro _ γ z u h
-    obtain ⟨v, i⟩ := unframeRight h
-    exact (rules dr γ z u h).equal (followed ((rules t γ v u i).has trivial)).symm
+    refine (rules (eager := eager) dr γ z u h).equal ?_
+    simp only [test, Std.val_var_z, test_wk (𝔸 := 𝔸)]
+    rw [eraseAlloc _ _ (h.choose_spec.2.heap), test_wait]
+  | acquireRelease =>
+    exact fun _ γ z u h => (rules (eager := eager) dr γ z u h).equal
+      (roundtrip _ _ (test_wait ..) (whole h))
+  | acquireAcquire =>
+    exact fun _ γ z u h => (rules (eager := eager) dr γ z u h).equal (two_locks _ _ _ (test_wait ..))
+  | joinJoin | detachFork | detachJoin | detachDetach | detachNewlock
+  | detachAcquire | detachRelease | detachDestroy =>
+    exact fun _ γ z u h => (rules (eager := eager) dr γ z u h).equal rfl
+  | forkFork i =>
+    cases eager
+    · exact fun _ γ z u h => (rules (eager := false) dr γ z u h).equal rfl
+    · exact (i.1 rfl).elim
+  | forkPast i _ _ _ _ _ t =>
+    cases eager
+    · intro _ γ z u h
+      obtain ⟨v, j⟩ := unframeRight h
+      exact (rules (eager := false) dr γ z u h).equal
+        (followed ((rules (eager := false) t γ v u j).has trivial)).symm
+    · exact (i.2 rfl).elim
   | _ =>
     apply rules
     refine CDer.law' ?_ dr ds
     rule_by_tag SSA.Ref.CLaw <;> assumption
 
 theorem sound {j : CJudg T (eff 𝔸)}
-    (d : Der (specs 𝔸) (eff 𝔸) (ax 𝔸) withoutForkCancellation j) : Holds (inner j) := by
+    (d : Der (specs 𝔸) (eff 𝔸) (ax 𝔸) (allowed eager) j) : Holds eager (inner j) := by
   induction d with
   | base h => exact rules h
   | step n d h ih => exact step n (d.mono (fun i a => ⟨(h i a).pinned, ih i a⟩))

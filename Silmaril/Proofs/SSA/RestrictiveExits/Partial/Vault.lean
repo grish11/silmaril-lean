@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Reserve
 
-/-! Framing the reserve and cashing whole lock or handle tokens. -/
+/-! Framing the reserve and extracting resources at whole lock or handle tokens. -/
 
 @[expose] public section
 noncomputable section
@@ -12,9 +12,7 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
-local notation "K" => Tok 𝔸 (ThrModel.Fml (thr 𝔸))
 local notation "V" => Owned 𝔸
-local notation "Rsrc" => Part 𝔸 (Heap 𝔸) (ThrModel.Fml (thr 𝔸))
 
 local infixl:70 " ⋆ " => SepAlg.star
 
@@ -47,10 +45,10 @@ def Covers (f : V) (z : Box 𝔸) : Prop :=
 def At (γ : (I).env Γ) (f : V) (P : Set V) (s : State 𝔸) :=
   ∃ z, Covers f z ∧ Here γ z P s
 
-def Books (D : World 𝔸) (w : V) (P : Set V) :=
+def Accounted (D : World 𝔸) (w : V) (P : Set V) :=
   D.Knows w ∧ ∃ v, Reserve v w.1.2 ∧ w ∈ P ⋆ {v}
 
-theorem at_iff : At γ f U s ↔ s.1.Knows γ ∧ ∃ w : V, w.1.1 = s.2 ∧ Books s.1 w (U ⋆ {f}) := by
+theorem at_iff : At γ f U s ↔ s.1.Knows γ ∧ ∃ w : V, w.1.1 = s.2 ∧ Accounted s.1 w (U ⋆ {f}) := by
   constructor
   · rintro ⟨z, ⟨v, k, j⟩, h, m, u, i, t⟩
     obtain ⟨g, p, q⟩ := join_assoc' t j
@@ -59,16 +57,16 @@ theorem at_iff : At γ f U s ↔ s.1.Knows γ ∧ ∃ w : V, w.1.1 = s.2 ∧ Boo
     obtain ⟨g, p, q⟩ := join_assoc j t
     exact ⟨⟨tok, obs, g⟩, ⟨_, k, p⟩, h, m, u, i, q⟩
 
-def asset (k : Kind) (a : 𝔸) (R : (T).Fml) : V :=
-  (((cost k a).1.1, (ticket k a R).1.2), .none)
+def reserved (k : Kind) (a : 𝔸) (R : (T).Fml) : V :=
+  (((marker k a).1.1, (token k a R).1.2), .none)
 
-theorem combines (k : Kind) (a : 𝔸) (R : (T).Fml) : Join (cost k a) (ticket k a R) (asset k a R) := by
+theorem combines (k : Kind) (a : 𝔸) (R : (T).Fml) : Join (marker k a) (token k a R) (reserved k a R) := by
   cases k <;> exact ⟨⟨join_emp _, join_comm (join_emp _)⟩, join_emp _⟩
 
 variable {D : World 𝔸}
 
-theorem Books.cash (h : Books D w ({ticket k a R} ⋆ U)) :
-    ∃ y, Join y (asset k a R) w ∧ Books D y (due k R ⋆ U) := by
+theorem Accounted.extract (h : Accounted D w ({token k a R} ⋆ U)) :
+    ∃ y, Join y (reserved k a R) w ∧ Accounted D y (contents k R ⋆ U) := by
   obtain ⟨m, v, g, n⟩ := h
   have b : Backed k a R v w.1.2 := by
     obtain ⟨_, _, ⟨_, _, rfl, _, j⟩, _, i⟩ := n
@@ -78,7 +76,7 @@ theorem Books.cash (h : Books D w ({ticket k a R} ⋆ U)) :
     | lock => exact (g.lock (cell_full_sub t)).2
   obtain ⟨u, x, p, r, q, j, t⟩ := b
   obtain ⟨_, d, rfl, e, l⟩ := q
-  have mix : {ticket k a R} ⋆ U ⋆ {v} = ({d} ⋆ U ⋆ {u}) ⋆ {asset k a R} := by
+  have mix : {token k a R} ⋆ U ⋆ {v} = ({d} ⋆ U ⋆ {u}) ⋆ {reserved k a R} := by
     rw [← united j, ← united l, ← united (combines k a R)]
     ac_rfl
   rw [mix] at n
@@ -86,12 +84,12 @@ theorem Books.cash (h : Books D w ({ticket k a R} ⋆ U)) :
   have eq := join_cancel t a'.1.2
   exact ⟨y, a', known_part a' m, _, eq ▸ r, c, _, ⟨_, z, e, hz, i⟩, rfl, f⟩
 
-theorem Books.issue (h : Books D w (due k R ⋆ U)) {w' : V}
-    (j : Join w (asset k a R) w') (m : D.Knows w') : Books D w' ({ticket k a R} ⋆ U) := by
+theorem Accounted.issue (h : Accounted D w (contents k R ⋆ U)) {w' : V}
+    (j : Join w (reserved k a R) w') (m : D.Knows w') : Accounted D w' ({token k a R} ⋆ U) := by
   obtain ⟨_, v, g, n⟩ := h
-  have l : w' ∈ due k R ⋆ U ⋆ {v} ⋆ {asset k a R} := ⟨w, _, n, rfl, j⟩
-  have mix : due k R ⋆ U ⋆ {v} ⋆ {asset k a R} = ({ticket k a R} ⋆ U) ⋆ ({v} ⋆ fund k a R) := by
-    rw [← united (combines k a R), fund]
+  have l : w' ∈ contents k R ⋆ U ⋆ {v} ⋆ {reserved k a R} := ⟨w, _, n, rfl, j⟩
+  have mix : contents k R ⋆ U ⋆ {v} ⋆ {reserved k a R} = ({token k a R} ⋆ U) ⋆ ({v} ⋆ depositSet k a R) := by
+    rw [← united (combines k a R), depositSet]
     ac_rfl
   rw [mix] at l
   obtain ⟨x, u, t, ⟨_, p, rfl, q, i⟩, e⟩ := l

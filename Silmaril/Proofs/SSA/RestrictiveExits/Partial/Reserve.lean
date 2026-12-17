@@ -10,7 +10,6 @@ namespace SSA.HeapTest.Locks
 open Ref SSA.Std Nom SepAlg
 open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
-local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
 local notation "W" => Heap 𝔸
 local notation "K" => Tok 𝔸 (ThrModel.Fml (thr 𝔸))
@@ -21,41 +20,41 @@ inductive Kind where
   | lock (held : Bool)
   | handle
 
-def ticket (k : Kind) (a : 𝔸) (R : (T).Fml) : V :=
+def token (k : Kind) (a : 𝔸) (R : (T).Fml) : V :=
   match k with
   | .lock b => (cell W a (LCell.full b R), .none)
   | .handle => (hdl W a R, .none)
 
 def flag (b : Bool) : Val 𝔸 := .num b.toNat
 
-def cost (k : Kind) (a : 𝔸) : V :=
+def marker (k : Kind) (a : 𝔸) : V :=
   match k with
   | .lock b => stPart T (Heap.single a (flag b))
   | .handle => emp
 
-def due (k : Kind) (R : (T).Fml) : Set V :=
+def contents (k : Kind) (R : (T).Fml) : Set V :=
   match k with
   | .lock true => {emp}
   | _ => liftP ((T).sem R)
 
-def fund (k : Kind) (a : 𝔸) (R : (T).Fml) : Set V :=
-  star {cost k a} (due k R)
+def depositSet (k : Kind) (a : 𝔸) (R : (T).Fml) : Set V :=
+  star {marker k a} (contents k R)
 
 /-- The reserve owns the flag cell of every lock, the invariant of every
 free lock, and the postcondition of every completed child. -/
 inductive Reserve : V → K → Prop
   | nil : Reserve emp emp
   | add {v v' p : V} {u u' : K} {k : Kind} {a : 𝔸} {R : (T).Fml} :
-      Reserve v u → p ∈ fund k a R → Join v p v' → Join u (ticket k a R).1.2 u' → Reserve v' u'
+      Reserve v u → p ∈ depositSet k a R → Join v p v' → Join u (token k a R).1.2 u' → Reserve v' u'
 
 def Backed (k : Kind) (a : 𝔸) (R : (T).Fml) (v : V) (u : K) :=
-  ∃ v' u' p, Reserve v' u' ∧ p ∈ fund k a R ∧ Join v' p v ∧ Join u' (ticket k a R).1.2 u
+  ∃ v' u' p, Reserve v' u' ∧ p ∈ depositSet k a R ∧ Join v' p v ∧ Join u' (token k a R).1.2 u
 
 variable {v v' p : Owned 𝔸} {u u' : Tok 𝔸 (thr 𝔸).Fml} {k l : Kind} {a b : 𝔸}
   {R S : (thr 𝔸).Fml}
 
-theorem Backed.add (i : Backed k a R v u) (hp : p ∈ fund l b S)
-    (j : Join v p v') (t : Join u (ticket l b S).1.2 u') : Backed k a R v' u' := by
+theorem Backed.add (i : Backed k a R v u) (hp : p ∈ depositSet l b S)
+    (j : Join v p v') (t : Join u (token l b S).1.2 u') : Backed k a R v' u' := by
   obtain ⟨y, z, q, m, n, x, w⟩ := i
   obtain ⟨d, h, f⟩ := join_assoc (join_comm x) j
   obtain ⟨c, g, r⟩ := join_assoc (join_comm w) t
@@ -106,8 +105,8 @@ theorem Reserve.none (h : Reserve v u) : v.2 = .none := by
       cases k with
       | handle => exact hq.2
       | lock s => cases s <;> first | exact hq.2 | exact congrArg Prod.snd hq
-    have costNone : (cost k a).2 = .none := by cases k <;> rfl
+    have markerNone : (marker k a).2 = .none := by cases k <;> rfl
     exact (join_func j.2 (ih.symm ▸ Obs.join_none_left _)).trans
-      ((join_func e.2 (costNone.symm ▸ Obs.join_none_left _)).trans eq)
+      ((join_func e.2 (markerNone.symm ▸ Obs.join_none_left _)).trans eq)
 
 end SSA.HeapTest.Locks

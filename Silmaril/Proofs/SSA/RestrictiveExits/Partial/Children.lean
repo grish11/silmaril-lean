@@ -12,17 +12,14 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
-local notation "W" => Heap 𝔸
-local notation "K" => Tok 𝔸 (ThrModel.Fml (thr 𝔸))
 local notation "V" => Owned 𝔸
-local notation "Rsrc" => Part 𝔸 W (ThrModel.Fml (thr 𝔸))
 
 local infixl:70 " ⋆ " => SepAlg.star
 variable {Γ : Ctx sig} {γ : (model 𝔸).env Γ} {z : Owned 𝔸} {s : State 𝔸}
   {P Q : FmlIn (thr 𝔸) Γ} {F : CAssn (thr 𝔸) Γ} {v : Tm sig .pure Γ (.base .tid)} {a : Prop}
 
 private theorem handle_set :
-    (Ref.handle v Q).sat γ = {ticket .handle ((I).val v γ) (Q.at γ)} := by
+    (Ref.handle v Q).sat γ = {token .handle ((I).val v γ) (Q.at γ)} := by
   ext w
   exact ⟨fun h => Prod.ext h.1 h.2, fun h => by cases h; exact ⟨rfl, rfl⟩⟩
 

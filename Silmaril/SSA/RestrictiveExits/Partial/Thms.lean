@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.RestrictiveExits.Partial.Defs
 public import Silmaril.SSA.RestrictiveExits.Outer.Thms
-import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Separate
+import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Exchange
 import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Labels
 
 /-! Partial comparison of real terms on Neel Krishnaswami's threaded heap. -/
@@ -46,7 +46,7 @@ inner steps, all eleven outer exchanges and both lock cancellations. -/
 theorem separate (h : stPart T w ∈ U.sat ()) :
     ¬ Outer.Der (specs N) (eff N) (ax N) withoutForkCancellation
       (.eqReg true .top (Scheduler.one.emb T) (Scheduler.two.emb T) U) :=
-  HeapTest.Locks.separate h
+  HeapTest.Locks.separate (eager := false) h
 
 /-- The label obstruction works at any incoming grade, including the
 common partial grade of the two endpoints. -/
@@ -54,15 +54,55 @@ theorem separate_lab (h : stPart T w ∈ U.sat ()) (φ : Fx) :
     ¬ Outer.Der (specs N) (eff N) (ax N) withoutForkCancellation
       (.eqLab true .top ((suspend Scheduler.one).emb T)
         ((suspend Scheduler.two).emb T) (.arr .unit U.wk φ)) :=
-  HeapTest.Locks.labels h φ
+  HeapTest.Locks.labels (eager := false) h φ
+
+variable {o : Obs}
+
+/-- A proof must admit both a fork serialization and a fork exchange.
+The initial heap can carry any obligation but needs no thread or lock tokens. -/
+theorem needs_both (h : ((w, SepAlg.emp), o) ∈ U.sat ())
+    (d : Outer.Der (specs N) (eff N) (ax N) A
+      (.eqReg true .top (Scheduler.one.emb T) (Scheduler.two.emb T) U)) :
+    (A .forkJoin ∨ A .forkFirst) ∧ (A .forkFork ∨ A .forkPast) :=
+  HeapTest.Locks.needs (fun e => HeapTest.Locks.separate (eager := e) h) d
+
+/-- The same two necessary conditions at an arbitrary incoming label grade. -/
+theorem label_needs_both (h : ((w, SepAlg.emp), o) ∈ U.sat ())
+    (d : Outer.Der (specs N) (eff N) (ax N) A
+      (.eqLab true .top ((suspend Scheduler.one).emb T)
+        ((suspend Scheduler.two).emb T) (.arr .unit U.wk φ))) :
+    (A .forkJoin ∨ A .forkFirst) ∧ (A .forkFork ∨ A .forkPast) :=
+  HeapTest.Locks.needs (fun e => HeapTest.Locks.labels (eager := e) h φ) d
+
+/-- In particular, both serializations, both lock cancellations and the
+other nine exchanges together are insufficient. -/
+theorem serial_separate (h : ((w, SepAlg.emp), o) ∈ U.sat ()) :
+    ¬ Outer.Der (specs N) (eff N) (ax N) withoutForkMotion
+      (.eqReg true .top (Scheduler.one.emb T) (Scheduler.two.emb T) U) :=
+  HeapTest.Locks.separate (eager := true) h
+
+theorem serial_separate_lab (h : ((w, SepAlg.emp), o) ∈ U.sat ()) (φ : Fx) :
+    ¬ Outer.Der (specs N) (eff N) (ax N) withoutForkMotion
+      (.eqLab true .top ((suspend Scheduler.one).emb T)
+        ((suspend Scheduler.two).emb T) (.arr .unit U.wk φ)) :=
+  HeapTest.Locks.labels (eager := true) h φ
 
 /-- Any selection deriving this real scheduler comparison on an ordinary
 heap must contain a law serializing a forked child. -/
 theorem needs_fork (h : stPart T w ∈ U.sat ())
     (d : Outer.Der (specs N) (eff N) (ax N) A
       (.eqReg true .top (Scheduler.one.emb T) (Scheduler.two.emb T) U)) :
-    A .forkJoin ∨ A .forkFirst := by
-  by_contra a
-  exact separate h (d.mono fun _ c => ⟨fun e => a (.inl (e ▸ c)), fun e => a (.inr (e ▸ c))⟩)
+    A .forkJoin ∨ A .forkFirst :=
+  (needs_both h d).1
+
+/-- A typed exchange of two non-returning children is already provable with
+just fork-fork. It separates that law from both serializations together
+with all the other laws except fork-past. -/
+theorem exchange_children (h : A .forkFork) :
+    Outer.Der (specs N) (eff N) (ax N) A (.eqReg true Outer.Witness.target
+      (spawnTwo N Scheduler.one Scheduler.two) (spawnTwo N Scheduler.two Scheduler.one) .emp) ∧
+    ¬ Outer.Der (specs N) (eff N) (ax N) withoutForkMotion (.eqReg true Outer.Witness.target
+      (spawnTwo N Scheduler.one Scheduler.two) (spawnTwo N Scheduler.two Scheduler.one) .emp) :=
+  ⟨HeapTest.Locks.exchanged h, HeapTest.Locks.eager_obstruction⟩
 
 end Silmaril.SSA.RestrictiveExits.Partial

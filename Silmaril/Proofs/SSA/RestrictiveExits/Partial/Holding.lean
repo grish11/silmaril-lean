@@ -10,7 +10,6 @@ namespace SSA.HeapTest.Locks
 open Ref SSA.Std Nom SepAlg
 open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸]
-local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
 local notation "W" => Heap 𝔸
 local notation "K" => Tok 𝔸 (ThrModel.Fml (thr 𝔸))
@@ -25,13 +24,13 @@ def portion (a : 𝔸) (c : LCell (T).Fml) (o : Obs) : V :=
   ((Heap.single a (flag c.held), (cell W a c).2), o)
 
 theorem partition (a : 𝔸) (c : LCell (T).Fml) (o : Obs) :
-    Join (cost (.lock c.held) a) (share a c o) (portion a c o) :=
+    Join (marker (.lock c.held) a) (share a c o) (portion a c o) :=
   ⟨⟨join_emp _, join_comm (join_emp _)⟩, Obs.join_none_left _⟩
 
 variable {D : World 𝔸} {v w : Owned 𝔸} {U : Set (Owned 𝔸)} {a : 𝔸}
   {c : LCell (thr 𝔸).Fml} {o : Obs}
 
-theorem position (h : Books D w ({share a c o} ⋆ U)) :
+theorem position (h : Accounted D w ({share a c o} ⋆ U)) :
     ∃ b, w.1.2.2.1.val a = some (LCell.full b c.fml) ∧ w.1.1.val a = some (flag b) ∧
       (c.held = true → b = true) := by
   obtain ⟨_, v, r, _, _, ⟨_, _, rfl, _, j⟩, rfl, i⟩ := h
@@ -53,23 +52,23 @@ private theorem known_portion (i : D.Knows (portion a c o)) (b : Bool) (t : Obs)
   rw [World.Knows, share, supp_prod, Obs.supp_eq, Finset.union_empty, supp_cell] at r
   apply known_union (partition ..)
   · exact known_part (combines (.lock b) a c.fml)
-      (known_asset (r (Finset.mem_insert_self ..)) (fun _ x => r (Finset.mem_insert_of_mem x)) _)
+      (known_reserved (r (Finset.mem_insert_self ..)) (fun _ x => r (Finset.mem_insert_of_mem x)) _)
   · rw [World.Knows, share, supp_prod, Obs.supp_eq, Finset.union_empty, supp_cell]
     exact r
 
 /-- Flip the whole cell using the caller’s share and the physical flag.
 The remainder, including any other shares, does not change. -/
-theorem Books.flip (h : Books D w ({share a c o} ⋆ (due (.lock (!c.held)) c.fml ⋆ U)))
+theorem Accounted.flip (h : Accounted D w ({share a c o} ⋆ (contents (.lock (!c.held)) c.fml ⋆ U)))
     (hc : w.1.1.val a = some (flag c.held)) (ho : o ≠ .none) (t : Obs) :
     ∃ w' : V, w'.1.1 = w.1.1.set a (flag (!c.held)) ∧
-      Books D w' ({share a (c.setHeld (!c.held)) t} ⋆ (due (.lock c.held) c.fml ⋆ U)) := by
+      Accounted D w' ({share a (c.setHeld (!c.held)) t} ⋆ (contents (.lock c.held) c.fml ⋆ U)) := by
   obtain ⟨b, e, x, _⟩ := position h
   obtain rfl := flag_inj (Option.some.inj (x.symm.trans hc))
   obtain ⟨m, v, g, n⟩ := h
   obtain ⟨u, z, p, r, ⟨_, q, rfl, iq, l⟩, j, f⟩ := (g.lock e).2
   let d := c.setHeld (!c.held)
-  have mix : {share a c o} ⋆ (due (.lock (!c.held)) c.fml ⋆ U) ⋆ {v} =
-      ({q} ⋆ U ⋆ {u} ⋆ due (.lock (!c.held)) c.fml) ⋆ {portion a c o} := by
+  have mix : {share a c o} ⋆ (contents (.lock (!c.held)) c.fml ⋆ U) ⋆ {v} =
+      ({q} ⋆ U ⋆ {u} ⋆ contents (.lock (!c.held)) c.fml) ⋆ {portion a c o} := by
     rw [← united j, ← united l, ← united (partition ..)]
     ac_rfl
   rw [mix] at n
@@ -89,12 +88,12 @@ theorem Books.flip (h : Books D w ({share a c o} ⋆ (due (.lock (!c.held)) c.fm
     change Join _ (Heap.single a (flag (!c.held))) (w.1.1.set a (flag (!c.held)))
     rw [g.2.2.1, set_set]
     exact Heap.join_single g.2.1 _
-  have i : w' ∈ ({q} ⋆ U ⋆ {u} ⋆ due (.lock (!c.held)) c.fml) ⋆ {portion a d t} :=
+  have i : w' ∈ ({q} ⋆ U ⋆ {u} ⋆ contents (.lock (!c.held)) c.fml) ⋆ {portion a d t} :=
     ⟨_, _, hy, rfl, nj⟩
-  have perm : ({q} ⋆ U ⋆ {u} ⋆ due (.lock (!c.held)) c.fml) ⋆ {portion a d t} =
-      ({share a d t} ⋆ ({q} ⋆ U)) ⋆ ({u} ⋆ fund (.lock (!c.held)) a c.fml) := by
-    rw [← united (partition ..), fund]
-    change _ ⋆ ({cost (.lock (!c.held)) a} ⋆ _) = _
+  have perm : ({q} ⋆ U ⋆ {u} ⋆ contents (.lock (!c.held)) c.fml) ⋆ {portion a d t} =
+      ({share a d t} ⋆ ({q} ⋆ U)) ⋆ ({u} ⋆ depositSet (.lock (!c.held)) a c.fml) := by
+    rw [← united (partition ..), depositSet]
+    change _ ⋆ ({marker (.lock (!c.held)) a} ⋆ _) = _
     ac_rfl
   rw [perm] at i
   obtain ⟨_, v', ⟨_, _, et, ⟨_, _, rfl, eU, k⟩, hl⟩, ⟨_, _, rfl, ip, hj⟩, hg⟩ := i
