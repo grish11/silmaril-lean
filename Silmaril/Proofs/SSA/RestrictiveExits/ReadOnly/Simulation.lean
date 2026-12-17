@@ -46,14 +46,14 @@ def matched (j : Rel N X) (w : World N) (A : Finset N) (c : (I).T X) (h : Heap N
     (M).Exits c h B x h' ∧ Disjoint B A}
 
 def Pull (b : Bool) (j : Rel N X) (w : World N) (c : (I).T X) (p t : Pre N X) :=
-  ∀ {h g}, w.Cells h g.1.1 → Ready b c h → ∀ A Q R,
+  ∀ ⦃h g⦄, w.Cells h g.1.1 → Ready b c h → ∀ A Q R,
     matched j w A c h Q ≤ R → g ∈ p Q → g ∈ t R
 
 variable {j : Rel N X} {i : Rel N Y} {w : World N} {p t : Pre N X} {q v : X → Pre N Y}
 
 theorem Pull.ret {y : X} (a : j w x y) :
     Pull b j w (Tree.ret x) (fun Q => Q y) (fun Q => Q y) :=
-  fun cells _ _ _ _ k hp => k y ⟨hp, w, ∅, x, _, w.refl, a, cells, .ret _ _, Finset.disjoint_empty_left _⟩
+  fun ⦃_ _⦄ cells _ _ _ _ k hp => k y ⟨hp, w, ∅, x, _, w.refl, a, cells, .ret _ _, Finset.disjoint_empty_left _⟩
 
 theorem Pull.bind (a : Pull b j w c p t) (hd : FunSupports (↑A : Set N) d)
     (k : ∀ u x y, w ≤ u → j u x y → Pull b i u (d x) (q y) (v y)) :
