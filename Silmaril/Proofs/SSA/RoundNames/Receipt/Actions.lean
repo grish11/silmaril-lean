@@ -107,4 +107,36 @@ public theorem move (h : Patch sem w keys σ.toTbl U) {τ l}
     obtain ⟨_, doIt, next⟩ := envAction h act miss
     exact ⟨_, .node doIt dis, next⟩
 
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+private theorem given_not_made {c c' : Tree (thrSigF A F S).R X} {l : Lbl A (Heap A) F} {B N}
+    (node : NodeOf c l B N c') (hit : w ∈ l.given) : w ∈ N ∧ w ∉ B := by
+  cases node <;> simp_all [Lbl.given]
+
+private theorem given_part {l : Lbl A (Heap A) F} (act : TAct sem T g l U g')
+    (hit : w ∈ l.given) : w ∈ supp g' := by
+  cases act with
+  | join _ _ _ _ _ add | acquire _ _ _ _ _ _ _ add | destroy _ _ _ _ _ add =>
+    rw [part_W1 Heap.w1 _ _ _ add]
+    exact Finset.mem_union_right _ hit
+  | _ => simp [Lbl.given] at hit
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+public theorem received {turn : Turn A S F X} (h : turn.took sem w) :
+    w ∈ turn.learnt ∧ w ∉ turn.made ∧ ∃ c p, turn.dst.pool.val turn.actor = some (c, p) ∧ w ∈ supp p := by
+  obtain ⟨_, _, _, c, _, p, _, node, act, eq, has⟩ := h
+  obtain ⟨mem, off⟩ := given_not_made node has
+  rw [eq]
+  exact ⟨mem, off, c, p, FMap.val_insert_self _ _ _, given_part act has⟩
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+public theorem before_last {pre : List (Turn A S F X)} {last : Turn A S F X}
+    (somewhere : ∃ t ∈ pre ++ [last], t.took sem w) (send : last.learnt ⊆ last.made) :
+    ∃ t ∈ pre, t.took sem w := by
+  obtain ⟨t, ht, took⟩ := somewhere
+  rcases List.mem_append.mp ht with earlier | final
+  · exact ⟨t, earlier, took⟩
+  · rw [List.mem_singleton.mp final] at took
+    obtain ⟨known, off, _⟩ := received took
+    exact (off (send known)).elim
+
 end SSA.Pool.RoundNames.Receipt.Proofs

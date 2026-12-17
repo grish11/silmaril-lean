@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.RoundNames.Receipt.Defs
 import Silmaril.SSA.RoundNames.Access.Thms
+import Silmaril.SSA.PoolScripts.History.Thms
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Actions
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Patch
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Steps
@@ -159,5 +160,30 @@ public theorem leR_took (pers : ∀ a, M.PersAct a) (invent : M.NoInvent)
   have initial : Fits sem (Cfg.one U tid c p o) (G.part s) := by rw [eq]; exact ⟨_, init⟩
   exact ord.shows.covers G D s tid U o more ⟨named, second.id, second.tbl, second.part, second.tok, state⟩
     stop initial s' reach
+
+open PoolScripts
+
+public theorem script_took {s : Script A (Heap A) F X} {K : Finset A} {n : ℕ} {v : Core A S (Heap A) F X}
+    (pers : ∀ a, M.PersAct a) (invent : M.NoInvent) (ord : LeR M sem Sp d c c' p)
+    (more : d ⊆ D) (mem : w ∈ D) (visible : Visible s K) (reserve : K ⊆ D)
+    (idMem : tid ∈ D) (table : Supports (↑D : Set A) T) (part : supp p ⊆ D)
+    (token : ∀ Q, o = some Q → supp Q ⊆ D) (stop : StopOk sem Sp o)
+    (fit : Fits sem (Cfg.one T tid c p o) (s.frame 0)) (apart : RoundNames.Apart w (Cfg.one T tid c' p o))
+    (path : Logged M sem (s.test K) (s.history K (fun π => ∀ a ∈ K, π a = a) n) ts
+      (D, Cfg.one T tid c p o, s.atPos K 0) (v.withEnv (s.atPos K n)))
+    (exposed : Exposed keys w v.2.toTbl (s.frame n))
+    (edit : Patch sem w keys T U) (clear : ¬ Stored w U) (bound : Supports (↑D : Set A) U)
+    (lines : ∀ i < n, w ∉ (s.line i).label.given ∧ w ∉ deposited (s.line i).label) :
+    ∃ t ∈ ts, t.took sem w := by
+  have start : Start (s.test K) D T tid p o (s.atPos K 0) :=
+    ⟨visible.named.mono reserve, idMem, table, part, token,
+      (supports_at (i := 0) visible.initial).mono (Finset.coe_subset.mpr reserve)⟩
+  have second : Start (s.test K) D U tid p o (s.atPos K 0) :=
+    ⟨start.env, idMem, bound, part, token, start.state⟩
+  refine leR_took (f := id) pers invent ord more mem start fit stop apart path exposed edit clear
+    second ⟨rfl, rfl⟩ ?_
+  intro e he
+  obtain ⟨i, lt, rfl⟩ := Script.mem_history.mp he
+  exact keep (lines i lt).1 (lines i lt).2
 
 end SSA.Pool.RoundNames.Receipt.Proofs

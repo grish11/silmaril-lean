@@ -78,4 +78,12 @@ def Outside (sem : F → Set (Part A (Heap A) F)) (w : A) (keys : Set (Slot A))
       Move sem (σ.withTbl U) (H.part (f e.src)) l (τ.withTbl V) (H.part (f e.dst)) ∧
       Patch sem w keys τ.toTbl V ∧ SameLayout (E.part e.dst) (H.part (f e.dst)) ∧ w ∉ deposited l
 
+/-- Observer-level checks for changing a letter. They do not inspect the
+selected pool or the table. -/
+structure Alternate {E : Env A (Heap A) F X} (H : Env A (Heap A) F X) (f : E.Q → H.Q)
+    (e : Event E) (l : MvLbl A (Heap A) F X) : Prop where
+  src : SameLayout (E.part e.src) (H.part (f e.src))
+  dst : SameLayout (E.part e.dst) (H.part (f e.dst))
+  accept : ∀ N, E.move e.src e.made N e.label e.mark e.dst → H.move (f e.src) e.made N l e.mark (f e.dst)
+
 end SSA.Pool.RoundNames.Receipt

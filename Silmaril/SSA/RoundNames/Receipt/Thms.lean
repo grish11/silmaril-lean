@@ -3,6 +3,8 @@ module
 public import Silmaril.SSA.RoundNames.Receipt.Defs
 public import Silmaril.SSA.RoundNames.Access.Thms
 public import Silmaril.SSA.PoolScripts.History.Thms
+import Silmaril.Proofs.SSA.RoundNames.Receipt.Actions
+import Silmaril.Proofs.SSA.RoundNames.Receipt.Observer
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Patch
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Replay
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Steps
@@ -58,6 +60,64 @@ omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] in
 theorem Outside.keep {e : Event E} (off : w ∉ e.label.given) (clean : w ∉ deposited e.label) :
     Outside sem w keys S E id e :=
   Proofs.keep off clean
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+/-- A receipt leaves the name in the part of that very actor. -/
+theorem Turn.received {turn : Turn A S F X} (h : turn.took sem w) :
+    w ∈ turn.learnt ∧ w ∉ turn.made ∧ ∃ c p, turn.dst.pool.val turn.actor = some (c, p) ∧ w ∈ supp p :=
+  Proofs.received h
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+/-- Stop, release and newlock all have `learnt ⊆ made`. If one is last,
+the receipt is strictly earlier. -/
+theorem before_last {pre : List (Turn A S F X)} {last : Turn A S F X}
+    (somewhere : ∃ t ∈ pre ++ [last], t.took sem w) (send : last.learnt ⊆ last.made) :
+    ∃ t ∈ pre, t.took sem w :=
+  Proofs.before_last somewhere send
+
+section Observers
+
+variable {H : Env A (Heap A) F X} {f : E.Q → H.Q} {e : Event E}
+  {a : A} {Q : F} {p p' r r' : Part A (Heap A) F}
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+/-- Change a quiet heap update while preserving the tokens. -/
+theorem Outside.quiet (label : e.label = .quiet) (alt : Alternate H f e .quiet) :
+    Outside sem w keys S H f e :=
+  Proofs.quiet label alt
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+/-- Replace a new lock deposit by an admissible payload with the same layout. -/
+theorem Outside.newlock (label : e.label = .node (.newlock a Q p))
+    (alt : Alternate H f e (.node (.newlock a Q p'))) (site : Slot.lock a ∈ keys)
+    (hit : w ∈ supp p) (off : w ∉ supp p') (shape : SameLayout p p') (ok : p' ∈ sem Q)
+    (split : Join p' r (H.part (f e.src))) (add : Join r (cell (Heap A) a (LCell.full false Q)) (H.part (f e.dst))) :
+    Outside sem w keys S H f e :=
+  Proofs.newlock label alt site hit off shape ok split add
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+/-- Replace a release. The held share identifies the original formula. -/
+theorem Outside.release {cl : LCell F} (label : e.label = .node (.release a p))
+    (alt : Alternate H f e (.node (.release a p'))) (site : Slot.lock a ∈ keys)
+    (hit : w ∈ supp p) (off : w ∉ supp p') (shape : SameLayout p p') (ok : p' ∈ sem cl.fml)
+    (held : cl.held = true) (cellPart : Join r (cell (Heap A) a cl) (H.part (f e.src)))
+    (split : Join p' r' r) (add : Join r' (cell (Heap A) a (cl.setHeld false)) (H.part (f e.dst))) :
+    Outside sem w keys S H f e :=
+  Proofs.release label alt site hit off shape ok held cellPart split add
+
+omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
+/-- Replace a stop. The run token identifies the original formula.
+The last premise handles a thread whose entry has been detached. -/
+theorem Outside.stop (label : e.label = .node (.stop a p)) (alt : Alternate H f e (.node (.stop a p')))
+    (site : Slot.ent a ∈ keys) (hit : w ∈ supp p) (off : w ∉ supp p') (shape : SameLayout p p')
+    (ok : p' ∈ sem Q) (tok : Join r (runTok (Heap A) a Q) (H.part (f e.src)))
+    (split : Join p' (H.part (f e.dst)) r)
+    (gone : Join (E.part e.dst) (runTok (Heap A) a Q) (E.part e.src) →
+      Join (H.part (f e.dst)) (runTok (Heap A) a Q) (H.part (f e.src))) :
+    Outside sem w keys S H f e :=
+  Proofs.stop label alt site hit off shape ok tok split gone
+
+end Observers
 
 /-- Include the last stretch of private steps after the last public line.
 The recording fixes the cursors. It need not fix a unique private schedule. -/
@@ -119,5 +179,25 @@ theorem leR_took (pers : ∀ a, M.PersAct a) (invent : M.NoInvent)
     (outside : ∀ e ∈ es, Outside sem w keys S H f e) :
     ∃ t ∈ ts, t.took sem w :=
   Proofs.leR_took pers invent ord more mem start fit stop apart path exposed edit clear second frame outside
+
+open PoolScripts
+
+/-- At a literal script cursor, change only the initial table. The observer
+may reserve fewer names than the scheduler. Only the first n lines matter
+for the two transfer tests. -/
+theorem script_took {s : Script A (Heap A) F X} {K : Finset A} {n : ℕ} {v : Core A S (Heap A) F X}
+    (pers : ∀ a, M.PersAct a) (invent : M.NoInvent) (ord : LeR M sem Sp d c c' p)
+    (more : d ⊆ D) (mem : w ∈ D) (visible : Visible s K) (reserve : K ⊆ D)
+    (idMem : tid ∈ D) (table : Supports (↑D : Set A) T) (part : supp p ⊆ D)
+    (token : ∀ Q, o = some Q → supp Q ⊆ D) (stop : StopOk sem Sp o)
+    (fit : Fits sem (Cfg.one T tid c p o) (s.frame 0)) (apart : RoundNames.Apart w (Cfg.one T tid c' p o))
+    (path : Logged M sem (s.test K) (s.history K (fun π => ∀ a ∈ K, π a = a) n) ts
+      (D, Cfg.one T tid c p o, s.atPos K 0) (v.withEnv (s.atPos K n)))
+    (exposed : Exposed keys w v.2.toTbl (s.frame n))
+    (edit : Patch sem w keys T U) (clear : ¬ Stored w U) (bound : Supports (↑D : Set A) U)
+    (lines : ∀ i < n, w ∉ (s.line i).label.given ∧ w ∉ deposited (s.line i).label) :
+    ∃ t ∈ ts, t.took sem w :=
+  Proofs.script_took pers invent ord more mem visible reserve idMem table part token stop
+    fit apart path exposed edit clear bound lines
 
 end SSA.Pool.RoundNames.Receipt
