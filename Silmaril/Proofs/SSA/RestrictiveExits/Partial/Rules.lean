@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Laws
 public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Fix
+public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Children
+public import Silmaril.Proofs.SSA.RestrictiveExits.Partial.Access
 
 /-! Simultaneous typing and equation induction. Adapts Cycles/Rules for lock reserves. -/
 
@@ -13,8 +15,9 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {l k m : sig.LTy} {p : sig.CTy}
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
+variable {eager : Bool}
 
-theorem rules {j : CJudg T (eff 𝔸)} (d : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) j) : Holds j := by
+theorem rules {j : CJudg T (eff 𝔸)} (d : CDer (specs 𝔸) (eff 𝔸) (ax 𝔸) j) : Holds eager j := by
   induction d with
   | stoup => exact fun _ _ _ _ h => stoup h
   | fst _ _ ih => exact fun γ z x s h => ih γ z (.inl x) s (by rw [arrive_prod]; exact h)
@@ -78,10 +81,15 @@ theorem rules {j : CJudg T (eff 𝔸)} (d : CDer (specs 𝔸) (eff 𝔸) (ax �
   | exhale _ _ i _ ih => exact fun γ _ _ h => (exhale h (i γ)).then_ ih
   | observe _ _ i _ ih => exact fun γ _ _ h => (observe h (i γ)).then_ ih
   | new _ _ ih => exact fun _ _ _ h => (new h).then_ ih
-  | fork | forkTotal | join | joinTotal | detach | acquire | acquire1 | release =>
-    exact fun _ _ _ _ => stopped.down And.left
+  | fork _ _ _ ih ik | forkTotal _ _ _ _ ih ik =>
+    exact fun _ _ _ h => (fork_type h ih ik (fun _ i => i.1)).down And.left
+  | join _ ih => exact fun γ z s h => (ih γ z s (joined h)).down And.right
+  | joinTotal _ _ ih => exact fun γ z s h => (ih γ z s (joinedTotal h)).down And.right
+  | detach _ e _ ih => exact fun γ z s h => (ih γ z s (detached e h)).down And.right
+  | acquire _ _ _ ih | acquire1 _ _ _ ih => exact fun _ _ _ h => (acquire h).then_ ih
+  | release _ _ _ ih => exact fun _ _ _ h => (release h).then_ ih
   | newlock _ _ _ _ ih => exact fun _ _ _ h => (newlock h).then_ ih
-  | destroy _ _ ih => exact fun γ z s h => (ih γ z s (destroy h)).down And.right
+  | destroy _ _ ih => exact fun _ _ _ h => (destroy h).then_ ih
   | subEffectReg _ _ i ih => exact fun γ z s h => (ih γ z s h).down i.1
   | thenReg _ _ δ ih => exact fun γ z s h => (ih γ z s h).then_ δ
   | thenLab _ _ δ ih =>
@@ -198,9 +206,12 @@ theorem rules {j : CJudg T (eff 𝔸)} (d : CDer (specs 𝔸) (eff 𝔸) (ax �
     intro _ γ z s h
     exact (ih γ z s h).equal (by rw [Assn.ext e])
   | congNewlock _ _ ih => exact fun b _ _ _ h => (newlock (a := False) h).cong (fun _ => ih b)
-  | congDestroy _ ih => exact fun b γ z s h => ih b γ z s (destroy h)
-  | congFork | congJoin | congDetach | congAcquire | congRelease =>
-    exact fun _ _ _ _ _ => ⟨fun _ _ _ => False.elim, rfl⟩
+  | congDestroy _ ih => exact fun b _ _ _ h => (destroy h).cong (fun _ => ih b)
+  | congAcquire _ ih => exact fun b _ _ _ h => (acquire h).cong (fun _ => ih b)
+  | congRelease _ ih => exact fun b _ _ _ h => (release h).cong (fun _ => ih b)
+  | congFork _ _ _ ih ik => exact fun b _ _ _ h => fork_cong h (fun _ => ih b) (fun _ => ik b)
+  | congJoin _ ih => exact fun b γ z s h => ih b γ z s (joined h)
+  | congDetach i _ ih => exact fun b γ z s h => ih b γ z s (detached i h)
   | law t _ dr _ ht hr _ =>
     have v := CDer.valid_std equivariant noInvent Heap.w1 w2 localAct specs_valid
       (teqEq 𝔸) sat_teqEq_inner keepsEff_teqEq dr
