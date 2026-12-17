@@ -27,7 +27,8 @@ and the two tests below are new Silmaril proofs.
 Use the standard `thr`, `specs`, `eff` and `ax` over infinite decidable
 names. Full `LEqv` includes pure uniformity. The flag `true` requests
 outer equations. [One total typing][total] suffices even for the inner
-flag. With two partial typings, [intermediate typability][uniform] is
+flag. [Two read-only partial typings](read-only-exits.md) also suffice,
+even with divergence. For arbitrary partial typings, [intermediate typability][uniform] is
 already known. The issue is derivability of the equations.
 
 | [Public API][thms] in `Silmaril.SSA.RestrictiveExits.Partial` | Scope |
