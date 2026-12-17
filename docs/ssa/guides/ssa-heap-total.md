@@ -98,7 +98,8 @@ endpoint, contradicting `Cycles.padded_no_total`. This proof does not
 decide whether unrestricted outer equations lift for two **partial**
 typings. The [partial comparison](../ssa-v2/comparisons/partial-outer.md)
 proves that both judgment forms face the same obstruction and that
-lock cancellation alone cannot resolve it. The total result gives no
+an outer proof of this example needs a fork exchange as well as
+a fork serialization. The total result gives no
 decision procedure for finding a typing or a
 computable global bound. The [counterexample for other specifications](ssa-total-exits.md)
 explains why the choice of standard specifications matters.

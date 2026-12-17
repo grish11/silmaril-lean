@@ -12,6 +12,7 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {l k m : sig.LTy} {p : sig.CTy}
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
+variable {eager : Bool}
 
 variable {γ : (model 𝔸).env Γ} {z : Owned 𝔸} {s : State 𝔸} {A : sig.Ty}
   {P Q F : CAssn (thr 𝔸) Γ} {L N : LTyR (thr 𝔸).parts Γ l} {K : LTyR (thr 𝔸).parts Γ k}
@@ -30,13 +31,13 @@ def Prefix (R : CAssn T (A :: Γ)) (γ : (I).env Γ) (z : Owned 𝔸) (a b : Pro
 variable {R : CAssn (thr 𝔸) (A :: Γ)} {u : Cmd 𝔸 ((model 𝔸).ty A)} {μ : Mode}
   {r r' : CTm (thr 𝔸) (A :: Γ) l .reg} {ε : Fx}
 
-theorem Prefix.then_ (h : Prefix R γ z (total μ) b s u) (i : Holds (.reg μ L.wk r R ε)) :
-    Valid L γ z (total μ) (b ∧ ε.ro) s (seq u fun x => test r (γ, x) ()) :=
+theorem Prefix.then_ (h : Prefix R γ z (total μ) b s u) (i : Holds eager (.reg μ L.wk r R ε)) :
+    Valid L γ z (total μ) (b ∧ ε.ro) s (seq u fun x => test eager r (γ, x) ()) :=
   Good.seq (Good.mono h id And.left (fun _ _ => id) (fun _ k _ => k.2))
     (fun x t p => (i (γ, x) z t p).drop)
 
-theorem Prefix.cong (h : Prefix R γ z a b s u) (i : Holds (.eqReg false L.wk r r' R)) :
-    Equal L γ z s (seq u fun x => test r (γ, x) ()) (seq u fun x => test r' (γ, x) ()) :=
+theorem Prefix.cong (h : Prefix R γ z a b s u) (i : Holds eager (.eqReg false L.wk r r' R)) :
+    Equal L γ z s (seq u fun x => test eager r (γ, x) ()) (seq u fun x => test eager r' (γ, x) ()) :=
   ⟨h.safe.seq (fun x t j => (i rfl (γ, x) z t j).drop.1),
    h.safe.cong (fun x t j => (i rfl (γ, x) z t j).2)⟩
 
@@ -105,25 +106,48 @@ theorem new (h : At γ z (P.sat γ) s) :
   obtain ⟨_, i, j⟩ := h
   exact prefix_of_box i (HeapTest.new j)
 
-private theorem lock_set (v : Tm sig .pure Γ (.base .lck)) (U : FmlIn T Γ) :
-    (lockA 1 one_pos (le_refl 1) v U).sat γ = {key ((I).val v γ) (U.at γ)} := by
+theorem lock_set (v : Tm sig .pure Γ (.base .lck)) (U : FmlIn T Γ) :
+    (lockA 1 one_pos (le_refl 1) v U).sat γ = {token (.lock false) ((I).val v γ) (U.at γ)} := by
   ext w
   exact ⟨fun h => Prod.ext h.1 h.2, fun h => by cases h; exact ⟨rfl, rfl⟩⟩
 
+def Change (P : CAssn T Γ) (γ : (I).env Γ) (z : Owned 𝔸) (s : State 𝔸) (u : Cmd 𝔸 Unit) :=
+  Good True False (fun _ => At γ z (P.sat γ)) (fun _ => True) s u
+
+variable {j : Cmd 𝔸 Unit} {t t' : CTm (thr 𝔸) Γ l .reg}
+
+theorem Change.then_ (h : Change P γ z s j) (i : Holds eager (.reg μ L t P ε)) :
+    Valid L γ z (total μ) (False ∧ ε.ro) s (seq j fun _ => test eager t γ ()) :=
+  Good.seq (Good.mono h (fun _ => trivial) And.left (fun _ _ => id) (fun _ k _ => k.2))
+    (fun _ u p => i γ z u p)
+
+theorem Change.cong (h : Change P γ z s j) (i : Holds eager (.eqReg false L t t' P)) :
+    Equal L γ z s (seq j fun _ => test eager t γ ()) (seq j fun _ => test eager t' γ ()) :=
+  ⟨h.safe.seq (fun _ u a => (i rfl γ z u a).1), h.safe.cong (fun _ u a => (i rfl γ z u a).2)⟩
+
 theorem destroy {v : Tm sig .pure Γ (.base .lck)} {U : FmlIn T Γ}
     (h : At γ z (((lockA 1 one_pos (le_refl 1) v U).star F).sat γ) s) :
-    At γ z ((U.assn.star F).sat γ) s := by
+    Change (U.assn.star F) γ z s (run false (fr ((I).val v γ))) := by
   change At γ z (star _ _) s at h
   rw [lock_set] at h
-  exact h.redeem
+  obtain ⟨p, i⟩ := h.redeem
+  obtain ⟨E, k⟩ := s.1.next
+  refine ⟨?_, fun _ => .inr ⟨false, ((), E, _), rfl, k, ∅, World.empty, rfl,
+    Heap.mem_dom_of_eq_some (i false rfl), rfl⟩, False.elim⟩
+  rintro _ _ ⟨D, _⟩ ⟨_, d, _, _, _, _, rfl⟩
+  exact p.up ⟨d.1, rfl⟩
 
 theorem newlock {U : FmlIn T Γ} (h : At γ z ((U.assn.star F).sat γ) s) :
     Prefix ((lockA 1 one_pos (le_refl 1) (.var .z) U.wk).star F.wk) γ z a False s
-      (run false fresh) := by
-  apply nonread _ (fun _ => fresh_has s)
-  rintro _ y ⟨E, g⟩ ⟨_, i, _, n, rfl, rfl⟩
+      (run false (al (flag false))) := by
+  obtain ⟨D, j⟩ := s.1.next
+  obtain ⟨x, p⟩ := j.2.nonempty
+  refine ⟨?_, fun _ => .inr ⟨false, (x, D, s.2.set x (flag false)), rfl, j, {x}, by simpa [World.Binds], rfl, rfl⟩, False.elim⟩
+  rintro _ y ⟨E, g⟩ ⟨_, i, _, n, rfl, eq⟩
+  change g = s.2.set y (flag false) at eq
+  subst g
   have k : s.1.Knows (U.at γ) := fun _ d => h.known (supp_map_subset U.at U.at_smul γ d)
-  have q := h.deposit k i n
+  have q := At.deposit (k := .lock false) h k i n
   change At (Γ := .base .lck :: Γ) (γ, y) z (star _ _) _
   rw [lock_set, Std.val_var_z]
   exact q.push (A := .base .lck) (x := y) ((knows_name y).mpr (n (Finset.mem_singleton_self y)).1)

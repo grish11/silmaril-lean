@@ -12,6 +12,7 @@ open scoped ProdAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {Γ : Ctx sig} {l k m : sig.LTy} {p : sig.CTy}
 local notation "I" => model 𝔸
 local notation "T" => thr 𝔸
+variable {eager : Bool}
 
 variable {γ : (model 𝔸).env Γ} {z : Box 𝔸} {s : State 𝔸} {A : sig.Ty}
   {P Q F : CAssn (thr 𝔸) Γ} {L N : LTyR (thr 𝔸).parts Γ l} {K : LTyR (thr 𝔸).parts Γ k}
@@ -27,7 +28,7 @@ private theorem zval (γ : (I).env Γ) (a : (I).ty A) :
     (I).val (Γ := A :: Γ) (.var .z) (γ, a) = a := by simp [Model.val]; rfl
 
 theorem heapLaw {r r' : CTm T Γ l .reg}
-    (d : ax 𝔸 L r r' P) (h : Here γ z (P.sat γ) s) : test r γ () s = test r' γ () s := by
+    (d : ax 𝔸 L r r' P) (h : Here γ z (P.sat γ) s) : test eager r γ () s = test eager r' γ () s := by
   cases d with
   | read l w r t =>
     have c := cell (h.map (t γ))
@@ -38,7 +39,7 @@ theorem heapLaw {r r' : CTm T Γ l .reg}
       rw [c]
       exact and_congr_right fun _ => and_congr ⟨fun p => (Option.some.inj p).symm, fun p => congrArg some p.symm⟩ Iff.rfl
     rw [test_one]
-    exact i.use (g := fun x => test r (γ, x) ()) (test_wait ..) s .self
+    exact i.use (g := fun x => test eager r (γ, x) ()) (test_wait ..) s .self
   | writeSame l w r t =>
     have c := cell (h.map (t γ))
     have i : Same s (run false (wr ((I).val l γ) ((I).val w γ))) (pureC ()) := by
@@ -46,7 +47,7 @@ theorem heapLaw {r r' : CTm T Γ l .reg}
       intro B x g
       simp only [wr, act, keep, Heap.mem_dom_of_eq_some c, set_eq_self c, true_and]
     simp only [test, val_pair, test_wk (𝔸 := 𝔸)]
-    exact i.use (g := fun _ => test r' γ ()) (test_wait ..) s .self
+    exact i.use (g := fun _ => test eager r' γ ()) (test_wait ..) s .self
   | writeWrite | writeFree =>
     simp only [test, val_pair, (I).val_wk', test_wk (𝔸 := 𝔸)]
     rw [← seq_assoc, chain_run]
@@ -54,7 +55,7 @@ theorem heapLaw {r r' : CTm T Γ l .reg}
     rfl
   | allocWrite v w r =>
     simp only [test, tick, val_pair, zval (𝔸 := 𝔸), (I).val_wk', test_wk (𝔸 := 𝔸)]
-    rw [combine (al _) (fun x => wr x _) (fun x _ => x) (fun x => test r (γ, x) ()) false false, setAlloc]
+    rw [combine (al _) (fun x => wr x _) (fun x _ => x) (fun x => test eager r (γ, x) ()) false false, setAlloc]
     rfl
   | allocFree =>
     simp only [test, tick, zval (𝔸 := 𝔸), test_wk (𝔸 := 𝔸)]
@@ -80,8 +81,8 @@ theorem heapLaw {r r' : CTm T Γ l .reg}
     exact freeHavoc _ _ h.heap (test_wait ..)
 
 theorem laws {r r' : CTm T Γ l .reg} {Ty : CJudg T (eff 𝔸) → Prop} {flag : Bool} {ε : Fx}
-    (d : CLaw (eff 𝔸) (ax 𝔸) Ty flag L r r' P) (ht : ∀ j, Ty j → Holds j)
-    (v : CValidReg L r P) (hr : Holds (.reg .part L r P ε)) : Holds (.eqReg flag L r r' P) := by
+    (d : CLaw (eff 𝔸) (ax 𝔸) Ty flag L r r' P) (ht : ∀ j, Ty j → Holds eager j)
+    (v : CValidReg L r P) (hr : Holds eager (.reg .part L r P ε)) : Holds eager (.eqReg flag L r r' P) := by
   intro hb γ z s i
   have h := i.choose_spec.2
   subst flag
@@ -90,10 +91,10 @@ theorem laws {r r' : CTm T Γ l .reg} {Ty : CJudg T (eff 𝔸) → Prop} {flag :
   | ax t => exact heapLaw t h
   | observe e u f m =>
     rw [test_one]
-    exact (seen (h.map (m γ)) (f γ)).use (g := fun y => test u (γ, y) ()) (test_wait ..) s .self
+    exact (seen (h.map (m γ)) (f γ)).use (g := fun y => test eager u (γ, y) ()) (test_wait ..) s .self
   | @exhaleWeaken _ _ _ _ _ H J _ e u m f =>
     obtain ⟨v, n, w, j, _⟩ := h.split
-    exact weaken (P := H.fam γ) (P' := J.fam γ) (fun x => m (γ, x)) (f γ) ⟨(I).val e γ, w, rfl, v, n, j⟩ (fun x => test u (γ, x) ())
+    exact weaken (P := H.fam γ) (P' := J.fam γ) (fun x => m (γ, x)) (f γ) ⟨(I).val e γ, w, rfl, v, n, j⟩ (fun x => test eager u (γ, x) ())
   | newDiscard => simp only [test, test_wk (𝔸 := 𝔸), skipNew, test_wait]
   | inhaleInhale | exhaleExhale =>
     simp only [test, fam_lift (𝔸 := 𝔸), test_swap]
@@ -137,7 +138,7 @@ theorem laws {r r' : CTm T Γ l .reg} {Ty : CJudg T (eff 𝔸) → Prop} {flag :
       rw [e _ .self] at u
       simp [quiet, emptyC] at u
     · simp only [test, test_wk (𝔸 := 𝔸)]
-      exact e.use (g := fun _ => test r' γ ()) (test_wait ..) s .self
+      exact e.use (g := fun _ => test eager r' γ ()) (test_wait ..) s .self
   | duplicate _ t ro =>
     obtain ⟨v, e, _⟩ := (ht _ t γ z s i).read ro
     simp only [test, test_wk (𝔸 := 𝔸), test_one]
