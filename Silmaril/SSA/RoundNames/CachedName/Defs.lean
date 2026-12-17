@@ -62,4 +62,18 @@ def collect : PoolScripts.Script Nat (Heap Nat) Formula PUnit where
   line _ := ⟨∅, ∅, .node (.join 0 (output (.name 4))), some true⟩
   active i := i = 0
 
+/-- Only the cache entry may be edited. The publication goes to an
+unmodified slot of a different kind. -/
+def keys : Set (Slot Nat) := {.lock 1}
+
+noncomputable def written (v : Val Nat) := Cfg.one (table v) 0 finish (output (.name 4)) (some result)
+
+/-- The native stop transfers the part to the table and consumes the run token. -/
+noncomputable def stopped (v : Val Nat) :=
+  (((written v).withTbl ((table v).thIns 0 (result, .stopped (output (.name 4))))).dropThr 0).dropTok 0
+
+/-- The write and stop schedule. Even if N includes 4, no part is received. -/
+noncomputable def turns (v : Val Nat) (N : Finset Nat) : List (Turn Nat sig Formula PUnit) :=
+  [⟨initial v (publish (.name 4)), 0, ∅, N, written v⟩, ⟨written v, 0, ∅, ∅, stopped v⟩]
+
 end SSA.Pool.RoundNames.Receipt.Cache

@@ -5,6 +5,7 @@ public import Silmaril.SSA.RoundNames.Access.Thms
 public import Silmaril.SSA.PoolScripts.History.Thms
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Patch
 import Silmaril.Proofs.SSA.RoundNames.Receipt.Replay
+import Silmaril.Proofs.SSA.RoundNames.Receipt.Steps
 
 /-! Actual receipts on the source side of Neel Krishnaswami's SC pool order.
 The decisive coverage test is at the edited start. -/
@@ -21,6 +22,11 @@ variable {A F X : Type} [DecidableEq A] [Infinite A] {S : ActSig} [Nominal A F]
 
 variable {w : A} {keys : Set (Slot A)} {T U : Tbl A (Heap A) F}
   {σ : Cfg A S (Heap A) F X} {g g' z : Part A (Heap A) F}
+
+/-- A named pool and observer bound the support of any fitting heap product. -/
+theorem heap_known [MulAction (FinPerm A) E.Q] {D : Finset A} {q : E.Q}
+    (known : Known E D σ q) (fit : FitsAt sem σ (E.part q) z) : supp z.1 ⊆ D :=
+  Proofs.heap_known known fit
 
 omit [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X] in
 /-- Simultaneous payload and frame edits preserve fit and the layout of the whole. -/

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.RoundNames.Receipt.Cache.Defs
+public import Silmaril.SSA.RoundNames.CachedName.Defs
 import Silmaril.SSA.RoundNames.Receipt.Thms
 
 namespace SSA.Pool.RoundNames.Receipt.Cache.Proofs

@@ -1,8 +1,8 @@
 module
 
-public import Silmaril.SSA.RoundNames.Receipt.Cache.Defs
+public import Silmaril.SSA.RoundNames.CachedName.Defs
 import Silmaril.SSA.RoundNames.Receipt.Thms
-import Silmaril.Proofs.SSA.RoundNames.Receipt.Cache.Fit
+import Silmaril.Proofs.SSA.RoundNames.CachedName.Fit
 
 namespace SSA.Pool.RoundNames.Receipt.Cache.Proofs
 open _root_.SSA Nom SepAlg Pool PoolTraces.History

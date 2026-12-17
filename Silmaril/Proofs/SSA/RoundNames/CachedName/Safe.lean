@@ -1,8 +1,8 @@
 module
 
-public import Silmaril.SSA.RoundNames.Receipt.Cache.Defs
-import Silmaril.Proofs.SSA.RoundNames.Receipt.Cache.Fit
-import Silmaril.Proofs.SSA.RoundNames.Receipt.Cache.Names
+public import Silmaril.SSA.RoundNames.CachedName.Defs
+import Silmaril.Proofs.SSA.RoundNames.CachedName.Fit
+import Silmaril.Proofs.SSA.RoundNames.CachedName.Names
 import Silmaril.SSA.KrishnaswamiRevised.Thread.SafeDLaws.Thms
 import Silmaril.SSA.Krishnaswami.Thread.PoolLawHeld.Thms
 import Silmaril.SSA.Krishnaswami.Std.Specs.Thms
