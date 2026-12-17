@@ -12,6 +12,9 @@ entry lockset. Such inputs fit a pool but violate `HeldInv`. For
 compatible entries we prove pointwise invariant strengthening in the
 standard heap, including lockset-sensitive exit assertions.
 
+For a separate [failure of amalgamation on compatible entries](coherent-union.md),
+see Krishnaswami’s unheld whole-lock and half-share example.
+
 ## What is quantified
 
 Import [`Silmaril.SSA.UniformTotal.Thms`][api]. Names below are in
