@@ -17,13 +17,16 @@ raises separate questions about uniformity and total invariance. [Choose the law
 together](#which-pool-equality) and check [which determinacy predicate
 the theorem uses](#two-definitions-of-determinacy).
 
-The manuscript comparison uses the [46 notes at `d92c7ea6`](#which-source-files-changed).
-The [public baseline at `065555c4cb`](https://github.com/hiloopai/silmaril-lean/commit/065555c4cb3933025dc24be5fca7ac2a4b8fb940)
-includes the [SC totality proofs](krishnaswami-total-runs.md) and the
-[lock-level counterexample](comparisons/krishnaswami-pool-levels.md). The
-[RA-R1 release](krishnaswami-ra-erased-runs.md) adds Krishnaswami’s
-partial interpretation and checks all three proposed **native**
-scheduler conclusions against Silmaril's independent proofs.
+**Closed release/acquire runs.** At `ccc6d3b1` Krishnaswami proves
+[all three native scheduler theorems](krishnaswami-ra-end-runs.md)
+from validity on SC runs. The [earlier public comparison](krishnaswami-ra-erased-runs.md)
+checks the statements from his plan using Silmaril’s proofs.
+[Open pools](comparisons/ra-open-runs.md) use a different observer.
+The public baseline for this update is
+[`49fb983f85`](https://github.com/hiloopai/silmaril-lean/commit/49fb983f856d039f75185cd100594d23c4c04989).
+The [46-note comparison](#which-source-files-changed) also covers
+the revision of the [uniformity argument](#uniformity-and-loop-simulation)
+at `cd7d3314`.
 See [P1–P5 and the counterexamples to O1–O2](#total-triples-on-runs)
 for the limits on total witnesses.
 
@@ -51,21 +54,40 @@ and updated notes through `bef25974`. For later proofs see the
 
 ## Which source files changed?
 
-The latest manuscript in this comparison is
+**Manuscript** · `cd7d3314710bc0bb2a140bbb4a6c12b79718d731`,
+notes tree `e06ca2687eb5f1aee50d850de96ef7bc9739a46d`.
+Krishnaswami revises refinement §4.15, equations §4.11, the
+concurrent overview and the Lean guide. The [SC release](krishnaswami-tok-named.md)
+provides both new modules imported by the SC umbrella. At this revision
+the source Lean tree is
+`a78f4c0ee3d5accdd93d6d7d599a0c3f19bacc8a` with 884 source modules.
+The RA files are unchanged.
+
+**RA release** · `ccc6d3b1faa9648dbc227b94780c371d2d76cc27`,
+Lean tree `7c636dd34babce1e6022a6b21e57425b943d95f6`,
+notes tree `133765e72bc84fde2b97951b9ee97e6d2de2d4de`.
+The [13 changed paths](delta-ra-end-runs.tsv) include the new
+`RA/AdequacyRuns` and five reworked proof modules. The `SSA`
+root reaches 882 modules. The [RA layer](krishnaswami-ra-end-runs.md)
+covers the 111 imports of `SSA.RA`. The revised notes record
+the proof in §5.2 of `total-runs.md`, the RA and concurrent
+overviews, the Lean guide and the theorem list.
+
+**Earlier RA plan** ·
 `d92c7ea60350d4e818fe68f39d23bc43f1a14b41`, notes tree
 `cac87dd0c9d5674af813ec2d1aee886a9be4819d`.
-Since `63e9a0d7` the only new Lean module is
+Between `63e9a0d7` and this plan the only new Lean module is
 [`SC/Thread/PoolTotLevels`](delta-pool-levels.tsv) (X4) at
 `95e9c8ce9ffb4a0ef2b90529e09df2e79f50fad2`.
 That revision, the link update at `741ca84a` and the RA proof plan
 at `d92c7ea6` have the same Lean tree
 `9a64cc33849163d464f71b0592f054e428125813`.
 Its `SSA` root reaches 881 modules. This counts **source imports**.
-The three public releases below cover the seven new proof modules
+The releases through the plan cover the seven new proof modules
 since `8d7296f6`. They preserve the earlier APIs.
 
 Of the five other branch tips checked on 17 December 2026, three
-and the `RA-basic` tag are ancestors of this revision. The three
+and the `RA-basic` tag are ancestors of `ccc6d3b1`. The three
 proof modules added on [`m4`](comparisons/soundness-26b65f27.md)
 have identical bytes here. The alternative
 [`pool-table` model](comparisons/revisions-dec16.md) has one
@@ -291,7 +313,23 @@ that a forgotten name cannot escape to the script, including
 through a lock, and that the chosen parts continue to fit.
 At `8d7296f6`, equations §4.11 and the concurrent overview
 identify this as a hand proof with two unchecked steps.
-Silmaril proves [recording, cutting and replay (T1–T3)](comparisons/pool-scripts.md).
+At `cd7d3314` he identifies a third problem. A newly created
+table entry can mention a secret in its **immutable formula**.
+Renaming an observer’s memory cannot change the formula. This
+invalidates a step of the argument in general.
+
+In the [SC token and renaming proofs](krishnaswami-tok-named.md),
+`Std.tokNamed` bounds the tokens
+of a satisfying part by the formula’s support (F).
+`Std.heap_valSwap` preserves compatibility when a renaming
+fixes the heap’s keys (V). Neither bounds pointer values by
+the formula. The amended argument needs separation of tokens
+across later entries (T0), a script restricted to the table
+at feedback, replay with a smaller frame, and a compatible
+infinite sequence of replacements. The two source lemmas
+alone do not establish that argument.
+
+For the earlier scripts, Silmaril proves [recording, cutting and replay (T1–T3)](comparisons/pool-scripts.md).
 It joins a compatible reading to the recorded siblings, retaining
 the observer's original marks. At each reached cursor it
 [recovers both finite histories](comparisons/pool-scripts.md#exact-histories-at-a-finite-prefix),
@@ -307,8 +345,18 @@ actor has a share and a route through free locks. Finding a
 compatible repair and joining successive replacements in one
 run (T5) remain open. The source theorem takes `hU`.
 
+A [well-founded rank on inputs and parts](comparisons/contact-descent.md)
+gives another full comparison on the standard heap. Track a
+finite set of available names covering the private input names.
+The rank cannot increase on a return or a renaming fixing the
+parameters. It must decrease when a return adds a tracked name.
+`Std.unif_of_founded` permits live children and arbitrarily
+many intervening rounds without a decrease.
+
 What would a failure on the standard heap require?
 
+- An [infinite chain of separating tests](comparisons/contact-descent.md),
+  each distinguishing one private swap at feedback with live descendants.
 - [Unbounded delay](comparisons/run-uniformity.md),
   [recurring overlap of private names](comparisons/mark-uniformity.md)
   and a [drop in ordinal rank over one round](comparisons/rank-uniformity.md).
@@ -998,7 +1046,7 @@ In `notes/concurrent/total-runs.md` at
 `d074be4b2ee66ad5192b7889c8ffc0100a9e300d`, Krishnaswami asks
 whether total correctness can pass down the pool order, compose
 through fork and a loop with a decreasing variant, and exclude
-deadlock in a closed program. At `d92c7ea6`, §7 still lists QT1–QT6 as design
+deadlock in a closed program. At `ccc6d3b1`, §7 still lists QT1–QT6 as design
 questions. X1–X4, O1–O2 and P1–P5 below use **that note's numbering**.
 
 | Candidate | What the examples test |
@@ -1089,12 +1137,26 @@ identifies the erased exits, divergence and possible deadlock
 with SC. `triple_of_semInOrder` gives a framed native triple
 directly from the author's partial region judgment.
 
+At `ccc6d3b1` [Krishnaswami proves the closed theorems](krishnaswami-ra-end-runs.md)
+using `RInvRuns`. An immediate fault test supplies the step
+splits. `PoolFollows` preserves validity up to the main return.
+`validRuns_exits_sub` retains the frame on the original exit.
+`validRuns_exits_main` checks the post and current view on a
+fresh representative. His standard derivation theorems retain
+the two checks for enabled `fixUnif` and total `roInv`.
+`run_tripleTotal_runs_std_det` uses the unchanged **total**
+interpretation and requires the full observation back.
+
 **[RA-R2 for non-atomic observers of erased resources](comparisons/ra-open-runs.md).**
 Silmaril's `RAOpenRuns.leR_iff` identifies the open order with
 SC `Pool.LeR` on the RA-R1 validity domain. Pool instructions
 operate on native histories. Locks, children and outboxes transfer
 views. All five observations forget clocks. Reflection permits
-abstract exchanges of the observer's owned memory. Restricting
+abstract exchanges of the observer's owned memory. Independently of the comparison,
+[`outbox_post`](comparisons/ra-open-runs.md#what-does-a-return-guarantee)
+checks every pending return of a valid singleton at the **reached**
+name set. The saved worker view extends its input view and is
+current on the returned part. Restricting
 to executable observers, observing clocks and adding atomic CAS
 are separate questions. Neither this open order nor a sixth SC
 observation belongs to the source calculus at this pin.
