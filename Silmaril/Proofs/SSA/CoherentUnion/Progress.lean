@@ -10,7 +10,8 @@ public import Silmaril.SSA.KrishnaswamiDec16.Thread.PoolForkJoin.Thms
 /-! Independent Silmaril proofs for **Neel Krishnaswami**'s *ssa-v2*,
 `notes/concurrent/total-runs.md` §4 (O1)(c) at
 `95e9c8ce9ffb4a0ef2b90529e09df2e79f50fad2`.
-See `NOTICES/KrishnaswamiSSA`. -/
+The step analysis adapts Krishnaswami's `Step.safeDTF` in
+`lean/SSA/SC/Thread/PoolTotDiv.lean`. See `NOTICES/KrishnaswamiSSA`. -/
 
 public section
 

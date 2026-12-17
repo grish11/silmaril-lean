@@ -1,11 +1,7 @@
 module
 
 public import Silmaril.SSA.CoherentUnion.Progress.Thms
-public import Silmaril.SSA.KrishnaswamiOpSpecs.Thread.PoolLawReleaseR.Thms
 public import Silmaril.SSA.KrishnaswamiBridge.Thread.PoolStuckLaw.Thms
-public import Silmaril.SSA.KrishnaswamiRevised.Thread.SafeDTotLaws.Thms
-public import Silmaril.SSA.KrishnaswamiDec16.Thread.PoolUnbridgeNode.Thms
-
 import Silmaril.Proofs.SSA.CoherentUnion.Lock
 
 /-! Independent Silmaril proofs for **Neel Krishnaswami**'s *ssa-v2*,
