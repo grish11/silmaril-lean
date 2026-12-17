@@ -6,16 +6,115 @@ Keep target boundaries and order so the worker can reconstruct CHECK_TARGETS.
 """
 
 import argparse
+import os
+import re
+import subprocess
 import sys
 
 LIMIT = 4096
 HDD_KERNEL_TARGET = "+Silmaril.Machine.HDD.Thms"
+HDD_KERNEL_CHECK = "lake env python3 tests/tools/lean-hdd/test_lean_hdd.py --kernel\n"
+# At these Git object IDs the tests use synthetic bytes and generated Lean
+# modules whose only repository import is HDD.Thms. Recheck before refreshing.
+HDD_GENERATOR = {
+    "tools/lean-hdd": "4fcafd07f443f66933017051f70e3522b30f2993",
+    "tests/tools/lean-hdd/test_lean_hdd.py": "11d88b9f612fb8b6e6a8fa064e89d19782f5f369",
+}
 PROVE_CHECK_MAKEFILE = "check: private override CHECK_BUILD_TARGETS :=\n"
-PROVE_CHECK_COMMAND = """set -e
+PROOF_SOURCE_MAKEFILE = "check: override export CHECK_SOURCE_SET := proof\n"
+
+
+def check_command(extra="", *, hdd=True):
+    return """set -e
 jobs=$1; shift
 make -f Makefile -f - check "CHECK_TARGETS=$*" "CHECK_JOBS=$jobs" <<'MAKE'
-""" + PROVE_CHECK_MAKEFILE + "MAKE\n"
-PROVE_CHECK_COMMAND += "lake env python3 tests/tools/lean-hdd/test_lean_hdd.py --kernel\n"
+""" + PROVE_CHECK_MAKEFILE + extra + "MAKE\n" + (HDD_KERNEL_CHECK if hdd else "")
+
+
+PROVE_CHECK_COMMAND = check_command()
+
+# The auxiliary source checks in the Makefile read none of these trees.
+# Match both the Lake consumers and the unfiltered diff: scope deliberately
+# excludes some inputs of those checks (scripts, specifications, fixtures).
+PROOF_MODULE = re.compile(
+    r"Silmaril/(?:Proofs/)?(?:SSA|Calculi|Dwarf|Numeric|Logic/(?:Lem|HOL4|Isabelle))"
+    r"(?:/[A-Za-z0-9_]+)+"
+)
+PROOF_COMPANION = re.compile(
+    r"(?:tests/(?:ssa|lem|hol4|isabelle)/[A-Za-z0-9_/-]+\.lean"
+    r"|docs/(?:ssa|projects/compilers/(?:rvsdg|sea-of-nodes|ssa-v2))/[A-Za-z0-9_/-]+\.(?:md|tsv)"
+    r"|docs/projects/logic/(?:lem|hol4|isabelle)[A-Za-z0-9_/-]*\.md)"
+)
+
+
+def isolated_proof_pr(targets):
+    """Require positive evidence on the runner before narrowing worker checks."""
+    if (os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
+            or os.environ.get("GITHUB_BASE_REF") != "main"
+            or not re.fullmatch(r"refs/pull/[0-9]+/merge", os.environ.get("GITHUB_REF", ""))):
+        return False
+    if not targets or not all(
+        t.startswith("+") and "/" not in t and PROOF_MODULE.fullmatch(t[1:].replace(".", "/"))
+        for t in targets
+    ):
+        return False
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL)
+
+    try:
+        merge = git("rev-list", "--parents", "-1", "HEAD").decode("ascii").split()
+        if len(merge) != 3 or merge[0] != os.environ.get("GITHUB_SHA"):
+            return False
+        diff = git("diff", "--raw", "-z", "--no-renames", "--no-relative", "--ignore-submodules=none",
+                   merge[1], merge[0], "--").decode("ascii").split("\0")
+        if diff.pop() or len(diff) % 2:
+            return False
+        module = False
+        for entry, path in zip(diff[::2], diff[1::2]):
+            # Only additions and edits of ordinary source files. A rename
+            # includes a deletion, even when its destination is eligible.
+            if not re.fullmatch(r":(?:000000|100644) 100644 [0-9a-f]+ [0-9a-f]+ [AM]", entry):
+                return False
+            if path.endswith(".lean") and PROOF_MODULE.fullmatch(path[:-5]):
+                module = True
+            elif not PROOF_COMPANION.fullmatch(path):
+                return False
+        return module and not git("status", "--porcelain", "--untracked-files=normal",
+                                  "--ignore-submodules=none")
+    except (OSError, subprocess.CalledProcessError, UnicodeError):
+        return False
+
+
+def hdd_unaffected(witness):
+    """On a clean isolated PR, check the generator and its current import closure."""
+    root = HDD_KERNEL_TARGET[1:].replace(".", "/") + ".lean"
+    if not os.path.isfile(root) or os.path.islink(root):
+        return False
+    try:
+        ids = subprocess.check_output(
+            ["git", "rev-parse", *(f"HEAD:{p}" for p in HDD_GENERATOR)], text=True)
+        if ids.splitlines() != list(HDD_GENERATOR.values()):
+            return False
+        # make scope already checked the docs exclusion. Compare the two trees
+        # without another worktree diff. Require a positive result for a known
+        # affected module, never infer independence from an empty response.
+        affected = subprocess.check_output(
+            ["cov-lake-cache", "scope", "--base", "HEAD^1..HEAD", "--exclude", "docs/**",
+             "--", HDD_KERNEL_TARGET, witness], text=True, timeout=2)
+        return affected.split() == [witness]
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
+
+
+def prove_plan(targets):
+    proof = isolated_proof_pr(targets)
+    hdd = not proof or not hdd_unaffected(targets[0])
+    command = check_command(PROOF_SOURCE_MAKEFILE if proof else "", hdd=hdd)
+    build_targets = tuple(targets)
+    if hdd and HDD_KERNEL_TARGET not in build_targets:
+        build_targets += (HDD_KERNEL_TARGET,)
+    return command, build_targets
 
 
 def chunks(targets, limit=LIMIT):
@@ -39,11 +138,7 @@ def run_prove_checks(targets, jobs):
     if not targets:
         raise ValueError("an empty scope must use the source-only make check")
     parts = list(chunks(targets))
-    # The HDD kernel check runs after every nonempty scope and imports this module
-    # from generated sources. Provision it without expanding the make check scope.
-    build_targets = tuple(targets)
-    if HDD_KERNEL_TARGET not in build_targets:
-        build_targets += (HDD_KERNEL_TARGET,)
+    command, build_targets = prove_plan(targets)
     from hiloop_common.prove import client
 
     submit_job = client.submit_job
@@ -70,7 +165,7 @@ def run_prove_checks(targets, jobs):
     client.submit_job = submit
     try:
         client.run(
-            "bash", "-c", PROVE_CHECK_COMMAND, "check", str(jobs), *parts,
+            "bash", "-c", command, "check", str(jobs), *parts,
             build=build_targets,
             out=("build/wasm-checks.json",) if "wasm-opt" in targets else (),
         )
