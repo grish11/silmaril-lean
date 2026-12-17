@@ -77,6 +77,10 @@ observations and can choose a different private schedule. These results do
 not infer a particular earlier *source-thread receipt* from such a supply.
 When both sources are absent, they exclude disclosure altogether.
 
+[When a source round must have received a name](ssa-round-receipt.md)
+gives a fixed-start counterexample and a condition on a second fitting
+test that forces a receipt in the original source schedule.
+
 ## The two stand-in obligations
 
 **(a) Frame compatibility.** In the standard heap, `SameLayout` fixes

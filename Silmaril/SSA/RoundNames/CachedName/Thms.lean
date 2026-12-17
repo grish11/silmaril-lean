@@ -93,6 +93,9 @@ theorem counterexample :
 theorem edit : Patch Std.Fml.sem 4 keys (table (.name 4)) (table (.name 5)) :=
   Proofs.edit
 
+/-- Conservative supply holds at the original start. -/
+theorem supplied : Stored 4 (table (.name 4)) := Proofs.supplied
+
 /-- No initial free or stopped part now supplies 4. -/
 theorem cleared : ¬ Stored 4 (table (.name 5)) :=
   Proofs.cleared
@@ -105,7 +108,8 @@ theorem distinguished :
 
 /-- Finite coverage fails there. -/
 theorem changed :
-    ¬ CoversAt machine Std.Fml.sem reserve (initial (.name 5) (publish (.name 4))) (initial (.name 5) lookup) frame :=
+    ¬ CoversAt machine Std.Fml.sem reserve
+      (initial (.name 5) (publish (.name 4))) (initial (.name 5) lookup) frame :=
   Proofs.changed
 
 /-- Applying the source-receipt theorem excludes the full uniform premise. -/

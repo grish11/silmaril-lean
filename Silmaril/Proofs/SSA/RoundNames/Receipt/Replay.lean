@@ -22,6 +22,20 @@ variable {w : A} {keys : Set (Slot A)} {T U : Tbl A (Heap A) F}
 variable {x y : PoolScripts.Whole S E} {es : List (Event E)} {ts : List (Turn A S F X)}
 
 omit [∀ k, Nominal A (S.Arg k)] [Nominal A X] in
+/-- Concatenate both histories at a common native state. -/
+public theorem trans {v : PoolScripts.Whole S E} {fs : List (Event E)} {us : List (Turn A S F X)}
+    (first : Logged M sem E es ts x y) (last : Logged M sem E fs us y v) :
+    Logged M sem E (es ++ fs) (ts ++ us) x v := by
+  induction last with
+  | refl => simpa using first
+  | step _ fit act dis ih =>
+    rw [← List.append_assoc]
+    exact .step (ih first) fit act dis
+  | move e _ mv ih =>
+    rw [← List.append_assoc]
+    exact .move e (ih first) mv
+
+omit [∀ k, Nominal A (S.Arg k)] [Nominal A X] in
 public theorem along (h : Logged M sem E es ts x y) : Along M sem E es x y := by
   induction h with
   | refl => exact .refl _

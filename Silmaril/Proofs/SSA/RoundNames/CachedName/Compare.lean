@@ -30,6 +30,9 @@ public theorem edit : Patch Std.Fml.sem 4 keys (table (.name 4)) (table (.name 5
       by simp [keys], by simp [cache_names], ⟨rfl, rfl⟩, ⟨_, rfl⟩⟩
   · left; simp [table, Tbl.lkIns, eq]
 
+public theorem supplied : Stored 4 (table (.name 4)) :=
+  .inr ⟨1, invariant, cache (.name 4), FMap.val_insert_self _ _ _, by simp [cache_names]⟩
+
 public theorem cleared : ¬ Stored 4 (table (.name 5)) := by
   rintro (⟨a, Q, p, hit, hw⟩ | ⟨a, Q, p, hit, hw⟩)
   · by_cases eq : a = 0 <;> simp [table, Tbl.nil, Tbl.lkIns, Tbl.thIns, eq] at hit
@@ -54,7 +57,8 @@ public theorem distinguished :
   · cases bad
 
 public theorem changed :
-    ¬ CoversAt machine Std.Fml.sem reserve (initial (.name 5) (publish (.name 4))) (initial (.name 5) lookup) frame := by
+    ¬ CoversAt machine Std.Fml.sem reserve
+      (initial (.name 5) (publish (.name 4))) (initial (.name 5) lookup) frame := by
   intro cover
   obtain ⟨_, D, σ, path⟩ := collection (.name 5)
   exact distinguished (cover (collect.test reserve) _ _ collector.named

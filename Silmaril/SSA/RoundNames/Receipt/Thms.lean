@@ -46,6 +46,13 @@ theorem Exposed.access (h : Patch sem w keys T σ.toTbl) (frame : SameLayout g g
 variable {x y : PoolScripts.Whole S E} {es : List (Event E)} {ts : List (Turn A S F X)}
 
 omit [∀ k, Nominal A (S.Arg k)] [Nominal A X] in
+/-- Concatenate both histories at a common native state. -/
+theorem Logged.trans {v : PoolScripts.Whole S E} {fs : List (Event E)} {us : List (Turn A S F X)}
+    (first : Logged M sem E es ts x y) (last : Logged M sem E fs us y v) :
+    Logged M sem E (es ++ fs) (ts ++ us) x v :=
+  Proofs.trans first last
+
+omit [∀ k, Nominal A (S.Arg k)] [Nominal A X] in
 /-- Forget the private schedule. -/
 theorem Logged.along (h : Logged M sem E es ts x y) : Along M sem E es x y :=
   Proofs.along h
