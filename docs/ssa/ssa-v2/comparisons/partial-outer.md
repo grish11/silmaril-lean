@@ -12,7 +12,7 @@ a derivation of this example requires at least one law from each row.
 The other eleven outer laws and every inner rule can be present in
 either case. **Whether the two kinds of law together suffice remains
 open.** This is a question about derivations. The two real schedulers
-have the same executions.
+have [literally equal original trees](original-trees.md), even as children of a fork.
 
 [Neel Krishnaswami][notice] wrote *ssa-v2* and its calculi. See revision
 `80df7eaef18731316a51ccf036a32b6eb662b033`,
