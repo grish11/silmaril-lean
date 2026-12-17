@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.RoundNames.Nested.Defs
+public import Silmaril.SSA.RoundNames.CachedName.Defs
 
-/-! Name flow, outside observations, repairs and a nested-lock example for
+/-! Name flow, outside observations, repairs and source receipts for
 Neel Krishnaswami's SC pool. Each layer also has its own narrow header. -/
