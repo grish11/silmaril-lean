@@ -34,8 +34,9 @@ def events(memory):
 
 
 class Suite:
-    def __init__(self, root, emit_only):
+    def __init__(self, root, emit_only, pvp_only):
         self.root = root
+        self.pvp_only = pvp_only
         self.emit_only = emit_only
         self.pv, self.vp = os.environ["PV"], os.environ["VP"]
 
@@ -75,7 +76,16 @@ class Suite:
         assert pv["angr_checked"]
         save(folder / "pv.json", pv)
         q = {k: pv["request"][k] for k in ("pc", "fuel", "layout", "regs", "memory")}
-        self.handoff("pvp", dict(blocks=pv["blocks"], request=q), pv["result"], folder)
+        artifact = {k: pv[k] for k in ("irsbs", "labels", "entry")}
+        self.handoff("pvp", dict(artifact, request=q), pv["result"], folder)
+        if self.pvp_only:
+            if errors is not None:
+                assert pv["result"]["error"] == errors[0]
+                print(name, errors[0], flush=True)
+                return
+            r, m = pv["result"]["regs"]["rax"], pv["result"]["memory"]
+            print(name, r, events(m), flush=True)
+            return r, m
         ctx = read(VP / "context.json")
         ctx.update(pc=pc, fuel=q["fuel"], layout=q["layout"], state=q["memory"])
         ctx["guest"].update(rax=rax, rsi=rsi, rip=pc)
@@ -99,16 +109,32 @@ class Suite:
         native.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         native.restype = ctypes.c_uint64
         assert ctypes.string_at(native, len(SAMPLE)) == SAMPLE
-        for x in range(256) if sweep else (0, 1, 246, 247, 248, 255):
+        def oracle(x):
             buf = (ctypes.c_ubyte * 80)(*([9] * 80))
             buf[16] = x
             before = list(buf)
             n = native(ctypes.byref(buf, 16), ctypes.byref(buf, 32))
             assert [i for i in range(80) if before[i] != buf[i]] == [32]
+            return n, list(buf)
+
+        for x in (0, 1, 246, 247, 248, 255):
+            n, buf = oracle(x)
             r, m = self.pair(f"byte-{x}", SAMPLE, (0, 9, 13), buffer=bytes([x]))
             assert r == n == (x + 9 if x else 0)
             assert m["bytes"] == [v if i in (16, 32) else None for i, v in enumerate(buf)]
             assert events(m) == [("load", 16, 1, x), ("store", 32, 1, buf[32])]
+
+        if sweep:
+            folder = self.root / "byte-255"
+            for side, py in (("angr", self.pv), ("ghidra", self.vp)):
+                cli(py, HERE / "sweep.py", side, folder)
+            rows = read(folder / "angr-sweep.json")
+            assert len(rows) == 256 and rows == read(folder / "ghidra-sweep.json")
+            for x, row in enumerate(rows):
+                n, buf = oracle(x)
+                assert row["regs"]["rax"] == n and row["memory"]["bytes"] == buf
+                assert events(row["memory"]) == [("load", 16, 1, x), ("store", 32, 1, buf[32])]
+            print("PVP sweep: 256 matched angr, Ghidra and native AMD64")
 
     def faults(self):
         err = {"uninitialized": {"addr": 16}}
@@ -160,16 +186,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     cases = ("branch", "complement", "sqlite", "calls", "faults")
     parser.add_argument("--case", action="append", choices=cases)
-    parser.add_argument("--sweep", action="store_true", help="repeat both full chains for all 256 inputs")
+    parser.add_argument("--sweep", action="store_true", help="replay saved PVP code on all 256 inputs")
     parser.add_argument("--emit-only", action="store_true", help="diagnose first engines only")
     parser.add_argument("--out", type=Path, help="retain evidence in a new directory")
+    parser.add_argument("--pvp-only", action="store_true", help="test SLEIGH → angr → Ghidra only")
     args = parser.parse_args()
+    if args.pvp_only:
+        cases = tuple(c for c in cases if c != "calls")
+        if args.case and "calls" in args.case:
+            parser.error("Calls requires VPV")
+    if args.sweep and (args.emit_only or args.case and "branch" not in args.case):
+        parser.error("--sweep requires branch handoffs")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         if args.out:
             root = args.out.resolve()
             root.mkdir()
-        suite = Suite(root, args.emit_only)
+        suite = Suite(root, args.emit_only, args.pvp_only)
         for case in args.case or cases:
             if case == "branch":
                 suite.branch(args.sweep)
