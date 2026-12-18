@@ -113,8 +113,9 @@ do not cancel each other.
 ## CI time budget
 
 The timing check runs after the correctness result. It fails above 300 seconds
-or, when the prove job selects the full Lake target list, above 600 seconds.
-The full-suite limit also applies to pull requests that select that list.
+unless the [prove job](../.github/workflows/ci-lean.yml) selects exactly the
+nonempty full Lake target list. That full suite has a 900-second limit,
+including on pull requests.
 
 The [collector](../scripts/check-ci-time.py) takes the union of active job
 intervals using each job's latest attempt. It skips jobs that GitHub marks

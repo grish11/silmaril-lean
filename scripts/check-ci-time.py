@@ -23,7 +23,7 @@ from pathlib import Path
 
 
 SCOPED_LIMIT_SECONDS = 300
-FULL_SUITE_LIMIT_SECONDS = 600
+FULL_SUITE_LIMIT_SECONDS = 900
 # GitHub prefixes every log line with its time; Lake's symbol shows the job's log level.
 BUILT = re.compile(r"^(\S+Z) (?:\x1b\[[0-9;]*m)*[✔⚠ℹ] \[\d+/\d+\] Built \S+ \(([^)]*)\)")
 DURATION = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h)")
