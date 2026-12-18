@@ -86,8 +86,8 @@ SQL parsing and error diagnostics.
 
 ## Build and replay
 
-Use the repository-pinned Lean toolchain. The checks include 23 public
-theorem axiom reports, to compare with the repository policy.
+Use the repository-pinned Lean toolchain. The checks include 37 public
+theorem axiom reports (23 handle and 14 focus), to compare with the repository policy.
 [Toolchain](../../../../lean-toolchain) · [Axiom policy](../../../../policy.toml) ·
 [Replay driver](../../../../tools/compiler-explorer/Replay.lean)
 
@@ -97,7 +97,8 @@ root=Silmaril.Machine.SQLite
 lake build --wfail +"$root".Handle.Checks +"$root".Allocator.Checks \
   +"$root".GlobalState.Store.Allocator.Checks
 make check CHECK_TARGETS="+$root.Handle.Checks"
-for module in "$root".Handle.{Defs,Thms,Checks} Silmaril.Proofs.Machine.SQLite.Handle.Laws; do
+for module in "$root".Handle.{Defs,Thms,Focus.Defs,Focus.Thms,Checks} \
+    Silmaril.Proofs.Machine.SQLite.Handle.{Laws,Focus.Laws}; do
   SILMARIL_REPLAY_MODULE="$module" lake env lean -DwarningAsError=true \
     tools/compiler-explorer/Replay.lean
 done
@@ -121,3 +122,36 @@ done
 [backup-finish-src]: https://github.com/sqlite/sqlite/blob/57520227c95396ce39ba6ecaac8d475b78dd3964/src/backup.c#L598-L647
 [vfs]: https://www.sqlite.org/c3ref/vfs_find.html
 [vfs-src]: https://github.com/sqlite/sqlite/blob/57520227c95396ce39ba6ecaac8d475b78dd3964/src/os.c#L351-L383
+
+## Reading related lifetimes
+
+Import `Silmaril.Machine.SQLite.Handle.Focus.Thms`. A statement's local
+payload cannot tell you whether its source still accepts commands or another
+object borrows that connection. Start with `v := Focus.observe h stmt`.
+Given `ChildAt h stmt c`, inspect `(v.seek c.parent.source).extract` and
+use `Focus.related` with evidence of the source's state. Backup destinations
+remain separate edges. The owners of a source and child need not coincide.
+
+`View` is a store comonad with a shared environment. `extract` reads the
+current position, `map` transforms observations, and `duplicate` makes
+a whole view available at each position. For example,
+`(v.duplicate.map (fun (w : Focus.View _ _ _) => MayCommand actor w.world w.key)).peek db`
+is the command precondition at `db` in that same history. The functor,
+naturality, counit and coassociativity equations hold by reduction.
+Only canonical `observe` views promise raw history lookup. Seeking any key
+preserves the snapshot, including live admission, zombie state, freed kind
+and absence. It neither allocates nor grants permission.
+
+`Focus.lifecycle` starts with command permission and the actor's statement
+as the sole source blocker. Legacy BUSY preserves the history. Deferred close
+creates a new history in which the source denies commands and the statement
+still admits cleanup. For each modeled release status, the theorem exhibits
+a sequence ending with both keys retired. It makes no claim about all executions.
+The regression composes this with prepare and selects an error status.
+Run `lake build +Silmaril.Machine.SQLite.Handle.Checks` for examples and
+axiom reports.
+
+These are observations of the sequential [handle relation at the design
+baseline](https://github.com/hiloopai/silmaril-lean/blob/1580b8bfe5248e45d4d9c409706aaf40d8081ed8/Silmaril/Machine/SQLite/Handle/Defs.lean)
+for [SQLite 3.54.1][release]. They establish no C pointer safety, public
+binding role, concurrency guarantee or implementation refinement.
