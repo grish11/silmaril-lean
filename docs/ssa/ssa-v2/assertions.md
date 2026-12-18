@@ -1,5 +1,7 @@
 # Assertions, heaps and parallel execution
 
+For ordinary and atomic accesses and the limits of the RA guarantees,
+see [The current model](current-model.md#releaseacquire).
 For later proofs and changes to the open items below, see
 [**current coverage**](current.md).
 

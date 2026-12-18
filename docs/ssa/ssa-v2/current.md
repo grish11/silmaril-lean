@@ -6,6 +6,10 @@ The [28-note reference](release.md#claims-in-the-28-notes) remains
 `80df7eaef18731316a51ccf036a32b6eb662b033`.
 For λSSA see [Jad Ghalayini and Neel Krishnaswami](papers.md).
 
+For the meaning of an equation, typing or closed-program guarantee,
+see [The current model](current-model.md). Krishnaswami's note at
+`1eabe0e3` explains the same Lean model as the pinned import.
+
 **Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-7f394f5c.md).**
 Pin `Silmaril.SSA.Krishnaswami7f394f5c.Thms` to freeze these exports.
 
@@ -2373,7 +2377,9 @@ For `7f394f5c`, run the
 [ranked copy checks](../../../tests/ssa/cumulative/README.md#ranked-copies).
 For the cumulative collection through `76b54c82`, use the
 [stage checks](../../../tests/ssa/cumulative/README.md#stage-edition).
-The table below covers earlier results and independent developments.
+The import index covers earlier results and independent developments.
+Its `model-1eabe0e3` rows check the 18 theorem names linked from
+[The current model](current-model.md) using their individual public imports.
 
 Each row of [current-api.tsv](current-api.tsv) gives a test or a merged
 proof PR number, the **one** import to use, a namespace and names relative
@@ -2395,7 +2401,7 @@ from the repository root with Python 3 and the pinned Lean toolchain.
 lake env python3 tests/ssa/krishnaswami/check_current.py
 ```
 
-Expect **1245 names, 257 individual imports, 109 worked examples**. Set `JOBS` to run
+Expect **1263 names, 273 individual imports, 109 worked examples**. Set `JOBS` to run
 several Lean processes concurrently. The example count is for this
 revision. If a linked page gains clients, the checker also runs those.
 The checks run in three stages.

@@ -3,6 +3,19 @@
 **Neel Krishnaswami** wrote the upstream Lean development, proofs and explanatory
 text in *ssa-v2*. This adaptation is published with his permission.
 
+## The current model
+
+Neel Krishnaswami’s *The current model* (`notes/concurrent/current-model.md`)
+appears at `1eabe0e321b0c303a8405ad3c13431e4d40012a0`. The
+[Silmaril guide](../../docs/ssa/ssa-v2/current-model.md) adapts his
+explanation and examples and links them to the public declarations.
+The [complete change](../../docs/ssa/ssa-v2/delta-current-model.tsv)
+adds this note and updates the concurrent and release/acquire indexes.
+The `notes/` tree changes from `7614e69ac8b10872519ec16641296c1133d7874a`
+to `7a195eca24ce68b7cb85fde83ca0f60be4f48047`. The parent
+`7f394f5c` and this revision have the same `lean/` tree.
+The proof pin and imports remain unchanged.
+
 ## Default import
 
 Use [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](../../Silmaril/SSA/KrishnaswamiCurrent/Thms.lean)

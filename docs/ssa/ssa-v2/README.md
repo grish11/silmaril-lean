@@ -8,6 +8,10 @@ Semantics of SSA* is joint work by **Jad Ghalayini and Neel Krishnaswami**.
 The comparisons with existing Silmaril languages, new models and additional
 proofs are attributed separately below.
 
+Read [The current model](current-model.md) for what the SC and RA
+theorems guarantee, with examples of a lock, a stale read and a CAS.
+Krishnaswami’s update at `1eabe0e3` changes only the notes.
+
 Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-7f394f5c.md)
 for the cumulative import, all sixteen S4 proofs and standard SC
 uniformity on runs and segments. The [standard run theorems](krishnaswami-7f394f5c.md#standard-soundness)
