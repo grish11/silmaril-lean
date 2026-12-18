@@ -149,7 +149,10 @@ workflow run number. Reruns retain that seed. Scheduled runs use the default
 branch and may be delayed.
 
 Replay from the tested checkout on Linux with JDK 21, Python 3.12 and elan
-using the repository toolchain. Use a fresh installation directory.
+using the repository toolchain. Set JAVA_HOME to the JDK. Run as a regular
+user on x86-64 with a fresh installation directory. Setup verifies the Ghidra
+archive and Python package hashes. Only mulpyplexer builds from source,
+using the pinned build tools.
 
 ```bash
 cd tools/ghidra-varint
@@ -157,6 +160,7 @@ root="$(mktemp -d)/ir-engines"
 bash chain/setup-ci.sh "$root"
 export PV="$root/pv/bin/python" VP="$root/vp/bin/python"
 export GHIDRA_HOME="$root/ghidra_12.0_PUBLIC"
+export TMPDIR="$root"
 lake build --wfail +Silmaril.Machine.Ghidra.Varint.VexGhidra.{AutoPV,AutoVPIO}.Defs
 lake env python3.12 chain/test_random.py --seed 23 --count 16
 lake env python3.12 chain/test_random.py --seed 23 --direction vpv --index 8

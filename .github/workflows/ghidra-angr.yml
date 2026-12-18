@@ -54,6 +54,7 @@ jobs:
         run: |
           export PV="$RUNNER_TEMP/ir-engines/pv/bin/python"
           export VP="$RUNNER_TEMP/ir-engines/vp/bin/python"
+          export TMPDIR="$RUNNER_TEMP/ir-engines"
           export GHIDRA_HOME="$RUNNER_TEMP/ir-engines/ghidra_12.0_PUBLIC"
           run() {
             echo "cd tools/ghidra-varint && lake env python3.12 chain/test_random.py --seed $1 --count $2"
