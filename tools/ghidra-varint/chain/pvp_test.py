@@ -6,11 +6,9 @@ import subprocess
 import sys
 import tempfile
 
-import pvp
-from irsb import lower, E, S
-
-PV = pvp.ROOT / "auto-pv"
+PV = Path(__file__).resolve().parents[1] / "auto-pv"
 sys.path.insert(0, str(PV))
+from irsb import lower, E, S
 from test import CMD, case, cases, unary, k
 from run import compare
 
@@ -20,6 +18,8 @@ def stripped(x):
 
 
 def context(q):
+    import pvp
+
     return {k: q[k] for k in pvp.CONTEXT}
 
 
@@ -32,15 +32,21 @@ def generated():
     lines = subprocess.check_output(
         CMD, input="\n".join(map(json.dumps, requests)), text=True
     )
+    return [(q, compare(q, json.loads(line)))
+            for q, line in zip(requests, lines.splitlines(), strict=True)]
+
+
+def check_generated(examples):
+    import pvp
+
     faults = 0
-    for q, line in zip(requests, lines.splitlines(), strict=True):
-        emitted = compare(q, json.loads(line))
+    for q, emitted in examples:
         wire = json.loads(json.dumps(stripped(emitted)))
         actual = pvp.saved(wire, context(q))["result"]
         assert actual == emitted["result"], (actual, emitted["result"])
         faults += int("error" in actual)
     print(
-        f"{len(requests)-faults} successful cases and {faults} modeled faults matched"
+        f"{len(examples)-faults} successful cases and {faults} modeled faults matched"
     )
 
 
@@ -63,8 +69,18 @@ def live(folder):
 
     image = folder / "branch.hex"
     image.write_text("0fb607 4883f800 7404 4883c009 8806 c3")
-    for byte, want in [(0, 0), (254, 263)]:
-        x = emit(image, "--reg", "rsi=32", "--buffer", f"{byte:02x}")
+    # compare and lower fork native validation workers. Finish both before
+    # importing pvp, which starts the multithreaded Ghidra JVM.
+    examples = generated()
+    branches = [(byte, want, emit(image, "--reg", "rsi=32", "--buffer", f"{byte:02x}"))
+                for byte, want in [(0, 0), (254, 263)]]
+    last = branches[-1][2]
+    code, labels, entry = lower(last["blocks"], last["request"]["pc"])
+
+    import pvp
+
+    check_generated(examples)
+    for byte, want, x in branches:
         q = context(x["request"])
         actual = pvp.saved(stripped(x), q)["result"]
         assert actual == x["result"] and actual["regs"]["rax"] == want
@@ -108,7 +124,6 @@ def live(folder):
     failed = subprocess.run(cli, capture_output=True, text=True)
     assert failed.returncode == 1 and "exhausted" in failed.stderr
     # Also consume the original materialized objects directly, then mutate.
-    code, labels, entry = lower(x["blocks"], q["pc"])
     assert pvp.chain(code, labels, entry, q)["result"] == x["result"]
     for block in code.values():
         for stmt in block.statements:
@@ -143,6 +158,5 @@ def live(folder):
 
 
 if __name__ == "__main__":
-    generated()
     with tempfile.TemporaryDirectory() as folder:
         live(Path(folder))

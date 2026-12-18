@@ -83,3 +83,9 @@ r=tools/ghidra-varint/vex-ghidra/replay_bridge.py
 The last two commands separately replay the automatic and legacy Lean
 closures. The physical tests cover fixed trusted fixtures, including
 changed target operations. They do not prove either external adapter.
+
+AutoPV native validation uses short-lived POSIX fork workers to bound
+LibVEX arena use. Run it in a single-threaded Linux process before
+starting a JVM, or in a separate Python executable. The handoff driver
+uses separate processes. VPV ends each conditional segment at the branch
+so a taken edge cannot execute fallthrough memory hooks.
