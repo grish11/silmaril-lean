@@ -62,7 +62,7 @@ theorem release_iff (actor : Owner) (i : Id) (c : Child Id Owner) :
     ChildAt v.world v.key c ∧ MayRelease actor v.world c ↔
       ChildAt h i c ∧ MayRelease actor h c := Iff.rfl
 
-/-- Start with the last owned statement. Even an error status retires both keys. -/
+/-- For each modeled status there is a last-statement cleanup retiring both keys. -/
 theorem lifecycle {actor : Owner} {registry : List Id} {status : Status}
     (ready : MayCommand actor h db)
     (present : ChildAt h stmt (.statement ⟨db, actor⟩))

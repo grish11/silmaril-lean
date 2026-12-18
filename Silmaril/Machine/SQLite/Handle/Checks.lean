@@ -132,15 +132,24 @@ example :
     Step actor registry (.prepare 1 .statement) before (.prepared .ok (some 3)) withStmt ∧
     Step actor registry (.close .legacy (some 1)) withStmt (.status .busy) withStmt ∧
     ∃ z done, Step actor registry (.close .deferred (some 1)) withStmt (.status .ok) z ∧
-      ¬ MayCommand actor z 1 ∧
+      ((Focus.observe z 1).seek 3).extract = some (.present statement.object) ∧
+      ((Focus.observe z 3).seek 1).extract = some (.present ⟨.connection, .zombie, readyData⟩) ∧
+      ¬ ((Focus.observe z 3).duplicate.map
+        (fun (w : Focus.View H Nat _) => MayCommand actor w.world w.key)).peek 1 ∧
+      (let v := (Focus.observe z 1).seek 3
+       ChildAt v.world v.key statement ∧ MayRelease actor v.world statement) ∧
       Step actor registry (.release .statement (some 3)) z (.released .error (some 1)) done ∧
       (Focus.observe done 3).duplicate.peek 1 = Focus.observe done 1 ∧
       ((Focus.observe done 3).seek 1).extract = some (.freed .connection) ∧
       (Focus.observe done 3).extract = some (.freed .statement) := by
-  obtain ⟨busy, z, done, deferred, _, denied, _, _, release, dbGone, stmtGone⟩ :=
+  obtain ⟨busy, z, done, deferred, parent, denied, child, allowed, release, dbGone, stmtGone⟩ :=
     Focus.lifecycle (registry := registry) (status := .error) statement_closable statement_at
       (fun _ _ known _ => (identify_child statement known).1)
-  exact ⟨.prepareStatement ready1 fresh3, busy, z, done, deferred, denied, release,
+  have edge := Focus.related (h := z) (i := 3) (c := statement)
+    (s := .zombie) (conn := readyData) child parent
+  exact ⟨.prepareStatement ready1 fresh3, busy, z, done, deferred, edge.1, edge.2,
+    fun cmd => denied ((Focus.commands_at actor 3 1).mp cmd),
+    (Focus.release_iff actor 3 statement).mpr ⟨child, allowed⟩, release,
     (Focus.refocus 3 1).2, dbGone, stmtGone⟩
 
 example : ((Focus.observe before 1).seek 3).extract = none := fresh3

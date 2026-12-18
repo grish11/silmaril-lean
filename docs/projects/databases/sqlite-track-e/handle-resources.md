@@ -86,8 +86,8 @@ SQL parsing and error diagnostics.
 
 ## Build and replay
 
-Use the repository-pinned Lean toolchain. The checks include 23 public
-theorem axiom reports, to compare with the repository policy.
+Use the repository-pinned Lean toolchain. The checks include 37 public
+theorem axiom reports (23 handle and 14 focus), to compare with the repository policy.
 [Toolchain](../../../../lean-toolchain) · [Axiom policy](../../../../policy.toml) ·
 [Replay driver](../../../../tools/compiler-explorer/Replay.lean)
 
@@ -97,7 +97,8 @@ root=Silmaril.Machine.SQLite
 lake build --wfail +"$root".Handle.Checks +"$root".Allocator.Checks \
   +"$root".GlobalState.Store.Allocator.Checks
 make check CHECK_TARGETS="+$root.Handle.Checks"
-for module in "$root".Handle.{Defs,Thms,Checks} Silmaril.Proofs.Machine.SQLite.Handle.Laws; do
+for module in "$root".Handle.{Defs,Thms,Focus.Defs,Focus.Thms,Checks} \
+    Silmaril.Proofs.Machine.SQLite.Handle.{Laws,Focus.Laws}; do
   SILMARIL_REPLAY_MODULE="$module" lake env lean -DwarningAsError=true \
     tools/compiler-explorer/Replay.lean
 done
@@ -144,7 +145,8 @@ and absence. It neither allocates nor grants permission.
 `Focus.lifecycle` starts with command permission and the actor's statement
 as the sole source blocker. Legacy BUSY preserves the history. Deferred close
 creates a new history in which the source denies commands and the statement
-still admits cleanup. Release retires both keys for any modeled status.
+still admits cleanup. For each modeled release status, the theorem exhibits
+a sequence ending with both keys retired. It makes no claim about all executions.
 The regression composes this with prepare and selects an error status.
 Run `lake build +Silmaril.Machine.SQLite.Handle.Checks` for examples and
 axiom reports.
