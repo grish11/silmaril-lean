@@ -50,7 +50,7 @@ class Suite:
             fault="error" in expected)
         actual = read(dest)
         assert actual["result"] == expected, (direction, folder, actual["result"], expected)
-        assert any(v for k, v in actual.items() if k != "result"), "missing target listing"
+        assert actual["program" if direction == "pvp" else "irsbs"], "missing target listing"
 
     def vex(self, folder, context, starts, calls=False, fault=False):
         args = [arg for n in starts for arg in ("--start", str(n))]
@@ -126,17 +126,21 @@ class Suite:
 
         if sweep:
             folder = self.root / "byte-255"
-            for side, py in (("angr", self.pv), ("ghidra", self.vp)):
-                cli(py, HERE / "sweep.py", side, folder)
-            rows = read(folder / "angr-sweep.json")
-            assert len(rows) == 256 and rows == read(folder / "ghidra-sweep.json")
-            for x, row in enumerate(rows):
-                n, buf = oracle(x)
-                assert row["regs"]["rax"] == n and row["memory"]["bytes"] == buf
-                assert events(row["memory"]) == [("load", 16, 1, x), ("store", 32, 1, buf[32])]
-            print("PVP sweep: 256 matched angr, Ghidra and native AMD64")
+            for direction in ("pvp",) if self.pvp_only else ("pvp", "vpv"):
+                for side, py in (("angr", self.pv), ("ghidra", self.vp)):
+                    cli(py, HERE / "sweep.py", direction, side, folder)
+                rows = read(folder / f"{direction}-angr-sweep.json")
+                assert len(rows) == 256 and rows == read(folder / f"{direction}-ghidra-sweep.json")
+                for x, row in enumerate(rows):
+                    n, buf = oracle(x)
+                    r, m = (row["regs"], row["memory"]) if direction == "pvp" else row["ok"]
+                    assert r["rax"] == n and m["bytes"] == buf
+                    assert events(m) == [("load", 16, 1, x), ("store", 32, 1, buf[32])]
+                print(direction, "sweep: 256 matched angr, Ghidra and native AMD64", flush=True)
 
     def faults(self):
+        self.pair("missing-successor", bytes.fromhex("eb04"), (0,),
+                  errors=("badPC", {"badPC": {"pc": 6}}))
         err = {"uninitialized": {"addr": 16}}
         self.pair("uninitialized", SAMPLE, (0, 9, 13), errors=(err, {"mem": {"f": err}}))
         self.pair("zero-fuel", SAMPLE, (0, 9, 13), fuel=0, errors=("exhausted", "exhausted"))
@@ -186,7 +190,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     cases = ("branch", "complement", "sqlite", "calls", "faults")
     parser.add_argument("--case", action="append", choices=cases)
-    parser.add_argument("--sweep", action="store_true", help="replay saved PVP code on all 256 inputs")
+    parser.add_argument("--sweep", action="store_true", help="replay saved code on all 256 inputs")
     parser.add_argument("--emit-only", action="store_true", help="diagnose first engines only")
     parser.add_argument("--out", type=Path, help="retain evidence in a new directory")
     parser.add_argument("--pvp-only", action="store_true", help="test SLEIGH → angr → Ghidra only")

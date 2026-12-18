@@ -1,5 +1,9 @@
 # AutoPV to executable AMD64 VEX
 
+For physical handoff of saved output, see [PVP](../chain/pvp.md)
+and the [joint acceptance tests](../chain/README.md).
+
+
 From the repository root, use the pinned Lean toolchain and a Python 3.13
 virtual environment on Linux x86-64.
 

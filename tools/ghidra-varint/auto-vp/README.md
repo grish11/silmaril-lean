@@ -1,5 +1,9 @@
 # Execute Lean-generated VEX translations in Ghidra
 
+For physical handoff of saved output, see [VPV](../chain/vpv.md)
+and the [joint acceptance tests](../chain/README.md).
+
+
 Use the root lean-toolchain, Python 3.10+ (tested on 3.13), JPype1 1.6.0,
 JDK 21 and the extracted [Ghidra 12.0 release](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.0_build).
 The ZIP SHA-256 is

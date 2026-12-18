@@ -9,7 +9,7 @@ ABI adapters are tested and outside the Lean proofs.
 * [PVP](pvp.md) starts with SLEIGH, then AutoPV and angr. Its handoff contains
   only printed IRSBs, labels, entry and program-free initial state.
   The intermediate body rows are withheld too.
-* VPV starts with PyVEX, then AutoVP or AutoCalls and Ghidra. Its
+* [VPV](vpv.md) starts with PyVEX, then AutoVP or AutoCalls and Ghidra. Its
   handoff contains the relocated p-code program and execution context.
 
 Use trusted local emitter output only. The formats include relocation,
@@ -28,7 +28,7 @@ export VP=/path/to/ghidra-env/bin/python
 export GHIDRA_HOME=/path/to/ghidra_12.0_PUBLIC
 h=Silmaril.Machine.Ghidra.Varint.VexGhidra
 lake build --wfail +$h.AutoPV.Defs +$h.AutoVPIO.Defs
-lake env python3 tools/ghidra-varint/chain/test_chain.py --pvp-only --out /tmp/chain-results
+lake env python3 tools/ghidra-varint/chain/test_chain.py --sweep --out /tmp/chain-results
 ```
 
 The output directory must be new. Omit `--out` to discard artifacts.
@@ -36,16 +36,50 @@ Select a suite with `--case branch`, `--case complement`, `--case sqlite`,
 `--case faults` or `--case calls`. Repeat the option to combine suites.
 
 The branch suite checks six inputs against the fixed [native function](sample.S).
-Add `--sweep` to replay the saved PVP listings in angr and Ghidra
+Add `--sweep` to replay both saved target programs in angr and Ghidra
 over all 256 inputs, with initialized guard bytes and one process per
-engine. This adds no source lifts or Lean runs.
+engine per direction. This adds no source lifts or Lean runs.
 The native oracle checks RAX and changed bytes. Ordered events are
 compared between engines. The other suites check NOT RAX, SQLite short
 varint put/get at 127, 128 and 300, and nested calls with a successful
 return and an expected mismatch. The mismatch must fail strict execution
-and retain its diagnostic. The faults suite checks an uninitialized
+and retain its diagnostic. The faults suite checks a missing successor and an uninitialized
 load and verifies that zero fuel takes precedence over that fault.
 
-At this checkpoint use `--pvp-only` for the implemented handoff,
-including NOT RAX. VPV and base VEX complement support are pending.
-`--emit-only` diagnoses first engines without testing interoperability.
+Use `--pvp-only` for the SLEIGH direction alone. `--emit-only` runs
+first-engine diagnostics without testing interoperability.
+
+## Replay a handoff
+
+The acceptance driver saves stripped inputs and translated listings.
+After the example above, rerun either direction without Lean or source IR:
+
+```sh
+d=tools/ghidra-varint/chain
+r=/tmp/chain-results/byte-255
+"$VP" "$d/pvp.py" "$r/pvp-input.json" /tmp/ghidra.json --require-success
+"$PV" "$d/vpv.py" "$r/vpv-input.json" /tmp/angr.json --require-success
+```
+
+The original emitters use different flag and register conventions. PVP
+relocates AutoPV's R10–R14 flag carriers into persistent unique slots.
+VPV consumes AutoVP's already relocated operations, fault tables and
+Calls monitors. Neither path requires the other emitter's source schema.
+Use strict mode to reject agreed faults and empty Calls execution.
+
+## Additional checks
+
+Install pypcode 3.3.3 in the Ghidra environment for the PVP regression.
+Run from the repository root with the environment above:
+
+```sh
+lake env "$VP" tools/ghidra-varint/chain/pvp_test.py
+lake env "$PV" tools/ghidra-varint/chain/vpv_test.py "$VP"
+r=tools/ghidra-varint/vex-ghidra/replay_bridge.py
+"$VP" "$r" --auto --upstream --angr-python "$PV"
+"$VP" "$r"
+```
+
+The last two commands separately replay the automatic and legacy Lean
+closures. The physical tests cover fixed trusted fixtures, including
+changed target operations. They do not prove either external adapter.
