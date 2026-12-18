@@ -119,8 +119,12 @@ artifact and results as available. For worker failures the first missing
 reply identifies the candidate case. Use the batch replay command if
 the failure depends on preceding cases.
 
-Add `--random-smoke` to the automatic upstream replay command above
-to run both directions with its fresh Lean build. Standard CI does not
-install the two external runtimes. The standalone self-test uses only
-the Python standard library and deliberately reverses event order to
-check mismatch reporting.
+The automatic upstream replay with `--auto --upstream --angr-python "$PV"`
+runs the default live smoke in both directions using its fresh Lean build.
+Run it with `"$VP"` and GHIDRA_HOME configured. Omitting the separate
+angr interpreter skips the live smoke.
+
+The existing CI helpers job discovers `scripts/test_ghidra_random.py`.
+It runs the standard-library self-tests with Python site packages disabled,
+including a deliberate event-order mismatch. It does not install or start
+Ghidra or angr. Live campaigns require the local setup above.

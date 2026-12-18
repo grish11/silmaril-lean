@@ -92,10 +92,7 @@ if __name__ == "__main__":
     parser.add_argument("--upstream", action="store_true")
     parser.add_argument("--auto", action="store_true", help="select automatic translation modules")
     parser.add_argument("--angr-python", help="Python executable in the separate AutoPV angr environment")
-    parser.add_argument("--random-smoke", action="store_true", help="test seeded physical handoffs")
     args = parser.parse_args()
-    if args.random_smoke and not args.angr_python:
-        parser.error("--random-smoke requires --auto --upstream --angr-python")
     if args.angr_python and not (args.auto and args.upstream):
         parser.error("--angr-python requires --auto --upstream")
     version = Path("lean-toolchain").read_text().strip().split(":")[-1]
@@ -118,7 +115,7 @@ if __name__ == "__main__":
                             print("Direct angr execution:", test, flush=True)
                             run(args.angr_python, "-B", folder / test,
                                 env={**os.environ, "AUTOPV_ANGR": "1"})
-            if args.random_smoke:
+            if args.angr_python:
                 chain = TOOLS.parent / "chain"
                 run(sys.executable, "-B", chain / "random_selftest.py")
                 run(sys.executable, "-B", chain / "test_random.py",
