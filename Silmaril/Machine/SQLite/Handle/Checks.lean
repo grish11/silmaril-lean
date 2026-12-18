@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Machine.SQLite.Handle.Thms
+import Silmaril.Machine.SQLite.Handle.Focus.Thms
 import Silmaril.Machine.SQLite.Allocator.Thms
 import Silmaril.Machine.SQLite.GlobalState.Store.Allocator.Thms
 
@@ -126,6 +126,24 @@ private theorem statement_closable : Closable actor withStmt 1 readyData := by
 
 example : Step actor registry (.close .legacy (some 1)) withStmt (.status .busy) withStmt :=
   close_busy_iff.mpr ⟨rfl, child_blocks_source statement_at, _, statement_closable⟩
+
+-- Compose the focused lifecycle with a successful prepare in the existing fixture.
+example :
+    Step actor registry (.prepare 1 .statement) before (.prepared .ok (some 3)) withStmt ∧
+    Step actor registry (.close .legacy (some 1)) withStmt (.status .busy) withStmt ∧
+    ∃ z done, Step actor registry (.close .deferred (some 1)) withStmt (.status .ok) z ∧
+      ¬ MayCommand actor z 1 ∧
+      Step actor registry (.release .statement (some 3)) z (.released .error (some 1)) done ∧
+      (Focus.observe done 3).duplicate.peek 1 = Focus.observe done 1 ∧
+      ((Focus.observe done 3).seek 1).extract = some (.freed .connection) ∧
+      (Focus.observe done 3).extract = some (.freed .statement) := by
+  obtain ⟨busy, z, done, deferred, _, denied, _, _, release, dbGone, stmtGone⟩ :=
+    Focus.lifecycle (registry := registry) (status := .error) statement_closable statement_at
+      (fun _ _ known _ => (identify_child statement known).1)
+  exact ⟨.prepareStatement ready1 fresh3, busy, z, done, deferred, denied, release,
+    (Focus.refocus 3 1).2, dbGone, stmtGone⟩
+
+example : ((Focus.observe before 1).seek 3).extract = none := fresh3
 
 private def zombie : H := withStmt.updatePresent 1 statement_closable.present .zombie readyData
 
@@ -262,6 +280,20 @@ example : borrowThenMalloc.step .findDefaultVfs (historyWorld initial)
   exact congrArg (Option.map (StoreEntry.object (Live := Allocator.Block Nat Nat) (Tombstone := Unit)))
     initial_vfs
 
+#print axioms Focus.View.map_id
+#print axioms Focus.View.map_comp
+#print axioms Focus.View.extract_map
+#print axioms Focus.View.duplicate_map
+#print axioms Focus.View.extract_duplicate
+#print axioms Focus.View.map_extract
+#print axioms Focus.View.coassoc
+#print axioms Focus.View.roundtrip
+#print axioms Focus.refocus
+#print axioms Focus.lookup_iff
+#print axioms Focus.related
+#print axioms Focus.commands_at
+#print axioms Focus.release_iff
+#print axioms Focus.lifecycle
 #print axioms open_ready
 #print axioms open_error_close_only
 #print axioms prepare_requires_command

@@ -121,3 +121,35 @@ done
 [backup-finish-src]: https://github.com/sqlite/sqlite/blob/57520227c95396ce39ba6ecaac8d475b78dd3964/src/backup.c#L598-L647
 [vfs]: https://www.sqlite.org/c3ref/vfs_find.html
 [vfs-src]: https://github.com/sqlite/sqlite/blob/57520227c95396ce39ba6ecaac8d475b78dd3964/src/os.c#L351-L383
+
+## Reading related lifetimes
+
+Import `Silmaril.Machine.SQLite.Handle.Focus.Thms`. A statement's local
+payload cannot tell you whether its source still accepts commands or another
+object borrows that connection. Start with `v := Focus.observe h stmt`.
+Given `ChildAt h stmt c`, inspect `(v.seek c.parent.source).extract` and
+use `Focus.related` with evidence of the source's state. Backup destinations
+remain separate edges. The owners of a source and child need not coincide.
+
+`View` is a store comonad with a shared environment. `extract` reads the
+current position, `map` transforms observations, and `duplicate` makes
+a whole view available at each position. For example,
+`(v.duplicate.map (fun (w : Focus.View _ _ _) => MayCommand actor w.world w.key)).peek db`
+is the command precondition at `db` in that same history. The functor,
+naturality, counit and coassociativity equations hold by reduction.
+Only canonical `observe` views promise raw history lookup. Seeking any key
+preserves the snapshot, including live admission, zombie state, freed kind
+and absence. It neither allocates nor grants permission.
+
+`Focus.lifecycle` starts with command permission and the actor's statement
+as the sole source blocker. Legacy BUSY preserves the history. Deferred close
+creates a new history in which the source denies commands and the statement
+still admits cleanup. Release retires both keys for any modeled status.
+The regression composes this with prepare and selects an error status.
+Run `lake build +Silmaril.Machine.SQLite.Handle.Checks` for examples and
+axiom reports.
+
+These are observations of the sequential [handle relation at the design
+baseline](https://github.com/hiloopai/silmaril-lean/blob/1580b8bfe5248e45d4d9c409706aaf40d8081ed8/Silmaril/Machine/SQLite/Handle/Defs.lean)
+for [SQLite 3.54.1][release]. They establish no C pointer safety, public
+binding role, concurrency guarantee or implementation refinement.
