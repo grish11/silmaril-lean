@@ -1,0 +1,75 @@
+name: Live Ghidra and angr
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ghidra-angr.yml'
+      - 'tools/ghidra-varint/**'
+      - 'Silmaril/Machine/Ghidra/**'
+      - 'Silmaril/Proofs/Machine/Ghidra/**'
+      - 'scripts/test_ghidra_random.py'
+      - 'lean-toolchain'
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-ir-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/ghidra-varint
+            Silmaril/Machine/Ghidra
+      - name: Build the two Lean runtime closures
+        run: |
+          archive=elan-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/leanprover/elan/releases/download/v4.4.0/$archive"
+          echo "0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd tools/ghidra-varint
+          "$HOME/.elan/bin/lake" build --wfail +Silmaril.Machine.Ghidra.Varint.VexGhidra.{AutoPV,AutoVPIO}.Defs
+      - name: Install isolated engine environments
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          bash tools/ghidra-varint/chain/setup-ci.sh "$RUNNER_TEMP/ir-engines"
+      - name: Compare complete results in both directions
+        id: live
+        working-directory: tools/ghidra-varint
+        run: |
+          export PV="$RUNNER_TEMP/ir-engines/pv/bin/python"
+          export VP="$RUNNER_TEMP/ir-engines/vp/bin/python"
+          export TMPDIR="$RUNNER_TEMP/ir-engines"
+          export GHIDRA_HOME="$RUNNER_TEMP/ir-engines/ghidra_12.0_PUBLIC"
+          run() {
+            echo "cd tools/ghidra-varint && lake env python3.12 chain/test_random.py --seed $1 --count $2"
+            lake env python3.12 chain/test_random.py --seed "$1" --count "$2" --failures "$RUNNER_TEMP/ir-failures"
+          }
+          # Includes permanent VPV regressions at zero-based indices 8 and 10.
+          run 23 16
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            run "$((1000000 + GITHUB_RUN_NUMBER))" 128
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && steps.live.outcome == 'failure'
+        with:
+          name: synthetic-ir-failures-${{ github.run_attempt }}
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/ir-failures/pvp-*.json
+            ${{ runner.temp }}/ir-failures/vpv-*.json

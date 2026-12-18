@@ -127,7 +127,7 @@ angr interpreter skips the live smoke.
 The existing CI helpers job discovers `scripts/test_ghidra_random.py`.
 It runs the standard-library self-tests with Python site packages disabled,
 including a deliberate event-order mismatch. It does not install or start
-Ghidra or angr. Live campaigns require the local setup above.
+Ghidra or angr.
 
 Each group of 16 consecutive indices covers all families once.
 [PVP](random_pvp.py) exercises arithmetic, aliases, flag carriers,
@@ -136,3 +136,38 @@ complement, lazy conditions, overlapping accesses, early exits, word
 loads and direct or indirect calls. Each group expects 13 successes
 and three faults per direction. For the VPV first-fault family the
 intent is a memory fault. The engines must agree on its exact payload.
+
+## Live CI
+
+The separate [Live Ghidra and angr workflow](../../../.github/workflows/ghidra-angr.yml)
+runs both real engines on hosted Ubuntu for PRs touching the listed model,
+adapter, toolchain or workflow paths. GitHub can truncate large path diffs.
+Check that the job actually ran. Every run tests seed 23, indices 0–15 in
+both directions, including VPV regressions 8 and 10. Nightly (04:37 UTC)
+and manual runs add 128 cases per direction with seed 1000000 plus the
+workflow run number. Reruns retain that seed. Scheduled runs use the default
+branch and may be delayed.
+
+Replay from the tested checkout on Linux with JDK 21, Python 3.12 and elan
+using the repository toolchain. Set JAVA_HOME to the JDK. Run as a regular
+user on x86-64 with a fresh installation directory. Setup verifies the Ghidra
+archive and Python package hashes. Only mulpyplexer builds from source,
+using the pinned build tools.
+
+```bash
+cd tools/ghidra-varint
+root="$(mktemp -d)/ir-engines"
+bash chain/setup-ci.sh "$root"
+export PV="$root/pv/bin/python" VP="$root/vp/bin/python"
+export GHIDRA_HOME="$root/ghidra_12.0_PUBLIC"
+export TMPDIR="$root"
+lake build --wfail +Silmaril.Machine.Ghidra.Varint.VexGhidra.{AutoPV,AutoVPIO}.Defs
+lake env python3.12 chain/test_random.py --seed 23 --count 16
+lake env python3.12 chain/test_random.py --seed 23 --direction vpv --index 8
+```
+
+Use the logged seed and count for a full replay or the failing direction and
+index for one case. On comparison failure, available synthetic JSON records
+are retained for three days. Setup failures may produce no record. These
+bounded tests exercise supported IR and intentional source faults. They
+provide no proof of the external engines or adapters.
