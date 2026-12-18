@@ -21,6 +21,9 @@ work. Rules and scheduler arguments adapted from the source are identified
 below. The proofs reuse the public ports and bridge. This contribution
 makes no changes or corrections to the upstream theorems.
 
+For revision `7f394f5c`, Silmaril’s [native run contracts](native-run-contracts.md)
+express each concurrent `Safe`, `Valid` or `Sem` judgment as one separation triple.
+
 ## Choose a judgment
 
 Names are relative to `Silmaril.SSA.SeparationInstitution`. Imported
