@@ -89,3 +89,38 @@ LibVEX arena use. Run it in a single-threaded Linux process before
 starting a JVM, or in a separate Python executable. The handoff driver
 uses separate processes. VPV ends each conditional segment at the branch
 so a taken edge cannot execute fallthrough memory hooks.
+
+## Seeded differential tests
+
+Use the same PV, VP, GHIDRA_HOME and Lean setup above. These tests
+generate bounded repository IR only. They do not lift random machine
+bytes or execute native sample functions. Both stages use the existing
+physical adapters. Lean checks the first translation. The second stage
+receives only emitted IR and initial state. Complete results must match,
+including ordered events, continuation stacks and fault payloads. Each
+generator specifies success or an expected fault kind in advance.
+
+```sh
+d=tools/ghidra-varint/chain
+python3 "$d/random_selftest.py"
+lake env python3 "$d/test_random.py"
+lake env python3 "$d/test_random.py" --seed 42 --count 256
+lake env python3 "$d/test_random.py" --seed 42 --direction vpv --index 17
+```
+
+The default seed is 13295 with 16 cases per direction. Count is bounded
+at 4096. Each zero-based index uses its own SHA-256-derived random stream
+keyed by seed and direction. Reproduce with the same checkout and Python
+version. Each worker handles up to 16 cases with a 120-second timeout.
+Use `--timeout` to adjust it. Failures exit nonzero and save a JSON file
+under the system temporary directory's `chain-failures` folder or
+`--failures DIR`. It includes the replay command, request, stripped
+artifact and results as available. For worker failures the first missing
+reply identifies the candidate case. Use the batch replay command if
+the failure depends on preceding cases.
+
+Add `--random-smoke` to the automatic upstream replay command above
+to run both directions with its fresh Lean build. Standard CI does not
+install the two external runtimes. The standalone self-test uses only
+the Python standard library and deliberately reverses event order to
+check mismatch reporting.
