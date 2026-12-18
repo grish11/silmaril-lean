@@ -7,6 +7,22 @@ text in *ssa-v2*. This adaptation is published with his permission.
 
 Use [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](../../Silmaril/SSA/KrishnaswamiCurrent/Thms.lean)
 for the current collection. The
+[edition through `7f394f5c`](../../docs/ssa/ssa-v2/krishnaswami-7f394f5c.md)
+adapts Krishnaswami's ranked share witnesses, inductive copy reasons,
+guarded forward simulation and stage reductions from
+`7f394f5c8c21de5007736dc2c4e6437b224cf017`.
+The Git tree of `lean/` is `6ac19c475f747c95356155b9ca0896a9707143de`.
+Krishnaswami proves guarded stage preservation and uniformity of the
+standard SC equality on runs at `0ac54b9f`. He removes the uniformity
+premise of 34 run results at `81c9d6e7`, 29 of which remain at the
+pin. At `7f394f5c` he proves uniformity for standard SC thread-by-thread
+safety and specializes 14 more results. Silmaril reuses earlier
+public proofs for the applications and contributes the comparisons,
+progress corollary, forward-run specialization, separate
+[RunSoundness import](../../Silmaril/SSA/RunSoundness/Thms.lean),
+naming, layout and checks.
+
+The
 [edition through `76b54c82`](../../docs/ssa/ssa-v2/krishnaswami-76b54c82.md)
 adapts Krishnaswami's guarded forward moves, backward stages and
 conditional loop uniformity proofs from

@@ -6,7 +6,8 @@ discarded model can be useful even when the corrected model validates
 the desired rule. Keep the two statements and their observations distinct.
 
 For the forward simulation and the reported defect of the stage invariant,
-see [corrections through 76b54c82](stage-history.md).
+see [corrections through 76b54c82](stage-history.md) and
+[the copy and exposure changes through 7f394f5c](krishnaswami-7f394f5c.md#which-earlier-premises-failed).
 
 ## At the pin
 
@@ -382,6 +383,14 @@ with the [retained design](#fork-preconditions-and-choice).
   fix simulation and equality up to an assertion beside threads.
 
 ## Pool uniformity
+
+For Krishnaswami's designated SC heap and equality on runs,
+[the stage proof](krishnaswami-7f394f5c.md#s4-ledger-at-the-pin)
+discharges the uniformity premise. [Thread-by-thread soundness](krishnaswami-7f394f5c.md#thread-by-thread-applications)
+also uses proved standard SC uniformity. The
+[`prog3` level premises](krishnaswami-7f394f5c.md#incompatible-premises-for-prog3)
+are inconsistent. The counterexamples and earlier
+results below concern their own stated maps, machines and relations.
 
 The [fourth path list](delta-uniformity.tsv) runs from `2a270df` to
 `98dd29c346f437db05ab9000fb7c28055bf69a54` on 2026-12-16. The latter is

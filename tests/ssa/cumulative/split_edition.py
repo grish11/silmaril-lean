@@ -210,12 +210,19 @@ def clients(tmp, maps, orders=ORDERS):
     print("Checked the guide and 42 clients separately and in both cumulative orders.")
 
 
+def check_current():
+    stage = "Silmaril.SSA.Krishnaswami76b54c82.Thms"
+    rank = "Silmaril.SSA.Krishnaswami7f394f5c.Thms"
+    require(re.findall(r"^public import (\S+)$", inventory.path(CURRENT).read_text(), re.M)
+            == [rank], "Unexpected Current edition")
+    for edition, predecessor in [(rank, stage), (stage, PINNED)]:
+        require("public import " + predecessor in inventory.path(edition).read_text().splitlines(),
+                "Missing preceding edition in " + edition)
+
+
 def public_checks(tmp, maps):
     inventories()
-    successor = "Silmaril.SSA.Krishnaswami76b54c82.Thms"
-    require(re.findall(r"^public import (\S+)$", inventory.path(CURRENT).read_text(), re.M)
-            == [successor] and "public import " + PINNED in inventory.path(successor).read_text().splitlines(),
-            "Current must still re-export the split edition")
+    check_current()
     # Reassert each historical closure with its own root and original counts.
     compile_audit(tmp, ".")
     roots = ["joint"] + ["joint-" + p for p in check.PINS if (HERE / f"families-{p}.txt").exists()]

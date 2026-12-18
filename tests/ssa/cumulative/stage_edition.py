@@ -37,7 +37,12 @@ def history(repo):
     delta = prior.rows(table("inputs"))[1:]
     if repo is None:
         return
-    parents = git(repo, "rev-list", "--reverse", "--parents", BASE + ".." + PIN)
+    check_delta(repo, pins, delta)
+
+
+def check_delta(repo, pins, delta, deleted=frozenset()):
+    base, pin = pins[0][0], pins[-1][0]
+    parents = git(repo, "rev-list", "--reverse", "--parents", base + ".." + pin)
     require(parents == [b[0] + " " + a[0] for a, b in zip(pins, pins[1:])],
             "Different parent chain")
     for p, lean, notes in pins:
@@ -50,10 +55,10 @@ def history(repo):
         rows = git(repo, "ls-tree", "-r", commit, "--", *paths)
         return {p: info.split()[2] for info, p in (r.split("\t") for r in rows)}
 
-    before, after = blobs(BASE), blobs(PIN)
-    require(not before.keys() - after.keys(), "Unexpected deletion")
-    changes = [(p, before.get(p, "-"), after[p]) for p in sorted(after)
-               if before.get(p) != after[p]]
+    before, after = blobs(base), blobs(pin)
+    require(before.keys() - after.keys() == deleted, "Unexpected deletion")
+    changes = [(p, before.get(p, "-"), after.get(p, "-"))
+               for p in sorted(before.keys() | after.keys()) if before.get(p) != after.get(p)]
     require(changes == list(map(tuple, delta)), "Different build input delta")
 
 
@@ -62,7 +67,7 @@ def imports(mod):
 
 
 def prepare(tmp):
-    require(imports(split.CURRENT) == [ROOT], "Current must import only the stage edition")
+    split.check_current()
     families = imports(ROOT)
     require(families[0] == split.PINNED, "Missing predecessor")
     orders = [[ROOT], [*reversed(families), ROOT]]
@@ -94,10 +99,14 @@ def public(tmp, orders, maps):
         operators.constructors(tmp, ".", order)
         split.compare.compare(tmp, order)
     split.clients(tmp, maps, orders)
-    client = (HERE / "StageClient.lean").read_text()
+    client_guide(tmp, orders, "Stage", PIN)
+
+
+def client_guide(tmp, orders, label, pin):
+    client = (HERE / (label + "Client.lean")).read_text()
     reverse = [*reversed(INDEPENDENT), *orders[1]]
     for i, roots in enumerate([[split.CURRENT, *INDEPENDENT], reverse]):
-        name = "StageClient" + str(i)
+        name = label + "Client" + str(i)
         body = re.sub(r"^import \S+\n", "", client, flags=re.M)
         imports = "".join("import " + m + "\n" for m in roots)
         file = tmp / (name + ".lean")
@@ -105,11 +114,11 @@ def public(tmp, orders, maps):
         core.lean(tmp, "-o", file.with_suffix(".olean"), file)
         print(core.lean(tmp, "--run", HERE / "Closure.lean", "stage-client", name,
                         root=HERE).decode(), end="")
-    guide = prior.DOC / "krishnaswami-76b54c82.md"
+    guide = prior.DOC / ("krishnaswami-" + pin[:8] + ".md")
     blocks = re.findall(r"^```lean\n(.*?)^```$", guide.read_text(), re.M | re.S)
-    require(len(blocks) == 1, "Missing stage guide example")
-    (tmp / "StageGuide.lean").write_text(blocks[0])
-    core.lean(tmp, tmp / "StageGuide.lean")
+    require(len(blocks) == 1, "Missing guide example in " + guide.name)
+    (tmp / (label + "Guide.lean")).write_text(blocks[0])
+    core.lean(tmp, tmp / (label + "Guide.lean"))
 
 
 def main():

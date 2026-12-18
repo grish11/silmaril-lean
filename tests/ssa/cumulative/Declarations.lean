@@ -135,6 +135,16 @@ private def writeDecls (env : Environment) : Write Unit := do
       let some line := lines.find? c.name | continue
       writeConstant env c line
 
+private def writeNames (env : Environment) (ns : Array String) : Write Unit := do
+  for str in ns do
+    let n := str.toName
+    let some c := env.find? n | throw <| IO.userError s!"Missing generated name {n}"
+    let some i := env.getModuleIdxFor? n | throw <| IO.userError s!"No owner for {n}"
+    let mod := env.header.moduleNames[i.toNat]!
+    unless mod.getRoot == `SSA do throw <| IO.userError s!"Unexpected owner of {n}"
+    emit (.sourceFile mod.toString)
+    writeConstant env c 0
+
 /-- These two generated inductives and their constructors have no compiler source range. -/
 private def writeRules (env : Environment) (expected : Nat) : Write Unit := do
   let owner := `SSA.Generic.Calculus.Conc.MetaRules
@@ -350,6 +360,7 @@ public def main (args : List String) : IO Unit := do
   initSearchPath (← findSysroot)
   let source := importModules #[{module := `SSA}] {} (level := .private)
   match args with
+  | ["export-names", path] => (writeNames (← source) (← IO.FS.lines path)).run' {}
   | ["export"] => (writeAll (← source) (some 112)).run' {}
   | ["export-113"] | ["export-1eb1e67f"] => (writeAll (← source) (some 113)).run' {}
   | ["export-fixture"] => (writeAll (← source) none).run' {}

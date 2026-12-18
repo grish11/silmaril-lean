@@ -6,10 +6,19 @@ The [28-note reference](release.md#claims-in-the-28-notes) remains
 `80df7eaef18731316a51ccf036a32b6eb662b033`.
 For λSSA see [Jad Ghalayini and Neel Krishnaswami](papers.md).
 
-**Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-76b54c82.md).**
-Pin `Silmaril.SSA.Krishnaswami76b54c82.Thms` to freeze these exports.
+**Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-7f394f5c.md).**
+Pin `Silmaril.SSA.Krishnaswami7f394f5c.Thms` to freeze these exports.
 
-**Which forward transitions are proved?** In `SSA.V76b54c82.SC.Pool`,
+**Which forward transitions are proved?** In `SSA.V7f394f5c.SC.Pool`,
+Krishnaswami proves guarded steps and moves with ranked share
+witnesses and inductive reasons for retaining free lock copies.
+The [S4 ledger](krishnaswami-7f394f5c.md#s4-ledger-at-the-pin)
+tracks all sixteen proved leaves. The move link now restricts
+new predictions to names of the label, closing the last continuation
+case. `s4KeepOk` proves guarded preservation, and `SC.Std.unif_std`
+proves uniformity of the standard SC equality on runs.
+
+**The preceding stage edition.** In `SSA.V76b54c82.SC.Pool`,
 Krishnaswami proves guarded steps and moves, including all nine
 rest-thread cases, binding and flushing. The strong relation still
 permits self-referential and cyclic free copies. He reports
@@ -24,7 +33,18 @@ The independent [StageLink](comparisons/stage-link.md) and
 [StageBatch](comparisons/stage-batch.md) results have their own
 imports and are outside the author inventory.
 
-**Which soundness theorem applies?**
+**Which soundness theorem applies?** For the standard interpretation
+on runs, [the new SC and RA theorems](krishnaswami-7f394f5c.md#standard-soundness)
+allow `fixUnif` at either flag. Both use the SC equality. The
+level reading keeps the restriction `¬ R false .roInvTot`.
+References to an open standard run premise below describe earlier
+versions. For thread-by-thread safety, `unif_std_seg` discharges
+uniformity for the older standard SC equality. Its [applications](krishnaswami-7f394f5c.md#thread-by-thread-applications)
+retain acquisition, effect-transfer and determinacy guards. Generic
+models still require their own proofs. For `prog3` see the
+[incompatible premises and usable theorem](krishnaswami-7f394f5c.md#incompatible-premises-for-prog3).
+
+**Earlier conditional soundness.**
 Krishnaswami’s [second soundness proof](krishnaswami-4648594c.md#two-routes-from-an-equation-to-both-schedulers)
 allows `fixUnif` at `false` without a pool uniformity proof.
 Exclude `acquire1` at both flags and both equation-to-effect rules
@@ -199,6 +219,11 @@ and updated notes through `bef25974`. For later proofs see the
   and [native MLIR and heap examples](acceptance.md)
 
 ## Which source files changed?
+
+After `76b54c82`, the [input delta](../../../tests/ssa/cumulative/rank-inputs.tsv)
+adds 57 build inputs, changes 94 and removes one. At `7f394f5c` the comparison
+covers **23,971 occurrences of 23,963 names** in 1,203 source modules.
+See the [closure and generated identities](krishnaswami-7f394f5c.md#coverage-and-replay).
 
 After `f590ad4c`, the [endpoint delta](../../../tests/ssa/cumulative/stage-inputs.tsv)
 adds 101 build inputs and changes 79. At `76b54c82` the comparison
@@ -826,6 +851,11 @@ choose between input conditions and tests on the premise proof.
 
 ### Uniformity and loop simulation
 
+The following comparisons record earlier approaches and distinct
+contracts. For the designated SC model on runs, the
+[completed proof](krishnaswami-7f394f5c.md#what-follows-for-uniformity)
+supersedes the open uniformity question at those earlier pins.
+
 **Pure map.** On the revised standard heap,
 [`fixUnif_runs`](comparisons/ranked-derivations.md) takes four partial
 typings and a **derived** commuting square. No name guard is needed.
@@ -982,7 +1012,8 @@ adds a tracked name. In `SSA.Designated.SC.Std`, use
 `founded_of_contactRank` and then `unif_of_founded` for all five
 observations, including infinitely many marks on **one run**.
 Children may stay live indefinitely. The laws (F) and (V) supply
-no such rank. **Unrestricted standard pool uniformity remains open.**
+no such rank. The [standard proof on runs](krishnaswami-7f394f5c.md#what-follows-for-uniformity)
+uses the stage invariant and needs no such rank on returns.
 
 **[Krishnaswami’s finite cuts](krishnaswami-pool-rounds.md)** ·
 `488dd80e56e92af0a1f7b2bed52e6e11b609dd8e`, Lean tree
@@ -2338,6 +2369,8 @@ example (S : SSA.Sig) (P : CTy S.Base) :
 
 ## Check the public imports
 
+For `7f394f5c`, run the
+[ranked copy checks](../../../tests/ssa/cumulative/README.md#ranked-copies).
 For the cumulative collection through `76b54c82`, use the
 [stage checks](../../../tests/ssa/cumulative/README.md#stage-edition).
 The table below covers earlier results and independent developments.

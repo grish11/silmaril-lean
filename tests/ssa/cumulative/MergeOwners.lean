@@ -17,6 +17,7 @@ private def joint := `Silmaril.SSA.KrishnaswamiEacde6ef.Thms
 private def probe := `Silmaril.SSA.Krishnaswami4e6bef02.Thms
 private def detach := `Silmaril.SSA.GuardedLiberalJoin.Detach.Thms
 private def split := `Silmaril.SSA.KrishnaswamiF590ad4c.Thms
+private def rank := `Silmaril.SSA.Krishnaswami7f394f5c.Thms
 private def stage := `Silmaril.SSA.Krishnaswami76b54c82.Thms
 
 private def importsOf (env : Environment) (root : Name) : IO NameHashSet := do
@@ -81,12 +82,35 @@ private def preserved (inputs : Array Import) (base : Name) (expected : Nat × N
     throw <| IO.userError s!"Changed public inventory of {base}: {files}, {names.size}"
   IO.println s!"Preserved {names.size} public names in {files} earlier modules."
 
+/-- Compare hidden bodies too. In the reverse order Lean may select a
+different copy of a pre-existing helper. Remove all successor modules
+and reproduce precisely that order using the predecessor alone. -/
+private def preservedBodies (env : Environment) (canonical : Bool) : IO Unit := do
+  let previousModules ← importsOf env stage
+  let imports : Array Import := if canonical then #[{ module := stage }] else
+    env.header.modules.filterMap fun m =>
+      if previousModules.contains m.module then some { module := m.module } else none
+  let old ← importModules imports {} (level := .private)
+  let mut names : NameHashSet := {}
+  for m in old.header.modules, data in old.header.moduleData do
+    unless m.module.getRoot == `Silmaril do continue
+    unless m.hasData && m.importAll do throw <| IO.userError s!"Missing bodies for {m.module}"
+    for c in data.constants do
+      if names.contains c.name then continue
+      let some prior := old.find? c.name | throw <| IO.userError s!"Missing {c.name}"
+      unless env.find? c.name == some prior && (← owner old c.name) == (← owner env c.name) do
+        throw <| IO.userError s!"Changed preceding body or owner: {c.name}"
+      names := names.insert c.name
+  unless names.size == 132671 do throw <| IO.userError "Changed private inventory"
+  IO.println s!"Preserved {names.size} preceding effective private records and owners."
+
 /-- Compare *every* copy, even when the active proof imports an older
 declaration indirectly. Report the older equations with differing proofs
 only if the new declarations use none of them. -/
 private def audit (env : Environment) (report : Bool) : IO Unit := do
   let stages := (env.getModuleIdx? stage).isSome
-  let older ← importsOf env (if stages then split else previous)
+  let ranked := (env.getModuleIdx? rank).isSome
+  let older ← importsOf env (if ranked then stage else if stages then split else previous)
   let mut roots := #[]
   for m in env.header.modules, data in env.header.moduleData do
     if m.module.getRoot != `Silmaril || older.contains m.module then continue
@@ -126,7 +150,8 @@ private def audit (env : Environment) (report : Bool) : IO Unit := do
     unless env.find? n == some c do throw <| IO.userError s!"Different effective declaration {n}"
   unless seen.size == active.size do throw <| IO.userError "Missing owners"
   let expected :=
-    if stages then (4692, 17078, 5418, 96)
+    if ranked then (3236, 31301, 6254, 96)
+    else if stages then (4692, 17078, 5418, 96)
     else if (env.getModuleIdx? split).isSome then (7710, 16542, 4092, 96)
     else if probes then (1916, 12738, 2320, 96) else (685, 10791, 1547, 96)
   let observed := (roots.size, active.size, repeated, inactive.size)
@@ -148,7 +173,7 @@ public def main (args : List String) : IO Unit := do
         `Silmaril.SSA.KrishnaswamiPEProved.Thms, `Silmaril.SSA.KrishnaswamiForwardChain.Thms,
         `Silmaril.SSA.KrishnaswamiForwardS4.Thms, `Silmaril.SSA.KrishnaswamiPEKnown.Thms,
         `Silmaril.SSA.KrishnaswamiLiberalSound.Thms, `Silmaril.SSA.KrishnaswamiUnifForward.Thms, probe]
-    | "split" :: roots | "stage" :: roots => pure (roots.toArray.map String.toName)
+    | "split" :: roots | "stage" :: roots | "rank" :: roots => pure (roots.toArray.map String.toName)
     | _ => throw <| IO.userError "Unknown owner audit"
   let inputs := order.map fun m => ({ module := m } : Import)
   if args.head? == some "split" then
@@ -157,5 +182,9 @@ public def main (args : List String) : IO Unit := do
   if args.head? == some "stage" then
     unless order.contains stage do throw <| IO.userError "Missing stage edition"
     preserved inputs split (5485, 82428)
+  if args.head? == some "rank" then
+    unless order.contains rank do throw <| IO.userError "Missing ranked edition"
+    preserved inputs stage (5723, 83688)
   let env ← importModules inputs {} (level := .private)
   audit env report
+  if args.head? == some "rank" then preservedBodies env (order == #[rank])
