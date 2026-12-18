@@ -115,6 +115,11 @@ if __name__ == "__main__":
                             print("Direct angr execution:", test, flush=True)
                             run(args.angr_python, "-B", folder / test,
                                 env={**os.environ, "AUTOPV_ANGR": "1"})
+            if args.angr_python:
+                chain = TOOLS.parent / "chain"
+                run(sys.executable, "-B", chain / "random_selftest.py")
+                run(sys.executable, "-B", chain / "test_random.py",
+                    env={**os.environ, "PV": args.angr_python, "VP": sys.executable})
         else:
             replay(Path(directory), TOPICS)
         if args.upstream and not args.auto:

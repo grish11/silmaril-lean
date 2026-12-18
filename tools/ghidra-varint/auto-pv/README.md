@@ -1,5 +1,9 @@
 # AutoPV to executable AMD64 VEX
 
+For physical handoff of saved output, see [PVP](../chain/pvp.md)
+and the [joint acceptance tests](../chain/README.md).
+
+
 From the repository root, use the pinned Lean toolchain and a Python 3.13
 virtual environment on Linux x86-64.
 
@@ -47,11 +51,23 @@ result = execute(code, labels, entry, q["regs"], q["memory"], q["layout"], q["fu
 ```
 
 code maps relocated addresses to pyvex.IRSB objects. Only feed lower trusted
-exporter output. The C sanity checker can terminate the process on invalid IR.
+exporter output.
 Every block undergoes IRSB.typecheck and LibVEX sanityCheckIRSB with flatness
 required and Ity_I64 guest words. The concrete runner executes these same
 PyVEX statements, expressions, exits and next fields. It never consults
 the bodies, source table or expected result.
+
+Validation requires a Linux process that can safely fork. A short-lived
+child inherits the generated objects and performs both checks. Its exit
+releases LibVEX's C allocation arena. The parent requires a successful
+exit and explicit completion of the entire batch before returning code.
+Small images use one child. Larger images split at block boundaries
+with a target of 8192 statements per batch. An oversized single block
+is checked intact and can still exceed native capacity. A failed child
+raises a validation error in the parent. Use a single-threaded driver.
+This isolates allocation lifetime and does not make untrusted IR safe.
+The SLEIGH suite repeatedly validates the same full SQLite image eight
+times in one parent process.
 
 ## Execution contract
 
@@ -145,6 +161,15 @@ A constant-space branch counts p-code operations within an instruction
 and is rejected. Missing targets (including instruction interiors)
 remain missing PCs. Unknown spaces, aliases and opcodes fail import
 even in unreachable code. No operation is silently dropped.
+
+SLEIGH INT_NEGATE (bitwise NOT) requires one input of the same byte
+width as its destination. Import emits one INT_XOR with a same-width
+all-ones constant. It adds no flag writes and retains any following
+zero extension, as in NOT EAX. NOT AX fails the width check. NOT AL
+still faults on the unsupported byte-register write. The
+[Lean lemmas](../../../Silmaril/Machine/Ghidra/Varint/VexGhidra/AutoPV/Thms.lean)
+prove the bounded scalar identity and the complete lowered NOT RAX
+operation. The Python importer and emitted IRSBs are tested separately.
 
 **Selecting --sleigh selects Codec.execute semantics.** Import preserves
 representable syntax and operation order. Execution can still fault on

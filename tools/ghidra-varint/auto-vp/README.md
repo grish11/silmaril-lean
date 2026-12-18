@@ -1,5 +1,9 @@
 # Execute Lean-generated VEX translations in Ghidra
 
+For physical handoff of saved output, see [VPV](../chain/vpv.md)
+and the [joint acceptance tests](../chain/README.md).
+
+
 Use the root lean-toolchain, Python 3.10+ (tested on 3.13), JPype1 1.6.0,
 JDK 21 and the extracted [Ghidra 12.0 release](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.0_build).
 The ZIP SHA-256 is
@@ -120,7 +124,9 @@ with block and location diagnostics. Base ingestion accepts only Ijk_Boring
 and Ijk_Ret. Representable but unsupported operations retain their names
 and fault when reached, preserving earlier faults and untaken paths.
 The lift CLI saves the agreed fault and exits nonzero on execution failure.
-For example, NOT RAX lifts to unsupported Iop_Not64. An unused lazy flag
+NOT RAX lifts to Iop_Not64 and lowers to INT_AND and INT_XOR with a
+64-bit all-ones mask. It preserves the lazy flags. NOT EAX still faults
+on unsupported Iop_Not32. An unused lazy flag
 code can be stored even if evaluating that code would fault.
 
 `lift.extract_blocks(irsbs)` is independent of the execution profile and
