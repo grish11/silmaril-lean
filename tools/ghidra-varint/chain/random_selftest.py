@@ -18,16 +18,21 @@ class Checks(unittest.TestCase):
             self.assertEqual(all_cases[:8], [draw(direction, i) for i in range(8)])
         self.assertNotEqual(draw("pvp", 0), draw("vpv", 0))
 
-    def test_pvp_generator(self):
-        from random_pvp import FAMILIES, generate
-        def sample(i):
-            return generate(t.rng(13295, "pvp", i), i)
-        cases = [sample(i) for i in range(16)]
-        self.assertEqual({family for family, _, _ in cases}, set(FAMILIES))
-        self.assertEqual({fault for _, _, fault in cases},
-                         {None, "bounds", "exhausted", "uninitialized"})
-        for i in reversed(range(16)):
-            self.assertEqual(cases[i], sample(i))
+    def test_generators(self):
+        import random_pvp
+        import random_vpv
+
+        for direction, generator, faults in [
+            ("pvp", random_pvp, {None, "bounds", "exhausted", "uninitialized"}),
+            ("vpv", random_vpv, {None, "mem", "exhausted", "mismatch"}),
+        ]:
+            def sample(i):
+                return generator.generate(t.rng(13295, direction, i), i)
+            cases = [sample(i) for i in range(16)]
+            self.assertEqual({family for family, _, _ in cases}, set(generator.FAMILIES))
+            self.assertEqual({fault for _, _, fault in cases}, faults)
+            for i in reversed(range(16)):
+                self.assertEqual(cases[i], sample(i))
 
     def test_intent(self):
         err = {"error": {"vex": {"fault": {"mem": {"f": {"bounds": {}}}}}}}

@@ -104,8 +104,8 @@ generator specifies success or an expected fault kind in advance.
 d=tools/ghidra-varint/chain
 python3 "$d/random_selftest.py"
 lake env python3 "$d/test_random.py"
-lake env python3 "$d/test_random.py" --seed 42 --count 256
-lake env python3 "$d/test_random.py" --seed 42 --direction vpv --index 17
+lake env python3 "$d/test_random.py" --seed 20261218 --count 128
+lake env python3 "$d/test_random.py" --seed 20261218 --direction vpv --index 14
 ```
 
 The default seed is 13295 with 16 cases per direction. Count is bounded
@@ -128,3 +128,11 @@ The existing CI helpers job discovers `scripts/test_ghidra_random.py`.
 It runs the standard-library self-tests with Python site packages disabled,
 including a deliberate event-order mismatch. It does not install or start
 Ghidra or angr. Live campaigns require the local setup above.
+
+Each group of 16 consecutive indices covers all families once.
+[PVP](random_pvp.py) exercises arithmetic, aliases, flag carriers,
+memory regions, branches and loops. [VPV](random_vpv.py) includes
+complement, lazy conditions, overlapping accesses, early exits, word
+loads and direct or indirect calls. Each group expects 13 successes
+and three faults per direction. For the VPV first-fault family the
+intent is a memory fault. The engines must agree on its exact payload.
