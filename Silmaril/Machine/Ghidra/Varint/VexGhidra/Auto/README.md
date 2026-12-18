@@ -90,3 +90,6 @@ indirect transfers, word loads and stack writes. Unsupported helpers,
 SLEIGH operand combinations, noninteger VEX types and unrepresented
 nodes may fail ingestion or execution. No hardware, unrestricted upstream,
 OS, symbolic execution or physical graph round-trip guarantee is claimed.
+
+The [physical handoff acceptance driver](../../../../../../tools/ghidra-varint/chain/README.md)
+checks emitted artifacts separately from the formal graph round trips.
