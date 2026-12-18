@@ -6,26 +6,23 @@ The [28-note reference](release.md#claims-in-the-28-notes) remains
 `80df7eaef18731316a51ccf036a32b6eb662b033`.
 For λSSA see [Jad Ghalayini and Neel Krishnaswami](papers.md).
 
-**Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-f590ad4c.md).**
-To freeze the exports, use `Silmaril.SSA.KrishnaswamiF590ad4c.Thms`.
-The [18 December 2026 guide](krishnaswami-f590ad4c.md) compares the
-eleven Lean revisions after `4e6bef02`, gives a runnable client and
-distinguishes Krishnaswami's proofs from Silmaril's comparisons.
+**Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-76b54c82.md).**
+Pin `Silmaril.SSA.Krishnaswami76b54c82.Thms` to freeze these exports.
 
-**Which forward transitions are proved?** In
-`SSA.Vf590ad4c.SC.Pool`, Krishnaswami matches a guarded round-pool
-step, a continuation and five of the nine kinds of rest-thread move.
-A stop requires the renamed thread ID to be private. The
-[move and run premises](krishnaswami-split-transitions.md#what-remains-conditional)
-still include environment moves, binding and flushing, and preservation
-of the stage invariant. Full progress and standard loop uniformity remain open.
+**Which forward transitions are proved?** In `SSA.V76b54c82.SC.Pool`,
+Krishnaswami proves guarded steps and moves, including all nine
+rest-thread cases, binding and flushing. The strong relation still
+permits self-referential and cyclic free copies. He reports
+counterexamples to general `S4KeepOk`. The standard backward stages
+are proved. Standard loop uniformity remains conditional on forward
+run preservation. See the [domains and outstanding premises](krishnaswami-76b54c82.md)
+and [corrections](stage-history.md).
 
-For the later notes revision `b8884ccb`, see the **independent**
-[StageLink status of §4.15](comparisons/stage-link.md)
-([#13279](https://github.com/hiloopai/silmaril-lean/pull/13279)).
-It treats feedback and re-entry under explicit hypotheses. The Lean tree
-is unchanged from `f590ad4c`. StageLink has its own import and is
-outside the author inventory.
+The [split edition](krishnaswami-f590ad4c.md) still exports its
+original, weaker relations and five proved rest-thread cases.
+The independent [StageLink](comparisons/stage-link.md) and
+[StageBatch](comparisons/stage-batch.md) results have their own
+imports and are outside the author inventory.
 
 **Which soundness theorem applies?**
 Krishnaswami’s [second soundness proof](krishnaswami-4648594c.md#two-routes-from-an-equation-to-both-schedulers)
@@ -202,6 +199,14 @@ and updated notes through `bef25974`. For later proofs see the
   and [native MLIR and heap examples](acceptance.md)
 
 ## Which source files changed?
+
+After `f590ad4c`, the [endpoint delta](../../../tests/ssa/cumulative/stage-inputs.tsv)
+adds 101 build inputs and changes 79. At `76b54c82` the comparison
+covers **23,375 occurrences of 23,367 names** in 1,147 source modules.
+The [stage guide](krishnaswami-76b54c82.md#history-and-verification)
+separates compiler-generated names from the 644 new commands and
+225 earlier commands that need new owners. The
+[corrections](stage-history.md) also track ten names retired before the endpoint.
 
 The [eleven forward inventories](krishnaswami-f590ad4c.md#declaration-coverage)
 add **1,469 distinct public targets with source locations** to the
@@ -2332,6 +2337,10 @@ example (S : SSA.Sig) (P : CTy S.Base) :
 ```
 
 ## Check the public imports
+
+For the cumulative collection through `76b54c82`, use the
+[stage checks](../../../tests/ssa/cumulative/README.md#stage-edition).
+The table below covers earlier results and independent developments.
 
 Each row of [current-api.tsv](current-api.tsv) gives a test or a merged
 proof PR number, the **one** import to use, a namespace and names relative

@@ -7,6 +7,17 @@ text in *ssa-v2*. This adaptation is published with his permission.
 
 Use [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](../../Silmaril/SSA/KrishnaswamiCurrent/Thms.lean)
 for the current collection. The
+[edition through `76b54c82`](../../docs/ssa/ssa-v2/krishnaswami-76b54c82.md)
+adapts Krishnaswami's guarded forward moves, backward stages and
+conditional loop uniformity proofs from
+`76b54c824fea5b0eb3c6009760bf49f7014a9c18`.
+The Git tree of `lean/` is `3a51ab12ada2d30f6b42a002d61c12e64bdfaaa5`.
+The [corrections](../../docs/ssa/ssa-v2/stage-history.md) include
+his reported counterexamples to the general stage invariant.
+Silmaril contributes the comparisons with the preceding relation,
+the naming and layout, clients and verification scripts.
+
+The preceding
 [edition through `f590ad4c`](../../docs/ssa/ssa-v2/krishnaswami-f590ad4c.md)
 includes Krishnaswami's successive lazy observers and forward simulations,
 including the split state relation, guarded step and continuation proofs

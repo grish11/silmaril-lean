@@ -1,5 +1,76 @@
 # Compare Neel Krishnaswami’s SSA-v2 declarations
 
+## Stage edition
+
+The [edition through `76b54c82`](../../../docs/ssa/ssa-v2/krishnaswami-76b54c82.md)
+preserves the split edition. From the repository root with its
+pinned Lean and Lake dependencies installed, run
+
+```bash
+bash tests/ssa/cumulative/check-stage.sh
+```
+
+The public test needs no upstream checkout. It runs scoped
+`make check` with warnings fatal, the SSA documentation checks,
+the guide example and the closure audits for both editions. Both
+orders check every preceding effective public name and owner,
+every newly indexed header and hidden theorem owner, duplicate
+records on dependency paths and the split operator controls.
+The orders are the new root alone and its direct public imports
+in reverse order followed by the root.
+
+The 42 earlier clients run in three configurations. The
+[stage client](StageClient.lean) also imports the independent StageBatch,
+StageDemand.Heap, StageForward and StageLink headers in both orders. Each client
+audit follows private proofs. The script ends with
+`leanchecker --fresh` on the preceding, pinned and moving roots.
+Set `JOBS=3` to compile the three earlier client configurations in parallel.
+
+### Optional endpoint comparison
+
+Use a local Git store containing the [pin ledger](stage-pins.tsv)
+and clean, prepared Lean projects at either or both endpoints.
+Use Lean 4.34.0 and the exact package revisions in the original
+manifests. Set `PREVIOUS` and `ENDPOINT` to the directories containing
+the respective `lakefile.toml` files. With the public build in place, run
+
+```bash
+python3 -u -B tests/ssa/cumulative/stage_edition.py \
+  --source "$SSA_V2" --previous "$PREVIOUS" --endpoint "$ENDPOINT"
+```
+
+Omit either project argument to test a single pin. The same
+arguments can be passed to `check-stage.sh`. Git checks run offline.
+The script verifies the parent chain, Lean and notes tree IDs and
+[build-input delta](stage-inputs.tsv). It checks every source
+input blob including the root, toolchain and manifest, and the
+installed package revisions. The original sources emit warnings.
+Only their own `lake build SSA` runs without warnings fatal.
+
+At each selected pin the script audits the private source closure
+and exports the whole compiler graph into a temporary directory.
+It compares every ranged occurrence, generated rule and required
+helper against the public edition in both orders, then runs
+`leanchecker --fresh SSA` in the source project. The
+[inventory columns](stage-inventories.tsv) and typed set-operator
+checks have the meanings described [below](#compare-the-original-lean-builds).
+The [command index](stage-names.tsv) extends the split map.
+Its last column is the preceding owner name, or `-` for an addition.
+A new owner can be necessary even if the command text did not change.
+
+The comparisons cover the two endpoints. They do not replay every
+intermediate tree, equate theorem proof terms, or certify an
+argument found only in the notes.
+
+To recheck the [retired names](../../../docs/ssa/ssa-v2/stage-history.md),
+keep the changed SC Lean blobs for the intermediate revisions locally too.
+The optional command scanner checks additions, removals and indexed
+command kinds. It reads no notes text and does not build intermediate trees.
+
+```bash
+python3 -B tests/ssa/cumulative/stage_history.py "$SSA_V2"
+```
+
 ## Split edition
 
 The [edition through `f590ad4c`](../../../docs/ssa/ssa-v2/krishnaswami-f590ad4c.md)

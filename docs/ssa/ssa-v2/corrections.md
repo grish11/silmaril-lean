@@ -5,6 +5,9 @@ These are **Neel Krishnaswami’s** changes to *ssa-v2*. The comparisons in
 discarded model can be useful even when the corrected model validates
 the desired rule. Keep the two statements and their observations distinct.
 
+For the forward simulation and the reported defect of the stage invariant,
+see [corrections through 76b54c82](stage-history.md).
+
 ## At the pin
 
 Use [sections.tsv](sections.tsv) to locate numbered corrections
