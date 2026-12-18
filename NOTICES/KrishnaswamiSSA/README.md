@@ -3,10 +3,50 @@
 **Neel Krishnaswami** wrote the upstream Lean development, proofs and explanatory
 text in *ssa-v2*. This adaptation is published with his permission.
 
+## The current model
+
+Neel Krishnaswami’s *The current model* (`notes/concurrent/current-model.md`)
+appears at `1eabe0e321b0c303a8405ad3c13431e4d40012a0`. The
+[Silmaril guide](../../docs/ssa/ssa-v2/current-model.md) adapts his
+explanation and examples and links them to the public declarations.
+The [complete change](../../docs/ssa/ssa-v2/delta-current-model.tsv)
+adds this note and updates the concurrent and release/acquire indexes.
+The `notes/` tree changes from `7614e69ac8b10872519ec16641296c1133d7874a`
+to `7a195eca24ce68b7cb85fde83ca0f60be4f48047`. The parent
+`7f394f5c` and this revision have the same `lean/` tree.
+The proof pin and imports remain unchanged.
+
 ## Default import
 
 Use [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](../../Silmaril/SSA/KrishnaswamiCurrent/Thms.lean)
 for the current collection. The
+[edition through `7f394f5c`](../../docs/ssa/ssa-v2/krishnaswami-7f394f5c.md)
+adapts Krishnaswami's ranked share witnesses, inductive copy reasons,
+guarded forward simulation and stage reductions from
+`7f394f5c8c21de5007736dc2c4e6437b224cf017`.
+The Git tree of `lean/` is `6ac19c475f747c95356155b9ca0896a9707143de`.
+Krishnaswami proves guarded stage preservation and uniformity of the
+standard SC equality on runs at `0ac54b9f`. He removes the uniformity
+premise of 34 run results at `81c9d6e7`, 29 of which remain at the
+pin. At `7f394f5c` he proves uniformity for standard SC thread-by-thread
+safety and specializes 14 more results. Silmaril reuses earlier
+public proofs for the applications and contributes the comparisons,
+progress corollary, forward-run specialization, separate
+[RunSoundness import](../../Silmaril/SSA/RunSoundness/Thms.lean),
+naming, layout and checks.
+
+The
+[edition through `76b54c82`](../../docs/ssa/ssa-v2/krishnaswami-76b54c82.md)
+adapts Krishnaswami's guarded forward moves, backward stages and
+conditional loop uniformity proofs from
+`76b54c824fea5b0eb3c6009760bf49f7014a9c18`.
+The Git tree of `lean/` is `3a51ab12ada2d30f6b42a002d61c12e64bdfaaa5`.
+The [corrections](../../docs/ssa/ssa-v2/stage-history.md) include
+his reported counterexamples to the general stage invariant.
+Silmaril contributes the comparisons with the preceding relation,
+the naming and layout, clients and verification scripts.
+
+The preceding
 [edition through `f590ad4c`](../../docs/ssa/ssa-v2/krishnaswami-f590ad4c.md)
 includes Krishnaswami's successive lazy observers and forward simulations,
 including the split state relation, guarded step and continuation proofs

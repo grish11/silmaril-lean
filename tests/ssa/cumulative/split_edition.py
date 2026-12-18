@@ -101,7 +101,7 @@ def compile_audit(tmp, directory):
     prior.run("lake", "env", "leanc", "-O2", "-o", tmp / "closure", c, cwd=directory)
 
 
-def compare_pin(tmp, directory, row):
+def compare_pin(tmp, directory, row, orders=ORDERS):
     p = row["pin"]
     audit = prior.run("lake", "env", tmp / "closure", "source-" + p, cwd=directory).decode()
     require(f'Audited {row["constants"]} constants ({row["theorems"]} theorems)' in audit,
@@ -114,7 +114,6 @@ def compare_pin(tmp, directory, row):
     require(prior.digest(data.read_bytes()) == row["dag"], "Different original DAG at " + p)
     expected = check.Inventory(int(row["names"]), int(row["definitions"]), int(row["graph"]),
                                row["locations"], row["dependencies"], 113, row["generated"])
-    orders = ORDERS
     if p == "4e6bef02":
         require(expected == check.PINS[p], "Changed probe fingerprints")
         orders = [[PROBE], *orders]
@@ -171,7 +170,7 @@ def client_module(path):
     return ".".join(f"«{s}»" if "-" in s else s for s in path.with_suffix("").parts)
 
 
-def clients(tmp, maps):
+def clients(tmp, maps, orders=ORDERS):
     require(len(CLIENTS) == len(set(CLIENTS)) == 42, "Changed client list")
 
     def compile_order(i, order):
@@ -194,11 +193,11 @@ def clients(tmp, maps):
                         root=HERE).decode(), end="")
 
     with ThreadPoolExecutor(JOBS) as pool:
-        list(pool.map(compile_order, range(3), [[], [CURRENT], ORDERS[1]]))
+        list(pool.map(compile_order, range(3), [[], [CURRENT], orders[1]]))
     # Check the public names of every retained, edited and retired command
     # and the hidden proof owners. Replay also compares both orders.
     checks = transitions.name_checks(maps)
-    for order in ORDERS:
+    for order in orders:
         text = "module\n" + "".join("import " + m + "\n" for m in order)
         (tmp / "Names.lean").write_text(text + checks)
         core.lean(tmp, tmp / "Names.lean")
@@ -211,10 +210,19 @@ def clients(tmp, maps):
     print("Checked the guide and 42 clients separately and in both cumulative orders.")
 
 
+def check_current():
+    stage = "Silmaril.SSA.Krishnaswami76b54c82.Thms"
+    rank = "Silmaril.SSA.Krishnaswami7f394f5c.Thms"
+    require(re.findall(r"^public import (\S+)$", inventory.path(CURRENT).read_text(), re.M)
+            == [rank], "Unexpected Current edition")
+    for edition, predecessor in [(rank, stage), (stage, PINNED)]:
+        require("public import " + predecessor in inventory.path(edition).read_text().splitlines(),
+                "Missing preceding edition in " + edition)
+
+
 def public_checks(tmp, maps):
     inventories()
-    require(re.findall(r"^public import (\S+)$", inventory.path(CURRENT).read_text(), re.M)
-            == [PINNED], "Current must re-export the pinned edition")
+    check_current()
     # Reassert each historical closure with its own root and original counts.
     compile_audit(tmp, ".")
     roots = ["joint"] + ["joint-" + p for p in check.PINS if (HERE / f"families-{p}.txt").exists()]

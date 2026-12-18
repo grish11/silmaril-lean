@@ -1,5 +1,145 @@
 # Compare Neel Krishnaswami’s SSA-v2 declarations
 
+## Ranked copies
+
+The [edition at `7f394f5c`](../../../docs/ssa/ssa-v2/krishnaswami-7f394f5c.md)
+is cumulative over `76b54c82`. From the repository root with dependencies
+installed, run the public gate.
+
+```bash
+bash tests/ssa/cumulative/check-rank.sh
+```
+
+It runs scoped `make check` with warnings fatal, the docs and index
+checks, comparator mutation controls, both closure inventories and
+the imported clients. Only `propext`, `Classical.choice` and `Quot.sound` are
+allowed transitively. The two import orders are the pinned root
+alone and its direct imports in reverse order followed by the root.
+The 42 historical clients also run separately. [StageClient](StageClient.lean)
+and [RankClient](RankClient.lean) exercise the independent imports
+before and after the cumulative imports. [RunClient](RunClient.lean)
+applies the five opt-in soundness theorems to a closed `.fixUnif`
+derivation at both flags. It runs alone and in both cumulative
+orders. [SegmentClient](SegmentClient.lean) checks the thread-by-thread
+result at true with the remaining guards. Its fresh kernel replay
+includes the standalone run client. Other fresh replays cover
+`RunSoundness`, `76b54c82`, `7f394f5c` and `Current`.
+
+[StageOwners](StageOwners.lean) checks the 869 preceding commands
+and the 967 new public owners, hidden theorem implementations and
+205 generated names. For each of the 43 inline specializations,
+the proof must use the earlier theorem and either `unif_std`
+(29 run results) or `unif_std_seg` (14 segment results).
+[MergeOwners](MergeOwners.lean) checks all
+earlier exports, then all copies on new dependency paths. It finds
+31,301 active names from 3,236 entries with 6,254 identical repeats.
+The same 96 earlier equation names with different proofs remain
+outside those paths. It rejects any new conflicting records.
+
+For the pinned import all 132,671 preceding records with private
+data enabled match by name, body and owner. Reordering the earlier
+modules alone changes the selection among 43 hidden helpers
+(40 owners differ). For this order the test also imports the
+earlier modules alone in their induced order and checks all
+132,671 records again. The public comparison always uses the
+ordinary preceding import, even for the reverse order.
+
+For the original comparisons, prepare both pinned Lean 4.34.0
+projects with their exact manifest dependencies and a local Git
+store containing the revisions and intermediate SC and RA Lean blobs. With the public targets already built, run
+
+```bash
+python3 -u -B tests/ssa/cumulative/rank_edition.py \
+  --source "$SSA_GIT" --previous "$SSA_76_LEAN" --endpoint "$SSA_7F_LEAN"
+```
+
+The shell gate accepts these same arguments. No source download or
+upstream script is required. The directories are the original
+`lean/` projects. The driver checks the parent and tree sequence,
+five intermediate removals, the [eight withdrawn names](rank-retired.tsv),
+input blobs, manifests and dependencies before the original
+`lake build SSA`. Only original builds allow warnings. Each compiler
+runs its own export or verification driver. Both full original
+imports get an axiom audit and fresh kernel replay. The comparison
+checks binders, types, definition values, inductive kinds and recursor
+rules, using the [split transition controls](../split-transitions/README.md).
+Proof terms can differ. The original DAGs and paired reports have
+fixed [fingerprints](rank-inventories.tsv). With both directories,
+[rank_delta](rank_delta.py) reconstructs the required owners from
+the DAG changes and their dependents. With just one directory, the
+test compares only that endpoint and skips this reconstruction.
+
+## Stage edition
+
+The [edition through `76b54c82`](../../../docs/ssa/ssa-v2/krishnaswami-76b54c82.md)
+preserves the split edition. From the repository root with its
+pinned Lean and Lake dependencies installed, run
+
+```bash
+bash tests/ssa/cumulative/check-stage.sh
+```
+
+The public test needs no upstream checkout. It runs scoped
+`make check` with warnings fatal, the SSA documentation checks,
+the guide example and the closure audits for both editions. Both
+orders check every preceding effective public name and owner,
+every newly indexed header and hidden theorem owner, duplicate
+records on dependency paths and the split operator controls.
+The orders are the new root alone and its direct public imports
+in reverse order followed by the root.
+
+The 42 earlier clients run in three configurations. The
+[stage client](StageClient.lean) also imports the independent StageBatch,
+StageDemand.Heap, StageForward and StageLink headers in both orders. Each client
+audit follows private proofs. The script ends with
+`leanchecker --fresh` on the preceding, pinned and moving roots.
+Set `JOBS=3` to compile the three earlier client configurations in parallel.
+
+### Optional endpoint comparison
+
+Use a local Git store containing the [pin ledger](stage-pins.tsv)
+and clean, prepared Lean projects at either or both endpoints.
+Use Lean 4.34.0 and the exact package revisions in the original
+manifests. Set `PREVIOUS` and `ENDPOINT` to the directories containing
+the respective `lakefile.toml` files. With the public build in place, run
+
+```bash
+python3 -u -B tests/ssa/cumulative/stage_edition.py \
+  --source "$SSA_V2" --previous "$PREVIOUS" --endpoint "$ENDPOINT"
+```
+
+Omit either project argument to test a single pin. The same
+arguments can be passed to `check-stage.sh`. Git checks run offline.
+The script verifies the parent chain, Lean and notes tree IDs and
+[build-input delta](stage-inputs.tsv). It checks every source
+input blob including the root, toolchain and manifest, and the
+installed package revisions. The original sources emit warnings.
+Only their own `lake build SSA` runs without warnings fatal.
+
+At each selected pin the script audits the private source closure
+and exports the whole compiler graph into a temporary directory.
+It compares every ranged occurrence, generated rule and required
+helper against the public edition in both orders, then runs
+`leanchecker --fresh SSA` in the source project. The
+[inventory columns](stage-inventories.tsv) and typed set-operator
+checks have the meanings described [below](#compare-the-original-lean-builds).
+The [command index](stage-names.tsv) extends the split map.
+Its last column is the preceding owner name, or `-` for an addition.
+A new owner can be necessary even if the command text did not change.
+
+The comparisons cover the two endpoints. They do not replay every
+intermediate tree, equate theorem proof terms, or certify an
+argument found only in the notes.
+
+To recheck the [retired names](../../../docs/ssa/ssa-v2/stage-history.md),
+keep the changed SC Lean blobs for the intermediate revisions locally too.
+The optional command scanner checks additions, removals and indexed
+command kinds. It reads no notes text and does not build intermediate trees.
+
+```bash
+python3 -B tests/ssa/cumulative/stage_history.py "$SSA_V2"
+```
+
 ## Split edition
 
 The [edition through `f590ad4c`](../../../docs/ssa/ssa-v2/krishnaswami-f590ad4c.md)

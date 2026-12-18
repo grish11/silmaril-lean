@@ -28,7 +28,7 @@ def quiet(call, *args):
 
 class TimeBudgetTests(unittest.TestCase):
     attempt = {"run_started_at": "2026-01-01T00:00:00Z"}
-    now = datetime(2026, 1, 1, 0, 10, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 0, 15, tzinfo=timezone.utc)
 
     def check(self, *jobs):
         return quiet(ci_time.check, self.attempt, list(jobs), self.now)
@@ -55,20 +55,21 @@ class TimeBudgetTests(unittest.TestCase):
         self.assertEqual(quiet(ci_time.check, self.attempt, jobs, self.now)[0], 1)
         status, out = quiet(ci_time.check, self.attempt, jobs, self.now, (), True)
         self.assertEqual(status, 0)
-        self.assertIn("350.0s counts against the 600s limit", out)
+        self.assertIn("350.0s counts against the 900s limit", out)
 
     def test_full_suite_budget_still_fails_over_its_limit(self):
-        jobs = [job("lean", "2026-01-01T00:00:00Z", "2026-01-01T00:10:00.001Z")]
+        jobs = [job("lean", "2026-01-01T00:00:00Z", "2026-01-01T00:15:00.001Z")]
         now = self.now + timedelta(seconds=1)
         status, out = quiet(ci_time.check, self.attempt, jobs, now, (), True)
         self.assertEqual(status, 1)
-        self.assertIn("::error::CI exceeded 600 seconds", out)
+        self.assertIn("::error::CI exceeded 900 seconds", out)
 
     def test_upper_bound_requires_logs_only_above_the_selected_limit(self):
-        for full, limit in [(False, 300), (True, 600)]:
+        for full, limit in [(False, 300), (True, 900)]:
             start = self.now - timedelta(seconds=limit)
             jobs = [job("lean", start.isoformat(), self.now.isoformat()),
                     job("budget", self.now.isoformat(), None)]
+            self.assertEqual(quiet(ci_time.check, self.attempt, jobs, self.now, (), full)[0], 0)
             status, out = quiet(ci_time.check, self.attempt, jobs, self.now, (), full, True)
             self.assertEqual(status, 0)
             self.assertIn("even counting all compilation", out)
@@ -77,7 +78,7 @@ class TimeBudgetTests(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertNotIn("::error::", out)
             self.assertEqual(quiet(ci_time.check, self.attempt, jobs, later, (), full)[0], 1)
-            log = "2026-01-01T00:10:00Z ✔ [1/1] Built Example (1s)"
+            log = "2026-01-01T00:15:00Z ✔ [1/1] Built Example (1s)"
             self.assertEqual(quiet(ci_time.check, self.attempt, jobs, later, [log], full)[0], 0)
 
     def test_waiting_for_a_runner_does_not_count(self):
@@ -115,7 +116,7 @@ class TimeBudgetTests(unittest.TestCase):
         self.assertIn("311.0s with a job running (3304.0s with none", out)
 
     def test_invalid_timestamps_fail_instead_of_passing(self):
-        for started in ["invalid", "2026-01-01T00:11:00Z", "2026-01-01T00:01:00"]:
+        for started in ["invalid", "2026-01-01T00:16:00Z", "2026-01-01T00:01:00"]:
             with self.subTest(started=started), self.assertRaises(ValueError):
                 ci_time.running_intervals([job("a", started, None)], self.now)
 

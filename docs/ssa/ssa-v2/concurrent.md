@@ -1,5 +1,7 @@
 # Concurrent λ_lab
 
+For the interpretation of a derivation on the standard heap, see
+[The current model](current-model.md#sequential-consistency).
 For later proofs and changes to the open items below, see
 [**current coverage**](current.md).
 

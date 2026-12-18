@@ -8,8 +8,16 @@ Semantics of SSA* is joint work by **Jad Ghalayini and Neel Krishnaswami**.
 The comparisons with existing Silmaril languages, new models and additional
 proofs are attributed separately below.
 
-Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-f590ad4c.md)
-for the cumulative import. See the [choice of soundness theorem](krishnaswami-4648594c.md#two-routes-from-an-equation-to-both-schedulers)
+Read [The current model](current-model.md) for what the SC and RA
+theorems guarantee, with examples of a lock, a stale read and a CAS.
+Krishnaswami’s update at `1eabe0e3` changes only the notes.
+
+Start with [`Silmaril.SSA.KrishnaswamiCurrent.Thms`](krishnaswami-7f394f5c.md)
+for the cumulative import, all sixteen S4 proofs and standard SC
+uniformity on runs and segments. The [standard run theorems](krishnaswami-7f394f5c.md#standard-soundness)
+cover either flag. The segment applications have additional guards. Earlier editions and independent results below
+have their own models and guards.
+The [preceding edition](krishnaswami-76b54c82.md) remains pinned. See the [choice of soundness theorem](krishnaswami-4648594c.md#two-routes-from-an-equation-to-both-schedulers)
 for the assumptions on both schedulers.
 The historical file and note index in this guide uses
 `80df7eaef18731316a51ccf036a32b6eb662b033`.
