@@ -86,10 +86,13 @@ start of the batch. [Induction on these losses][proof] now supplies
 the pure comparison. `LossRank.drops` shows that each such stage
 strictly decreases the original rank.
 
-This leaves the unrestricted single-outcome case open when a chain
-exists. A chain alone does **not** imply failure. Semantic silence
-alone, conversions with several outcomes and arbitrary threaded
-receivers, and syntactic derivability remain outside this theorem.
+Krishnaswami's subsequent standard uniformity theorem discharges
+the last premise of `simulation_of_unif`. See the
+[single-outcome rule](loop-single-outcome.md) and its example of
+repeated fresh loss on one execution. Even an infinite chain is
+compatible with the loop equation. Semantic silence alone,
+conversions with several outcomes and arbitrary threaded receivers,
+and syntactic derivability remain outside this result.
 
 ## Run the example
 
