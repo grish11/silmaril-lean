@@ -19,6 +19,8 @@ SCRIPT = "scripts/check-sqlite-translation-record.py"
 PREDICATES = "tests/semantics/tla-named-functions/CachePredicates.lean"
 KEY = "Silmaril/Logic/ACL2/X86Run/Status/TlbKey/Tests.lean"
 UNUSED = "tests/acl2/BookSource.lean"
+ASSET_PROBE = ('probe:;@affected=fixture; targets=partial; lake_scope() { echo original; }; '
+               '$(preserve_asset_scope); echo "$$targets"')
 
 
 class StandaloneScope(unittest.TestCase):
@@ -101,6 +103,150 @@ class StandaloneScope(unittest.TestCase):
         (self.root / WRITER).unlink()
         self.assertIn("sqlite_write_profile_tests", self.select().split())
 
+    def test_transitive_import_survives_pruning_once_in_both_modes(self):
+        leaf = "Silmaril/SSA/Leaf.lean"
+        middle = "Silmaril/SSA/Middle.lean"
+        outer = "Silmaril/SSA/Outer.lean"
+        for name, header in ((leaf, ""), (middle, "public import Silmaril.SSA.Leaf"),
+                             (outer, "import Silmaril.SSA.Middle"),
+                             (WASM, "public meta import Silmaril.SSA.Middle"),
+                             (SQLAR, "import all Silmaril.SSA.Middle")):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("module\n" + header + "\n")
+        self.command("git", "add", ".")
+        self.base = self.command("git", "write-tree")
+        self.assertEqual(self.select(), "")
+        targets = self.select(leaf)
+        self.assertEqual(targets.split(), ["+Silmaril.SSA.Outer", "sqlar-lean",
+                                           "+Silmaril.Wasm.Execution.Core.GlobalProfile.Thms"])
+        for jobs in (2, 4):
+            plan = self.plan(targets, "CHECK_JOBS=" + str(jobs), "check")
+            for fixture in (WASM, "tests/formats/sqlar/reference.sh"):
+                self.assertEqual(plan.count(fixture), 1)
+        self.assertCountEqual(self.select(WASM).split(), targets.split())
+        (self.root / leaf).unlink()
+        self.assertCountEqual(self.select().split(), targets.split())
+
+    def test_probe_include_cannot_hide_full_fallback(self):
+        full = self.command("make", "-s", "scope")
+        for fixture, asset in ((LOOP, "tests/semantics/tla-quint/CallSpec.tla"),
+                               ("tests/acl2/CheckPackageRecursion.lean",
+                                "tests/acl2/package-recursive/setup.lsp"),
+                               ("tests/numeric/daylight-saving/Regression.lean",
+                                "tests/numeric/daylight-saving/Dublin-2025.tzif")):
+            with self.subTest(asset=asset):
+                for path in (fixture, asset):
+                    (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(ROOT / path, self.root / path)
+                self.command("git", "add", ".")
+                self.base = self.command("git", "write-tree")
+                self.assertEqual(self.select(asset), full)
+                self.assertEqual(self.select(KEY), full)
+                (self.root / asset).unlink()
+                self.assertEqual(self.select(), full)
+
+    def test_asset_guard_needs_only_parent_tree_entries(self):
+        asset = self.root / "tests/semantics/tla-quint/CallSpec.tla"
+        for value in ("old", "new"):
+            asset.write_text(value)
+            self.command("git", "add", ".")
+            self.command("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                         "commit", "-qm", value)
+        self.command("git", "config", "uploadpack.allowFilter", "true")
+        self.command("git", "clone", "-q", "--depth=2", "--filter=blob:none",
+                     self.root.as_uri(), "checkout")
+        self.root /= "checkout"
+        missing = "?" + self.command("git", "rev-parse", "HEAD^1:tests/semantics/tla-quint/CallSpec.tla")
+        self.assertEqual(self.command("make", "-s", "probe", "BASE=HEAD^1", "--eval=" + ASSET_PROBE),
+                         "original")
+        self.assertIn(missing, self.command("git", "rev-list", "--objects", "--missing=print", "HEAD"))
+
+    def test_asset_guard_accepts_missing_blobs_but_rejects_a_missing_tree(self):
+        asset = "tests/semantics/tla-quint/CallSpec.tla"
+        (self.root / asset).write_text("old asset\n")
+        self.command("git", "update-index", "--add", "--info-only", asset)
+        self.base = self.command("git", "write-tree", "--missing-ok")
+        (self.root / asset).write_text("new asset\n")
+        self.command("git", "add", asset)
+        probe = ["make", "-s", "probe", "--eval=" + ASSET_PROBE]
+        result = subprocess.run([*probe, "BASE=" + self.base], cwd=self.root,
+                                text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.strip(), "original")
+        self.assertNotIn("fatal:", result.stderr)
+        if shutil.which("cov-lake-cache"):
+            full = self.command("make", "-s", "scope")
+            self.assertEqual(self.select(), full)
+            self.assertEqual(self.select(KEY), full)
+
+        # An untracked input must not hide an error reading the tracked diff.
+        (self.root / "extra.txt").touch()
+        result = subprocess.run([*probe, "BASE=missing-tree"],
+                                cwd=self.root, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
+    def test_newly_reachable_import_keeps_owner_and_asset_fallback(self):
+        (self.root / WASM).write_text("module\nimport Side\n")
+        (self.root / "Side.lean").write_text('module\ndef value := include_str "side.txt"\n')
+        self.command("git", "add", ".")
+        self.base = self.command("git", "write-tree")
+        # No ordinary Lake target imports Side. A pure edit must still
+        # select the fixture. Its untracked data is unknown to that graph.
+        self.assertEqual(self.select("Side.lean"), "+Silmaril.Wasm.Execution.Core.GlobalProfile.Thms")
+        self.assertEqual(self.select("side.txt"), self.command("make", "-s", "scope"))
+
+    def test_data_only_and_mixed_import_keep_library_and_fixture(self):
+        records = "silmaril/logic-graph/hets.toml"
+        loader = "Silmaril/LogicGraph/Hets/Defs.lean"
+        for name in (records, loader):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
+        (self.root / WASM).write_text("module\nimport Silmaril.Logic.ACL2.X86Run.Status.TlbKey.Tests\n")
+        (self.root / SQLAR).write_text("module\nimport Silmaril.LogicGraph.Hets.Defs\n")
+        self.command("git", "add", ".")
+        self.base = self.command("git", "write-tree")
+        data = self.select(records).split()
+        self.assertEqual(data, ["+Silmaril.LogicGraph.Hets.Defs", "sqlar-lean"])
+        mixed = self.select(KEY).split()
+        self.assertCountEqual(mixed, data + ["+Silmaril.Logic.ACL2.X86Run.Status.TlbKey.Tests",
+                                              "+Silmaril.Wasm.Execution.Core.GlobalProfile.Thms"])
+
+    def test_shared_scratch_fixture_reaches_both_checks(self):
+        path = self.root / "examples/sqlite-source-spec/SqliteSourceSpec/Checks.lean"
+        path.parent.mkdir(parents=True)
+        path.write_text("module\nimport Silmaril.Logic.ACL2.X86Run.Status.TlbKey.Tests\n")
+        self.command("git", "add", ".")
+        self.base = self.command("git", "write-tree")
+        plan = self.plan(self.select(KEY), "check-integrations-tools")
+        self.assertIn("examples/sqlite-source-spec/check.sh", plan)
+        self.assertIn("examples/sqlite-named-bag/check.sh", plan)
+
+    def test_full_fallback_has_no_scope_probes(self):
+        full = self.command("make", "-s", "scope")
+        self.assertEqual(self.select("lakefile.toml"), full)
+
+    def test_unknown_and_misordered_paths_are_not_build_targets(self):
+        tool = self.root / "cov-lake-cache"
+        for answer in ("+tests/Unknown", "+Silmaril.Foo +" + WASM[:-5]):
+            tool.write_text('#!/bin/sh\necho "' + answer + '"\n')
+            tool.chmod(0o755)
+            result = subprocess.run(["make", "-s", "scope", "BASE=" + self.base],
+                                    cwd=self.root, env=dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}"),
+                                    text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unexpected path in scope", result.stderr)
+
+    def test_cast_only_and_full_explorer_each_run_the_probe_once(self):
+        activation = "+Silmaril.Compiler.C.Sem.C2Activation.Defs"
+        for jobs in (2, 4):
+            for other in ("", " +CompilesToExamples.Explorer.Rows"):
+                plan = self.plan(activation + other, "CHECK_JOBS=" + str(jobs), "check")
+                self.assertEqual(plan.count("tools/compiler-explorer/check.sh"), bool(other))
+                self.assertEqual(plan.count("tools/compiler-explorer/field-cast-runtime/check.sh"),
+                                 not other)
+
     def test_groups_are_in_the_scope_table(self):
         groups = self.command("make", "-s", "groups", "--eval=groups:;@echo "
                               "$(sort $(filter %-fixtures,$(.VARIABLES))) && "
@@ -139,6 +285,16 @@ class StandaloneScope(unittest.TestCase):
         probe = 'probe:;@targets=; $(scope_fixtures); echo "$$targets"'
         selected = self.command("make", "-s", "probe", "BASE=" + self.base, "--eval=" + probe)
         self.assertEqual(set(selected.split()), set(entries.values()))
+
+    def test_bare_rvsdg_owner_prebuilds_nested_theta_check(self):
+        owner = "+Silmaril.SSA.RVSDG.Thms"
+        nested = "+Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.Check.Defs"
+        for jobs in (2, 4):
+            built = self.command("scripts/check-build-targets.sh", f"CHECK_JOBS={jobs}",
+                                 "CHECK_TARGETS=" + owner, "check-runtime-core").split()
+            self.assertIn(owner, built)
+            self.assertIn(nested, built)
+        self.assertNotIn(nested, self.plan("+Silmaril.SSA.LazyTarget.Thms", "check-runtime-core"))
 
     def test_parent_selects_both_intrinsic_checks_with_strict_prerequisites(self):
         parent = "+Silmaril.Wasm.Execution.Core.Intrinsic.OpSem.Thms"

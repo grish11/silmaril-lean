@@ -462,6 +462,17 @@ class RepositoryExclusions(unittest.TestCase):
         make = re.sub(r"^(ecmascript-differential|html-browser-conformance):\n\t.*", "", make, flags=re.M)
         refs = {p.rstrip("/") for line in make.splitlines() if not line.startswith(("#", "SCOPE_EXCLUDE"))
                 for p in re.findall(r"(?<![\w./-])tests/[\w./-]+", line)}
+        # Standalone fixtures embed data relative to the source file or
+        # read it by a literal path from the repository root. Inspect only
+        # the registered paths, using the exclusion audit's Lean lexer.
+        query = "inputs:;@printf '%s\\n' $(sort $(fixture-inputs))"
+        fixtures = subprocess.check_output(
+            ["make", "-s", "--eval=" + query, "inputs"], cwd=root, text=True).splitlines()
+        for source in tracked.intersection(fixtures):
+            literals = guard.code_strings((root / source).read_text(encoding="utf-8"))
+            folder = str(Path(source).parent)
+            required.update(tracked.intersection(literals))
+            required.update(tracked.intersection(guard.join(folder, s) for s in literals))
         # tla-import-check reads the models and checksum sets, not the oracle generators.
         quint = "tests/semantics/tla-quint"
         refs.discard(quint)
