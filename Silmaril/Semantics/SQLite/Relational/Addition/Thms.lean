@@ -21,4 +21,11 @@ theorem sqlArith_add_exact (a b : Int64)
       sqlArith .add (.integer a) (.integer b) = .ok (.integer n) :=
   Proofs.sqlArith_add_exact_proof a b aLo aHi bLo bHi lo hi
 
+/-- Every bounded addition tree evaluates to the same INTEGER in every row.
+Reading that INTEGER back gives the tree's exact mathematical value
+(`Task.evalExact`, Addition/Defs.lean lines 39–43). -/
+theorem eval_exact (e : ClosedExpr) (z : Int) (h : BoundedSum e z) :
+    ∃ n : Int64, n.toInt = z ∧ ∀ row : RowEnv, ClosedExpr.eval row e = .ok (.integer n) :=
+  Proofs.eval_exact_proof e z h
+
 end Silmaril.SQLite.Relational.Addition

@@ -24,4 +24,28 @@ theorem sqlArith_add_exact_proof (a b : Int64)
   · exact Int.le_trans (by decide) lo
   · exact Int.lt_of_le_of_lt hi (by decide)
 
+private theorem bounds {e : ClosedExpr} {z : Int} (h : BoundedSum e z) :
+    0 ≤ z ∧ z ≤ 9223372036854775807 := by
+  cases h with
+  | lit _ lo hi => exact ⟨lo, hi⟩
+  | add _ _ lo hi => exact ⟨lo, hi⟩
+
+/-- Choose each subtree's INTEGER before considering the row. The arithmetic
+branch evaluates both children in that row and calls `sqlArith` on their values
+(Substitution/Defs.lean lines 345–347 and 373–381). -/
+theorem eval_exact_proof : Task.evalExact := by
+  intro e z h
+  induction h with
+  | lit n _ _ => exact ⟨n, rfl, fun _ => rfl⟩
+  | add left right lo hi ihLeft ihRight =>
+    obtain ⟨a, rfl, ha⟩ := ihLeft
+    obtain ⟨b, rfl, hb⟩ := ihRight
+    obtain ⟨aLo, aHi⟩ := bounds left
+    obtain ⟨bLo, bHi⟩ := bounds right
+    obtain ⟨n, hn, ok⟩ := sqlArith_add_exact_proof a b aLo aHi bLo bHi lo hi
+    refine ⟨n, hn, fun row => ?_⟩
+    unfold ClosedExpr.eval at ha hb ⊢
+    rw [Expr.evalWith, ha row, hb row]
+    exact ok
+
 end Silmaril.SQLite.Relational.Addition.Proofs
