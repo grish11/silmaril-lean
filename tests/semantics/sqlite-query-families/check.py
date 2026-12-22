@@ -1,15 +1,15 @@
-"""Check the addition transcript and the handwritten Lean examples.
+"""Compare pinned SQLite with Lean on addition, filters and writes.
 
-From the repository root
+Run from the repository root
 
     lake build --wfail +Silmaril.Semantics.SQLite.Relational.Addition.Examples
     python3 -I tests/semantics/sqlite-query-families/check.py
+    lake build --wfail +Silmaril.Semantics.SQLite.Relational.Substitution.Defs sqlite_lean
+    python3 -I tests/semantics/sqlite-query-families/check.py --tables
 
-Each blank-line-separated SQL block gets a fresh connection. The transcript
-records case ID, displayed cell and typeof result, plus the equality probe for
-A10 (addition.sql lines 37–40, SQLite 3.54.1 lang_corefunc.html lines 723–725).
-Lean must prove the observed INTEGER for each A01–A09 tree. Pin the known
-difference at A10 separately. Review SQL and tree shapes by hand.
+The default compares addition.sql with handwritten Lean trees. Review their
+shapes by hand. Check the overflow difference at A10 separately (lines 149–174).
+Use --tables for where.sql and the two insert/read scripts (tables.py).
 """
 import argparse
 from contextlib import contextmanager
@@ -249,13 +249,13 @@ def controls(expected, actual, raw, source, shared):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--sqlite-only", action="store_true", help="skip the Lean examples")
-    modes.add_argument("--mutation-control", action="store_true",
-                       help="also require the checks to reject deliberate errors in memory")
-    args = parser.parse_args()
+    args = parse_args()
+    if args.tables:
+        check_tables(args.mutation_control)
+        return
 
+    # Check the three addition inputs and this runner (addition.sql lines 1–56,
+    # addition.expected lines 1–14 and Addition/Examples.lean lines 21–74).
     files = (Path(__file__), SQL, EXPECTED, EXAMPLES)
     for path in files:
         check_whitespace(path, path.read_text())
@@ -273,6 +273,79 @@ def main():
     print("A01–A09 matched Lean INTEGERs. A10 known difference and Number.add? REAL bits verified.")
     if args.mutation_control:
         controls(expected, actual, raw, source, shared)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--sqlite-only", action="store_true", help="run only the SQLite addition checks")
+    modes.add_argument("--tables", action="store_true", help="compare filters and insert/read sessions")
+    parser.add_argument("--mutation-control", action="store_true",
+                        help="also require the checks to reject deliberate errors")
+    args = parser.parse_args()
+    if args.sqlite_only and args.mutation_control:
+        parser.error("--mutation-control requires a comparison with Lean")
+    return args
+
+
+def compare_reads(case, frames, lean):
+    # Compare the actual typeof probes with Lean's checked INTEGER cells.
+    # Keep statement order and row multiplicity (lang_select.html lines
+    # 11427–11430 and 15911–15912, lang_corefunc.html lines 723–725, SQLite 3.54.1).
+    native = [sorted(rows) for sql, rows in frames if "typeof(" in sql]
+    if lean is not None:
+        observed = [sorted("|".join(f"{n}|integer" for n in row) for row in event["rows"])
+                    for event in lean]
+        if native != observed:
+            raise SystemExit(f"{case} SQLite {native!r} differs from Lean {observed!r}")
+    return native
+
+
+def check_tables(mutation_control):
+    import runpy
+
+    for name in ("check.py", "tables.py", "Where.lean", "where.sql",
+                 "insert-read.sql", "insert-read-error.sql"):
+        path = HERE / name
+        check_whitespace(path, path.read_text())
+    check_corpus()
+    suite = runpy.run_path(str(HERE / "tables.py"))
+    read_counts = {f"W{i:02}": 1 for i in range(8)}
+    read_counts.update({"W03-index": 1, "I01": 3, "I02": 4})
+    rejections = ["W03 Lean shell rejected WHERE k=7 with expected rowid or INTEGER PRIMARY KEY"]
+    if mutation_control:
+        rejections.extend([
+            "CONTROL W00 Lean rejected a NULL in k",
+            "CONTROL W04 SQLite rejected a dropped duplicate",
+            "CONTROL I01.4 Lean rejected a REAL cell",
+            "CONTROL I02 SQLite rejected a missing final probe",
+            "CONTROL I02.5 Lean rejected a missing error",
+            "CONTROL I02.6 Lean rejected a replaced row",
+        ])
+    seen = []
+
+    def report(label, frames, lean):
+        if frames is None:
+            if label not in rejections or lean is not None:
+                raise SystemExit(f"{label} missing SQLite results")
+            print(label)
+        else:
+            if label not in read_counts or (lean is None) != (label == "W03-index"):
+                raise SystemExit(f"{label} unexpected choice of engines")
+            reads = compare_reads(label, frames, lean)
+            count = read_counts[label]
+            if len(reads) != count:
+                raise SystemExit(f"{label} expected {count} reads, got {reads!r}")
+            engines = "SQLite only" if lean is None else "SQLite and Lean"
+            print(f"{label} {engines} {reads}")
+        seen.append(label)
+
+    suite["run"](CORPUS, mutation_control, report)
+    wanted = list(read_counts) + rejections
+    if sorted(seen) != sorted(wanted):
+        raise SystemExit(f"Incomplete table comparison: expected {wanted}, got {seen}")
+    print("Table controls complete" if mutation_control else "Table comparisons complete")
 
 
 if __name__ == "__main__":
