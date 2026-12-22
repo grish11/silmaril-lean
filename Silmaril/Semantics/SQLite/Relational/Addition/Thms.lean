@@ -28,4 +28,12 @@ theorem eval_exact (e : ClosedExpr) (z : Int) (h : BoundedSum e z) :
     ∃ n : Int64, n.toInt = z ∧ ∀ row : RowEnv, ClosedExpr.eval row e = .ok (.integer n) :=
   Proofs.eval_exact_proof e z h
 
+/-- For a bounded addition tree after parsing, `selectOne` succeeds with exactly
+one row containing one INTEGER equal to the exact mathematical sum
+(`Task.selectExact`, Addition/Defs.lean lines 21–37 and 45–49). -/
+theorem select_exact :
+  ∀ (e : ClosedExpr) (z : Int), BoundedSum e z →
+    ∃ n : Int64, n.toInt = z ∧ selectOne e = .ok [[.integer n]] :=
+  Proofs.select_exact_proof
+
 end Silmaril.SQLite.Relational.Addition

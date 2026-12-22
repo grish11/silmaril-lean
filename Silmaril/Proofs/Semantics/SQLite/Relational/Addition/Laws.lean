@@ -48,4 +48,14 @@ theorem eval_exact_proof : Task.evalExact := by
     rw [Expr.evalWith, ha row, hb row]
     exact ok
 
+/-- Use the empty input row of `selectOne` (Addition/Defs.lean lines 31–37).
+The INTEGER and its exact value come from `eval_exact_proof` (lines 36–49). -/
+theorem select_exact_proof : Task.selectExact := by
+  intro e z h
+  obtain ⟨n, hn, ok⟩ := eval_exact_proof e z h
+  refine ⟨n, hn, ?_⟩
+  unfold selectOne
+  rw [ok (fun _ => none)]
+  rfl
+
 end Silmaril.SQLite.Relational.Addition.Proofs
