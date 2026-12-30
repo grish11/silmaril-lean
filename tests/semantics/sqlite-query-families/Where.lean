@@ -3,7 +3,7 @@ module
 import Lean.Data.Json
 import Silmaril.Semantics.SQLite.Relational.Substitution.Defs
 -- Observed locally: lean --run could not load the evaluator with the ordinary import alone.
--- For how meta import requests executable code, see Lean/Environment.lean lines 2551–2556.
+-- For how `meta import` requests executable code, see `Lean.importModulesCore` in Lean/Environment.lean.
 meta import Silmaril.Semantics.SQLite.Relational.Substitution.Defs
 
 /-!
@@ -11,7 +11,7 @@ meta import Silmaril.Semantics.SQLite.Relational.Substitution.Defs
 
 The input rows are a hand copy of `where.sql` line 2. W00 reads them all
 without a predicate. The other reads use the same snapshot and typed literals
-(Substitution/Defs.lean lines 83–115 and 394–418).
+(`DbSnapshot`, `Expr.litValue` and `ClosedSelectWhere.eval` in Substitution/Defs.lean).
 -/
 
 open Silmaril.SQLite.Relational
@@ -27,11 +27,11 @@ private def snapshot (rows : List RowEnv) : DbSnapshot where
     | "t" => some rows
     | _ => none
 
-private def fixture : DbSnapshot :=
-  snapshot [row 1 (.integer 7), row 2 (.integer 7), row 3 (.integer 9)]
+private def fixtureRows : List RowEnv :=
+  [row 1 (.integer 7), row 2 (.integer 7), row 3 (.integer 9)]
 
--- Labels occur inside rows (Substitution/Defs.lean lines 401–405 and 419–420).
--- For zero rows, "columns" records only the projection we requested.
+-- The name check holds by construction. In Substitution/Defs.lean, `ClosedSelectWhere.eval` uses
+-- `projectRow` to pair names with lookups. We print the requested names even for zero rows.
 private def readRow (columns : List String) (cells : List (String × Option SqlValue)) :
     IO (List Int) := do
   unless cells.map Prod.fst == columns do
@@ -51,8 +51,12 @@ private def evaluate (db : DbSnapshot) (stmt : ClosedSelectWhere) : IO Unit := d
       ("columns", Lean.toJson stmt.columns), ("rows", Lean.toJson values)]).compress
 
 public def main (args : List String) : IO Unit := do
+  let fixture := snapshot fixtureRows
   let allRows : ClosedSelectWhere := { tableName := "t", columns := ["id", "k"] }
   if args == ["id,k"] then return ← evaluate fixture allRows
+  if args == ["--extra-row"] then
+    return ← evaluate (snapshot (fixtureRows ++ [row 5 (.integer 11)])) allRows
+  if args == ["--missing-row"] then return ← evaluate (snapshot (fixtureRows.take 2)) allRows
   -- Exercise readRow before JSON encoding, without filtering out the NULL.
   if args == ["--null-k"] then return ← evaluate (snapshot [row 1 .null]) allRows
   let [projection, field, literal] := args

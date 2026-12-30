@@ -45,7 +45,7 @@ EMPTY = ("SELECT id,k FROM t;", "rows", [])
 INSERT = ("INSERT INTO t VALUES(1,7);", "changed", "1")
 READ = ("SELECT k FROM t WHERE id=1;", "rows", [[7]])
 STATE = ("SELECT id,k FROM t;", "rows", [[1, 7]])
-# sqlite3.c lines 97611–97617, 132368–132384 and
+# sqlite3.c lines 97611–97617, 132368–132385 and
 # tools/sqlite-lean/SqliteCreate/Session/Database.lean lines 101–103, 192–205.
 ERROR = "UNIQUE constraint failed: t.id"
 DUPLICATE = ("INSERT INTO t VALUES(1,9);", "error", ERROR)
@@ -78,8 +78,9 @@ def native_commands(steps):
                 "|".join(f"{value}|integer" for value in row) for row in result)
         else:
             yield sql, []
-            if kind == "changed":
-                yield "SELECT changes();", [result]
+            # On the pin I02 returned 1 then 0, observed without EXPLAIN.
+            if kind == "changed" or sql == DUPLICATE[0]:
+                yield "SELECT changes();", [result if kind == "changed" else "0"]
 
 
 def native(corpus, case, steps):
@@ -159,6 +160,13 @@ def reject(report, label, name, reason):
         raise SystemExit(f"{label} accepted {name}")
 
 
+def lean_filter(case, args):
+    result = subprocess.run(WHERE + args, text=True, capture_output=True, timeout=120)
+    if result.returncode or result.stderr:
+        raise SystemExit(f"{case} Lean exit={result.returncode}\n{result.stdout}{result.stderr}")
+    return json.loads(result.stdout)
+
+
 def run(corpus: Path, mutation_control: bool, report) -> None:
     queries = []
     for _, projection, column, value, rows in FILTERS:
@@ -172,10 +180,7 @@ def run(corpus: Path, mutation_control: bool, report) -> None:
         # ClosedSelectWhere.eval returns labelled rows or an explicit failure
         # (Silmaril/Semantics/SQLite/Relational/Substitution/Defs.lean lines 401–424).
         args = [projection] if column is None else [projection, column, str(value)]
-        result = subprocess.run(WHERE + args, text=True, capture_output=True, timeout=120)
-        if result.returncode or result.stderr:
-            raise SystemExit(f"{case} Lean exit={result.returncode}\n{result.stdout}{result.stderr}")
-        actual = json.loads(result.stdout)
+        actual = lean_filter(case, args)
         check_rows(case + " Lean", actual, query[0], rows)
         report(case, frames, [actual])
         if mutation_control and case == "W00":
@@ -185,9 +190,18 @@ def run(corpus: Path, mutation_control: bool, report) -> None:
             check("W00 Lean NULL guard", (bad.returncode, bad.stdout, bad.stderr),
                   (1, "", "uncaught exception: expected an INTEGER in k\n"))
             report("CONTROL W00 Lean rejected a NULL in k", None, None)
+            for flag, name, altered in [
+                ("--extra-row", "an extra row", [*rows, [5, 11]]),
+                ("--missing-row", "a missing row", rows[:-1]),
+            ]:
+                changed = lean_filter(case, [flag])
+                check_rows("W00 altered snapshot", changed, query[0], altered)
+                expected = {"columns": ["id", "k"], "rows": rows}
+                with reject(report, "W00 Lean", name, f"{expected!r}, got {changed!r}"):
+                    check_rows("W00 Lean", changed, query[0], rows)
         if case == "W03":
             # Separate setup. No claim about the chosen plan.
-            # lang_createindex.html lines 2582–2586.
+            # lang_createindex.html lines 2582–2585.
             index = ("CREATE INDEX ix ON t(k);", "ok", "schema")
             index_frames = native(corpus, case + "-index", [create, fill, index, query])
             report(case + "-index", index_frames, None)
@@ -220,11 +234,16 @@ def run(corpus: Path, mutation_control: bool, report) -> None:
             with reject(report, "I01.4 Lean", "a REAL cell", "INTEGER cells, got [[7.0]]"):
                 lean_session(case, [real, *steps[1:]])
         if mutation_control and case == "I02":
-            with reject(report, "I02 SQLite", "a missing final probe",
+            stale = [*frames[:8], ("SELECT changes();", ["1"]), *frames[9:]]
+            with reject(report, "I02 SQLite", "a stale change count (altered copy)",
+                        f"{frames!r}, got {stale!r}"):
+                check("I02 SQLite", stale, list(native_commands(steps)))
+            with reject(report, "I02 SQLite", "a missing final probe (altered copy)",
                         f"{frames!r}, got {frames[:-1]!r}"):
                 check("I02 SQLite", frames[:-1], list(native_commands(steps)))
             changed = lean[4] | {"kind": "changed", "detail": "1"}
-            with reject(report, "I02.5 Lean", "a missing error", f"{lean[4]!r}, got {changed!r}"):
+            with reject(report, "I02.5 Lean", "a missing error (altered copy)",
+                        f"{lean[4]!r}, got {changed!r}"):
                 check_frame("I02.5 Lean", changed, DUPLICATE)
             # Rerun the whole failed write with the wrong post-error table.
             replaced = lean[5]["detail"] | {"rows": [[1, 9]]}

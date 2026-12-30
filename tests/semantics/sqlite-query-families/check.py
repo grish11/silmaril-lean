@@ -1,15 +1,15 @@
-"""Compare pinned SQLite with Lean on addition, filters and writes.
-
-Run from the repository root
+"""Compare pinned SQLite with Lean, or check SQLite examples from the repository root.
 
     lake build --wfail +Silmaril.Semantics.SQLite.Relational.Addition.Examples
     python3 -I tests/semantics/sqlite-query-families/check.py
     lake build --wfail +Silmaril.Semantics.SQLite.Relational.Substitution.Defs sqlite_lean
     python3 -I tests/semantics/sqlite-query-families/check.py --tables
+    python3 -I tests/semantics/sqlite-query-families/check.py --examples
 
-The default compares addition.sql with handwritten Lean trees. Review their
-shapes by hand. Check the overflow difference at A10 separately (lines 149–174).
-Use --tables for where.sql and the two insert/read scripts (tables.py).
+Each blank-line-separated SQL block gets a fresh connection. The addition
+transcript records case ID, displayed cell, typeof and the A10 equality probe
+(addition.sql lines 37–40, SQLite 3.54.1 lang_corefunc.html lines 723–725).
+Review SQL and Lean tree shapes by hand. See lines 149–174 for A10 overflow.
 """
 import argparse
 from contextlib import contextmanager
@@ -250,6 +250,17 @@ def controls(expected, actual, raw, source, shared):
 
 def main():
     args = parse_args()
+    if args.examples:
+        import runpy
+
+        for name in ("check.py", "examples.py", "families.sql", "plans.sql",
+                     "families.expected", "plans.expected"):
+            path = HERE / name
+            check_whitespace(path, path.read_text())
+        check_corpus()
+        suite = runpy.run_path(str(HERE / "examples.py"))
+        suite["run"](CORPUS, args.mutation_control)
+        return
     if args.tables:
         check_tables(args.mutation_control)
         return
@@ -281,11 +292,12 @@ def parse_args():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--sqlite-only", action="store_true", help="run only the SQLite addition checks")
     modes.add_argument("--tables", action="store_true", help="compare filters and insert/read sessions")
+    modes.add_argument("--examples", action="store_true", help="check families.sql and plans.sql on SQLite")
     parser.add_argument("--mutation-control", action="store_true",
                         help="also require the checks to reject deliberate errors")
     args = parser.parse_args()
     if args.sqlite_only and args.mutation_control:
-        parser.error("--mutation-control requires a comparison with Lean")
+        parser.error("--mutation-control is unavailable with --sqlite-only")
     return args
 
 
@@ -317,10 +329,13 @@ def check_tables(mutation_control):
     if mutation_control:
         rejections.extend([
             "CONTROL W00 Lean rejected a NULL in k",
+            "CONTROL W00 Lean rejected an extra row",
+            "CONTROL W00 Lean rejected a missing row",
             "CONTROL W04 SQLite rejected a dropped duplicate",
             "CONTROL I01.4 Lean rejected a REAL cell",
-            "CONTROL I02 SQLite rejected a missing final probe",
-            "CONTROL I02.5 Lean rejected a missing error",
+            "CONTROL I02 SQLite rejected a stale change count (altered copy)",
+            "CONTROL I02 SQLite rejected a missing final probe (altered copy)",
+            "CONTROL I02.5 Lean rejected a missing error (altered copy)",
             "CONTROL I02.6 Lean rejected a replaced row",
         ])
     seen = []
@@ -337,6 +352,12 @@ def check_tables(mutation_control):
             count = read_counts[label]
             if len(reads) != count:
                 raise SystemExit(f"{label} expected {count} reads, got {reads!r}")
+            if label == "I02":
+                changes = [(i, rows) for i, (sql, rows) in enumerate(frames, 1)
+                           if sql == "SELECT changes();"]
+                if changes != [(5, ["1"]), (9, ["0"])]:
+                    raise SystemExit(f"I02 expected changes() of 1 then 0, got {changes!r}")
+                print("I02 SQLite changes() observed 1 then 0 without EXPLAIN")
             engines = "SQLite only" if lean is None else "SQLite and Lean"
             print(f"{label} {engines} {reads}")
         seen.append(label)

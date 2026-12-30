@@ -7,8 +7,8 @@ import Silmaril.Prelude.SQLite.Number.Defs
 # Literal addition after parsing
 
 Match A01–A10 in `tests/semantics/sqlite-query-families/addition.sql` (lines 1–40).
-Each check starts at a tree of values and ends at an expression result
-(`Substitution/Defs.lean` lines 83–98, 345–347 and 373–381).
+Each check evaluates a `Substitution.ClosedExpr` with
+`Substitution.ClosedExpr.eval`.
 The runner compares A01–A09 with SQLite and pins A10 separately
 (`check.py` lines 149–174). Review SQL and tree shapes by hand.
 The SQL-only spellings S01–S04 have no corresponding tree checks here.
@@ -55,8 +55,8 @@ private def a08 : TreeCase := ⟨add (lit 9223372036854775807) (lit 0), .integer
 private def a09 : TreeCase := ⟨add (lit 9223372036854775806) (lit 1), .integer Int64.maxValue, rfl⟩
 
 -- A10 | SELECT 9223372036854775807+1; | Handwritten tree.
--- Known difference. Substitution uses Int64 addition (Substitution/Defs.lean
--- lines 322–327 and Int64.toInt_add in Init/Data/SInt/Lemmas.lean lines 2017–2018).
+-- Known difference. `Substitution.sqlArith` uses `Int64` addition.
+-- See `Int64.toInt_add` for the result on overflow.
 -- SQLite 3.54.1 switches to floating point (lang_expr.html lines 2564–2567).
 private def a10 : TreeCase := ⟨add (lit 9223372036854775807) (lit 1), .integer Int64.minValue, rfl⟩
 
@@ -67,7 +67,7 @@ private structure NumberCase where
   checked : Number.add? lhs rhs = expected
 
 -- Check the same operands directly with Number.add?. The REAL bits for 2^63
--- also occur in Silmaril/Prelude/SQLite/Number/Defs.lean lines 64–68
+-- also occur in `Number.neg`
 -- (docs/projects/formats/sqlite-arithmetic.md lines 65–68 and 74–75).
 private def overflow : NumberCase :=
   ⟨.integer Int64.maxValue, .integer 1,

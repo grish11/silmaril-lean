@@ -6,8 +6,8 @@ namespace Silmaril.SQLite.Relational.Addition
 
 open Substitution
 
--- Check the two public claims and spell out the row result independently
--- (Addition/Defs.lean lines 41–49).
+-- Check `Task.evalExact` and `Task.selectExact` from Addition/Defs.lean.
+-- Spell out the row result independently.
 example : Task.evalExact := eval_exact
 example : Task.selectExact := select_exact
 
@@ -15,7 +15,7 @@ example (e : ClosedExpr) (z : Int) (h : BoundedSum e z) :
     ∃ n : Int64, n.toInt = z ∧ selectOne e = .ok [[.integer n]] :=
   select_exact e z h
 
--- Check both endpoints directly (Addition/Defs.lean lines 24–37,
+-- Check both endpoints directly (`BoundedSum` and `selectOne` in Addition/Defs.lean,
 -- SQLite 3.54.1 lang_expr.html lines 2564–2567 and lang_select.html
 -- lines 11101–11103 and 11276–11286).
 example : BoundedSum (.litValue (.integer 0)) 0 := .lit 0 (by decide) (by decide)
@@ -33,8 +33,8 @@ example : BoundedSum atMax 9223372036854775807 := by
 
 example : selectOne atMax = .ok [[.integer 9223372036854775807]] := rfl
 
--- Pin the axiom lists (AGENTS.md lines 76–81, Lean/Elab/Print.lean lines
--- 293–303 and Init/Notation.lean lines 865–876 and 919–923).
+-- Pin the axiom lists (AGENTS.md, “Main stays strict”). See `elabPrintAxioms` and
+-- `printAxiomsOf` in Lean/Elab/Print.lean and `guardMsgsCmd` in Init/Notation.lean.
 /--
 info: 'Silmaril.SQLite.Relational.Addition.sqlArith_add_exact' depends on axioms:
 [propext, Classical.choice, Quot.sound]
