@@ -162,22 +162,17 @@ def main():
         directory = Path(temporary)
         stage_write_through_cache_sources(staging, directory)
         stage_operator_cases(directory)
-        subprocess.run(
-            [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true", "--run",
-             str(HERE / "WriteThroughCache.lean"), str(directory), REVISION,
-             *(arg for name, _, expected, _ in OPERATOR_CASES for arg in (name, expected)),
-             *(arg for name, _, expected, _ in CALL_CASES for arg in (name, "call-" + expected))],
-            cwd=ROOT,
-            check=True,
-        )
-        for fixture in ("MemQRd.lean", "CachePredicates.lean"):
-            subprocess.run(
-                [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-                 str(HERE / fixture)],
-                cwd=ROOT,
-                env={**os.environ, "SILMARIL_TLA_VMEM_FIXTURES": temporary},
-                check=True,
-            )
+        cache = [
+            "--run", str(HERE / "WriteThroughCache.lean"), str(directory), REVISION,
+            *(arg for name, _, expected, _ in OPERATOR_CASES for arg in (name, expected)),
+            *(arg for name, _, expected, _ in CALL_CASES for arg in (name, "call-" + expected)),
+        ]
+        fixtures = {"SILMARIL_TLA_VMEM_FIXTURES": temporary}
+        staging["run_independent"](lake, [
+            (cache, {}),
+            ([str(HERE / "MemQRd.lean")], fixtures),
+            ([str(HERE / "CachePredicates.lean")], fixtures),
+        ])
         if args.sany:
             check_sany(staging, directory)
 

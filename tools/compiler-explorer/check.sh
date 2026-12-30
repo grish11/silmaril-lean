@@ -17,6 +17,8 @@ LAKE="${LAKE:-lake}"
 PYTHON="${PYTHON:-python3}"
 out="${1:-.lake/compiler-explorer}"
 mkdir -p "$out"
+source tools/compiler-explorer/field-cast-runtime/check.sh
+build_start=$SECONDS
 "$LAKE" build --wfail cexplorer-export Silmaril.Compiler.Explorer.Det.Thms \
   Silmaril.Project.Shapes.CompilesTo.Explorer.Thms CompilesToExamples.Explorer.Builds \
   CompilesToExamples.Explorer.Code CompilesToExamples.Explorer.Rows CompilesToExamples.Explorer.Decompiled \
@@ -24,16 +26,27 @@ mkdir -p "$out"
   CompilesToExamples.Explorer.C2C.Elaborates \
   CompilesToExamples.Explorer.Compact.Core \
   CompilesToExamples.CompactLayout.Checks \
-  Silmaril.Compiler.Explorer.Text.Thms
-LAKE="$LAKE" tools/compiler-explorer/field-cast-runtime/check.sh
+  Silmaril.Compiler.Explorer.Text.Thms "${field_cast_targets[@]}"
+# Full checks already resolved this workspace. Only the four `lake env`
+# launches below can share that setup, never the strict build above.
+if [[ -n ${SILMARIL_FIXTURE_ENV:-} ]]; then
+  export SILMARIL_EXPLORER_LAKE="$LAKE"
+  LAKE="$PWD/tools/compiler-explorer/fixture-lake.sh"
+fi
 regen="$(mktemp -d)"
-replay_pid=
+workers=()
+join_workers() {
+  local pid status=0
+  for pid in "${workers[@]}"; do
+    wait "$pid" || status=$?
+  done
+  workers=()
+  return "$status"
+}
 cleanup() {
   local status=$?
-  # Always join the independent replay, including after a foreground failure.
-  if [ -n "$replay_pid" ]; then
-    if ! wait "$replay_pid"; then status=1; fi
-  fi
+  # Join every outstanding check, even after a foreground failure.
+  join_workers || status=1
   rm -rf "$regen"
   trap - EXIT
   exit "$status"
@@ -41,8 +54,24 @@ cleanup() {
 trap cleanup EXIT
 # Replay reads the completed build; manifest/exporter checks and temporary negative
 # fixtures do not modify its oleans. Keep all bounded workers and join their verdict.
-LAKE="$LAKE" tools/compiler-explorer/replay.sh &
-replay_pid=$!
+foreground_start=$SECONDS
+# Replay outlasts export in wide checks. Allow two more simultaneous imports
+# only there; leave explicit limits and validation to replay.sh.
+(
+  if [[ -n ${SILMARIL_FIXTURE_ENV:-} && ${CHECK_JOBS:-} =~ ^[1-9][0-9]*$ && $CHECK_JOBS -ge 8 ]]; then
+    export LEAN_REPLAY_JOBS=${LEAN_REPLAY_JOBS-6}
+  fi
+  LAKE="$LAKE" exec tools/compiler-explorer/replay.sh
+) &
+workers+=("$!")
+# Both probes have private scratch directories. Run them in one lane alongside
+# replay and export; neither reads the generated manifests or database.
+(
+  check_field_cast
+  (printf 'explorer-check field_cast_s=%d\n' "$((SECONDS-foreground_start))" >&2) || :
+  "$LAKE" env "$PYTHON" -I tools/compiler-explorer/tests/test_replay.py
+) &
+workers+=("$!")
 "$PYTHON" -I tools/compiler-explorer/fixtures.py manifests --out "$regen" > /dev/null
 "$PYTHON" -I tools/compiler-explorer/fixtures.py rows --check
 "$PYTHON" -I tools/compiler-explorer/fixtures.py stages --check
@@ -52,14 +81,20 @@ if ! diff -r "$regen" examples/compiler-explorer/manifests > /dev/null; then
   exit 1
 fi
 rm -f "$out/explorer.sqlite"
+verify_start=$SECONDS
 LAKE="$LAKE" "$PYTHON" -I tools/compiler-explorer/cexplorer.py verify "$out/explorer.sqlite" \
   examples/compiler-explorer/manifests/*.json
+verify_end=$SECONDS
 "$PYTHON" -I tools/compiler-explorer/cexplorer.py status "$out/explorer.sqlite" > "$out/status.txt"
 if ! diff -u examples/compiler-explorer/expected-status.txt "$out/status.txt"; then
   echo "error: the statuses differ from examples/compiler-explorer/expected-status.txt" >&2
   exit 1
 fi
-"$LAKE" env "$PYTHON" -I tools/compiler-explorer/tests/test_replay.py
-wait "$replay_pid"
-replay_pid=
+join_start=$SECONDS
+join_workers
+join_end=$SECONDS
+# Isolate a broken diagnostic pipe from the verdict and cleanup.
+(printf '\nexplorer-check build_s=%d foreground_s=%d verify_s=%d join_s=%d\n' \
+  "$((foreground_start-build_start))" "$((join_start-foreground_start))" \
+  "$((verify_end-verify_start))" "$((join_end-join_start))" >&2) || :
 echo "compiler explorer: ok ($(grep -c ' proved ' "$out/status.txt") proved obligations)"

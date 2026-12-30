@@ -1,7 +1,9 @@
 module
 
-public import Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Examples
-public meta import Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Examples
+public import Silmaril.ProofFormats.TLA.Integer.Refusal
+public import Silmaril.ProofFormats.TLA.Integer.Steps.Examples
+public meta import Silmaril.ProofFormats.TLA.Integer.ProofEdits
+public meta import Silmaril.ProofFormats.TLA.Integer.Steps.Examples
 import Silmaril.Logic.LinArith.Integer.Thms
 import Silmaril.Logic.SAT.LRAT.Thms
 import all Silmaril.Logic.Temporal.TLA.Resolution.Names
@@ -90,7 +92,7 @@ open Silmaril.Logic.Smt.DPLLT (Arith.checkClause Arith.Certificate Clause)
 open Silmaril.Logic.SAT (LRAT.check)
 open Integer.Steps.Examples (quoteResolved refusal unbound)
 open Integer.Suffices.Examples (withProof)
-open Integer.SequentSuffices.Examples (refusalWith unboundCnf)
+open Integer.SequentSuffices.Examples (refusalWith)
 
 universe u
 

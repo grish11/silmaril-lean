@@ -194,8 +194,25 @@ class MakeScopeTests(unittest.TestCase):
 
     def test_ordinary_check_builds_build_only_root(self):
         plan = self.check_plan(self.ROOT)
-        self.assertIn(f'elif [ -n "{self.ROOT}" ]; then', plan)
-        self.assertIn(f": build --wfail {self.ROOT}", plan)
+        self.assertIn(f"set -- {self.ROOT} $targets;", plan)
+        self.assertIn(': build --wfail "$@"', plan)
+
+    def test_one_strict_build_before_any_group(self):
+        module = "+tests.cerberus.CjsonArrayItemMachine"
+        date = "+Silmaril.Formats.DatetimeInterop.Thms"
+        roots = [self.ROOT, module, date]
+        companions = ["ci_cjson_array_item_machine", "+Silmaril.Formats.Cbor.Temporal.Thms",
+                      "+Silmaril.Formats.DateInterop.Thms", date, "+Silmaril.Formats.ISO8601.Date.Defs"]
+        for handoff in ("", ci.PROVE_CHECK_MAKEFILE):
+            result = subprocess.run(
+                ["make", "--no-print-directory", "-f", "Makefile", "-f", "-", "check",
+                 "CHECK_JOBS=8", "LAKE=false", "LAKE_CACHE_RECORD=",
+                 "CHECK_BUILD_TARGETS=", "CHECK_TARGETS=" + " ".join(roots)],
+                cwd=HERE.parent, input=handoff, capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            expected = companions if handoff else roots + companions
+            self.assertEqual(result.stdout.split(), ["false", "build", "--wfail", *expected])
 
     def test_cerberus_runtime_selection_and_failure(self):
         # Import edits put the affected consumers in scope, in Lake's order.
@@ -233,7 +250,7 @@ class MakeScopeTests(unittest.TestCase):
         for scope in (module, exe, f"{module} {exe}"):
             plan = self.check_plan(scope, fragment=ci.PROVE_CHECK_MAKEFILE)
             self.assertEqual(re.findall(r"\.lake/build/bin/(ci_cjson_\w+)", plan), [exe])
-            self.assertEqual(f": build --wfail {exe}" in plan, scope == module)
+            self.assertEqual(f"set -- {exe} $targets;" in plan, scope == module)
             self.assertEqual(plan.count("check_cjson_array_item_native.py"), 1)
             self.assertEqual(plan.count("check_cjson_array_item_inputs.py"), 1)
             self.assertNotIn("tests/cerberus/", plan)
@@ -258,17 +275,35 @@ class MakeScopeTests(unittest.TestCase):
         genuine = self.check_plan(f"ci_cerberus_genuine_oracle {exe}")
         self.assertEqual(re.findall(r"\.lake/build/bin/ci_cerberus_\w+", genuine), replays)
 
+    def test_full_prove_schedule_preserves_recipes_and_strict_prebuild(self):
+        full = subprocess.check_output(["make", "-s", "scope"], cwd=HERE.parent, text=True).strip()
+
+        def schedule(jobs):
+            plan = self.check_plan(full, jobs=jobs, fragment=ci.PROVE_CHECK_MAKEFILE)
+            groups, recipes = plan.split(f"make -j{jobs} CHECK_GROUP_BUILD=: ", 1)[1].split("\n", 1)
+            prebuild = subprocess.check_output(
+                ["make", "-s", "check-prebuild", "LAKE=echo", f"CHECK_JOBS={jobs}",
+                 f"CHECK_TARGETS={full}"], cwd=HERE.parent, text=True,
+            )
+            return groups.split(), recipe_lines(recipes), prebuild
+
+        narrow, expected, targets = schedule(4)
+        wide, actual, built = schedule(8)
+        self.assertGreater(len(wide), len(narrow))
+        self.assertCountEqual(actual, expected)
+        self.assertIn("build --wfail", targets)
+        self.assertEqual(built, targets)
+
     def test_verified_handoff_shares_the_check_recipe(self):
         ordinary = self.check_plan(self.ROOT)
         hosted = self.check_plan(self.ROOT, fragment=ci.PROVE_CHECK_MAKEFILE)
-        expected = ordinary.replace(f'elif [ -n "{self.ROOT}" ]; then', 'elif [ -n "" ]; then')
-        expected = expected.replace(f": build --wfail {self.ROOT};", ": build --wfail ;")
+        expected = ordinary.replace(f"set -- {self.ROOT} $targets;", "set -- $targets;")
         self.assertCountEqual(recipe_lines(hosted), recipe_lines(expected))
 
     def test_empty_scope_runs_source_checks_without_building(self):
         plan = self.check_plan("")
         self.assertIn("scripts/check-layout.sh", plan)
-        self.assertIn('elif [ -n "" ]; then', plan)
+        self.assertIn('set -- $targets; if [ "$#" -gt 0 ]; then', plan)
         with self.assertRaisesRegex(ValueError, "source-only make check"):
             ci.run_prove_checks([], 2)
 
@@ -280,15 +315,31 @@ class MakeScopeTests(unittest.TestCase):
             self.assertIn(script, plan)
 
     def test_explorer_consumers_match_the_strict_evidence_build(self):
-        script = (HERE.parent / "tools/compiler-explorer/check.sh").read_text()
-        build, = (line.split() for line in script.replace("\\\n", " ").splitlines()
-                  if line.startswith('"$LAKE" build '))
-        self.assertEqual(build[:4], ['"$LAKE"', "build", "--wfail", "cexplorer-export"])
+        # Exercise both entry points, stopping at the strict build before any probes run.
+        with tempfile.TemporaryDirectory() as tmp:
+            lake = Path(tmp) / "lake"
+            lake.write_text('#!/bin/sh\necho "$@"\nexit 42\n')
+            lake.chmod(0o755)
+
+            def build_args(*args):
+                result = subprocess.run(args, cwd=HERE.parent, text=True, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, env={**os.environ, "LAKE": str(lake)})
+                self.assertEqual(result.returncode, 42, result.stdout)
+                command = result.stdout.split()
+                self.assertEqual(command[:2], ["build", "--wfail"])
+                return command[2:]
+
+            probe = build_args("tools/compiler-explorer/field-cast-runtime/check.sh")
+            combined = build_args("tools/compiler-explorer/check.sh", tmp)
+        self.assertCountEqual(probe, ["+Silmaril.Compiler.C.Sem.C2Activation.Defs",
+                                      "+Silmaril.Project.CompilesTo.Probe.Defs",
+                                      "+Silmaril.Cerberus.Core.Outcome.Defs"])
         roots = subprocess.check_output(
             ["make", "-s", "-f", "Makefile", "-f", "-", "roots"],
             cwd=HERE.parent, text=True, input="roots: ; @echo $(EXPLORER_EVIDENCE_ROOTS)\n",
         )
-        self.assertCountEqual(roots.split(), build[4:])
+        self.assertEqual(combined[0], "cexplorer-export")
+        self.assertCountEqual(combined[1:], [*roots.split(), *probe])
 
     def test_lake_module_plans_keep_explorer_and_pending_replays(self):
         evidence = "tools/compiler-explorer/check.sh"
@@ -384,8 +435,9 @@ class MakeScopeTests(unittest.TestCase):
         plan = self.check_plan(scope)
         self.assertIn(f": {name}", plan)
         self.assertNotIn(library["srcDir"], plan)
-        self.assertIn("env lean -DautoImplicit=false -DwarningAsError=true "
-                      "tests/wasm/indirect-call-resolution/Regression.lean", plan)
+        flags = "-DautoImplicit=false -DwarningAsError=true"
+        self.assertIn(f"env /bin/sh -ec 'lean {flags} tests/wasm/direct-call-sos/Regression.lean; "
+                      f"lean {flags} tests/wasm/indirect-call-resolution/Regression.lean;'", plan)
         runtime = self.check_plan("+Silmaril.Wasm.Execution.Core.MemoryProfile.Thms wasm-opt")
         self.assertNotIn(name, runtime)
         self.assertIn("env lean -DwarningAsError=true --run tests/wasm/memory-profile/Regression.lean", runtime)

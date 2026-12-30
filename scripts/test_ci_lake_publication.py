@@ -2,6 +2,7 @@ import importlib.util
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -118,6 +119,39 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(pub.dispatch(B, B, [run(typo, jobs=FAILED)], NOW, relation)[0],
                          "dispatch")
 
+    def test_out_of_order_lookups_still_use_the_newest_matching_run(self):
+        older_ready = Event()
+
+        def compare(base, other):
+            if other == C:
+                self.assertTrue(older_ready.wait(timeout=5))
+            else:
+                older_ready.set()
+            return relation(base, other)
+
+        runs = [run(B, minutes_ago=10), run(C, minutes_ago=1)]
+        action, reason = pub.guard(A, [], runs, compare)
+        self.assertEqual(action, "skip")
+        self.assertIn(C, reason)
+
+    def test_later_match_cannot_hide_an_api_error(self):
+        def compare(base, other):
+            if other == B:
+                raise RuntimeError("compare failed")
+            return relation(base, other)
+
+        with self.assertRaisesRegex(RuntimeError, "compare failed"):
+            pub.guard(A, [], [run(B), run(A)], compare)
+
+    def test_guard_checks_the_last_partial_batch_and_stops_after_a_match(self):
+        older = run(C, minutes_ago=60)
+        runs = [run(O) for _ in range(48)] + [older]
+        self.assertEqual(self.guard(A, runs=runs), "skip")
+        # A fresh search with a match up front must not request all 50 receipts.
+        with patch.object(pub, "published", wraps=pub.published) as receipts:
+            self.assertEqual(self.guard(A, runs=[run(A)] + [run(O) for _ in range(49)]), "skip")
+            self.assertLessEqual(receipts.call_count, 4)
+
     def test_guard_is_recomputed_after_newer_publication(self):
         self.assertEqual(self.guard(B, attempts=[FAILED], runs=[run(A)]), "publish")
         self.assertEqual(self.guard(B, attempts=[FAILED], runs=[run(A), run(C)]), "skip")
@@ -165,6 +199,32 @@ class BaseFallbackTests(unittest.TestCase):
 
 
 class SourceTests(unittest.TestCase):
+    def test_trial_requires_a_successful_push_including_latest_time_budget(self):
+        source = dict(path=".github/workflows/ci.yml", event="push", head_branch="main",
+                      head_sha=B, status="completed", conclusion="success")
+        jobs = [dict(name=name, conclusion="success")
+                for name in ("CI", pub.LEAN, "CI time budget / budget")]
+        def verify():
+            return pub.verified_source("org/repo", B, "12", trial=True)
+        with patch.object(pub, "gh", return_value=source), patch.object(
+                pub, "jobs_for", return_value=jobs) as fetch:
+            self.assertTrue(verify())
+            fetch.assert_called_once_with("org/repo", "12", latest=True)
+            with patch.dict(source, conclusion="failure"):
+                self.assertFalse(verify())
+            with patch.dict(jobs[-1], conclusion="skipped"):
+                self.assertFalse(verify())
+            jobs.append(jobs[0])
+            self.assertFalse(verify())
+
+    def test_trial_history_stays_out_of_the_production_base(self):
+        with patch.object(pub, "gh", return_value={"workflow_runs": [], "total_count": 0}) as fetch:
+            pub.lake_runs("org/repo")
+            self.assertIn("/workflows/lake-publish.yml/", fetch.call_args.args[0])
+            pub.lake_runs("org/repo", trial=True)
+            self.assertIn("/workflows/lake-trial.yml/", fetch.call_args.args[0])
+
+
     def test_source_must_check_the_exact_sha_on_main_push(self):
         source = {"path": ".github/workflows/ci.yml", "event": "push", "head_branch": "main",
                   "head_sha": B}
@@ -183,6 +243,16 @@ class SourceTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_trial_keeps_both_locks_and_the_guard_before_any_publish(self):
+        trial = (HERE.parent / ".github/workflows/lake-trial.yml").read_text()
+        self.assertIn("group: lake-publish\n  cancel-in-progress: false", trial)
+        self.assertIn("group: main-lake-worker\n      cancel-in-progress: false", trial)
+        self.assertIn("run-name: Lake pool ${{ inputs.commit }}", trial)
+        self.assertLess(trial.index(f"name: {pub.JOB}"), trial.index("--trial"))
+        self.assertLess(trial.index("--trial"), trial.index(f"name: {pub.STEP}"))
+        self.assertIn(f"name: {pub.STEP}\n        if: steps.guard.outputs.publish == 'true'", trial)
+
+
     def test_main_checks_and_publication_share_one_non_cancelling_job_group(self):
         workflows = HERE.parent / ".github" / "workflows"
         ci = (workflows / "ci.yml").read_text()

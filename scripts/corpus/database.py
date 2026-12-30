@@ -39,6 +39,75 @@ def measurement_runs(paths):
     return runs.values()
 
 
+def function_rows(functions, candidates, path, contexts=None):
+    """Encode one symbol at a time, retaining aliases and order."""
+    fields = ('kind', 'status', 'declaration', 'root', 'viewer_kind')
+    for ordinal, function in enumerate(functions):
+        symbol = function.get('symbol', function.get('name'))
+        # Keep expanded annotations off the decoded map so they can be
+        # released as soon as SQLite consumes each row.
+        if contexts is not None or candidates:
+            function = function.copy()
+        if contexts is not None:
+            context = contexts.get(function['symbol'])
+            if context is None:
+                function['tv_context'] = {'status': 'no context row found'}
+            else:
+                decomposition, blockers = context
+                function['tv_context'] = {
+                    'blockers': blockers.split(','), 'decomposition': decomposition,
+                    'status': 'context only; no parsed/lowered C semantics or instantiated TV statement'}
+        if candidates:
+            concrete = [
+                {k: s[k] for k in fields if k in s} for s in candidates
+                if s.get('function_symbol') == symbol
+                and ('function_address' not in s or function['value'] == s['function_address'])
+                and ('function_addresses' not in s or function['value'] == s['function_addresses'][path])
+                and ('function_size' not in s or function['size'] == s['function_size'])
+            ]
+            if concrete:
+                function['formal_statements'] = concrete
+            contextual = [s for s in concrete if s['kind'] == 'contextual_c_to_elf']
+            if contextual:
+                function['tv_context'] = {
+                    'status': 'concrete contextual C-to-ELF statement; stated-unproved',
+                    'statements': contextual}
+        yield ordinal, symbol, function['value'], function['size'], json.dumps(function)
+
+
+def canonical_rows(artifact, candidates):
+    """Load the evidence header before inserting the artifact, but stream its rows."""
+    project = ROOT / 'corpus' / artifact['project']
+    arch = artifact['build']['target'].removesuffix('-linux-gnu')
+    name = Path(artifact['path']).name
+    function_path = project / 'funcmap' / arch / (name + '.json')
+    functions = json.loads(function_path.read_text())['functions'] if function_path.exists() else []
+    context_path = project / 'tv' / arch / (name + '.tsv')
+    contexts = {}
+    if context_path.exists():
+        lines = context_path.read_text().splitlines()
+        artifact['source_mapping_evidence'] = json.loads(lines[0].removeprefix('# '))
+        for line in lines:
+            if line.startswith('#') or not line:
+                continue
+            fields = line.split('\t')
+            contexts[fields[0]] = fields[3], fields[-1]
+    return function_rows(functions, candidates, artifact['path'], contexts)
+
+
+def paired_rows(pair, candidates, path, cache):
+    """Reuse only unannotated rows from identical stripped/unstripped maps."""
+    if not candidates and pair in cache:
+        return cache[pair]
+    functions = json.loads(pair)['unstripped_function_symbols']
+    # Unlike canonical rows, a paired result can be consumed twice.
+    rows = list(function_rows(functions, candidates, path))
+    # Even siblings with the same statements can have different address scopes.
+    if not candidates:
+        cache[pair] = rows
+    return rows
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output', type=Path, required=True)
@@ -80,56 +149,42 @@ CREATE TABLE corpus_timings(run_id TEXT PRIMARY KEY, build_id TEXT, stage TEXT N
             ('artifact_rows', str(data['artifact_rows'])), ('unique_content_hashes', str(data['unique_content_hashes'])),
             ('binary_viewer_statements', str(data['binary_viewer_statement_count'])),
             *[(kind + '_statements', str(count)) for kind, count in data['formal_statement_counts'].items()]])
+        current_profile = None
         for artifact in data['artifacts']:
             key = digest([artifact['build_id'], artifact['stripping'], artifact['path']])
             path = Path(artifact['path'])
             canonical = path.is_relative_to('corpus/elf')
             census = artifact_census(ROOT, artifact)
+            candidates = [s for s in formal if artifact['path'] in s['artifact_sha256']]
             if canonical:
-                sources = [{'path': 'corpus/' + artifact['project'] + '/upstream.sha256',
-                            'kind': 'canonical included upstream file hash inventory'}]
-                function_path = ROOT / 'corpus' / artifact['project'] / 'funcmap' / artifact['build']['target'].removesuffix('-linux-gnu') / (path.name + '.json')
-                functions = json.loads(function_path.read_text())['functions'] if function_path.exists() else []
-                context_path = function_path.parent.parent.parent / 'tv' / function_path.parent.name / (path.name + '.tsv')
-                contexts = {}
-                if context_path.exists():
-                    artifact['source_mapping_evidence'] = json.loads(context_path.read_text().splitlines()[0].removeprefix('# '))
-                    for line in context_path.read_text().splitlines():
-                        if line.startswith('#') or not line:
-                            continue
-                        fields = line.split('\t')
-                        contexts[fields[0]] = {'blockers': fields[-1].split(','), 'decomposition': fields[3],
-                                               'status': 'context only; no parsed/lowered C semantics or instantiated TV statement'}
-                for function in functions:
-                    function['tv_context'] = contexts.get(function['symbol'], {'status': 'no context row found'})
+                sources = json.dumps([{
+                    'path': 'corpus/' + artifact['project'] + '/upstream.sha256',
+                    'kind': 'canonical included upstream file hash inventory'}])
+                rows = canonical_rows(artifact, candidates)
             else:
                 artifact['source_mapping_evidence'] = 'paired binary addresses only; no C source binding generated'
                 profile = ROOT / path.parent.parent
-                sources = json.loads((profile / 'build.json').read_text())['included_source_files']
-                functions = json.loads((profile / (path.name + '.pair.json')).read_text())['unstripped_function_symbols']
-                for run_path in (profile / 'runs').glob('*.json'):
-                    run = json.loads(run_path.read_text())
-                    db.execute('INSERT OR IGNORE INTO corpus_timings VALUES(?,?,?,?)',
-                               (run['run_id'], artifact['build_id'], run['stage'], json.dumps(run)))
+                # All outputs in a build profile share sources and timing receipts.
+                if current_profile != (profile, artifact['build_id']):
+                    current_profile = profile, artifact['build_id']
+                    # Bound symbol-map reuse to the current profile. Revisiting
+                    # a profile out of order just costs another read.
+                    paired = {}
+                    build = json.loads((profile / 'build.json').read_text())
+                    profile_sources = json.dumps(build['included_source_files'])
+                    for run_path in (profile / 'runs').glob('*.json'):
+                        run = json.loads(run_path.read_text())
+                        db.execute('INSERT OR IGNORE INTO corpus_timings VALUES(?,?,?,?)',
+                                   (run['run_id'], artifact['build_id'], run['stage'], json.dumps(run)))
+                sources = profile_sources
+                pair = (profile / (path.name + '.pair.json')).read_text()
+                rows = paired_rows(pair, candidates, artifact['path'], paired)
             db.execute('INSERT INTO corpus_artifacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (key, artifact['project'], artifact['version'], artifact['build']['target'], artifact['optimization'],
                  artifact['stripping'], path.name, artifact['sha256'], artifact['path'], artifact['source_id'], artifact['build_id'],
-                 json.dumps(artifact), census, json.dumps(sources)))
-            for ordinal, function in enumerate(functions):
-                concrete = [s for s in formal if s.get('function_symbol') == function.get('symbol', function.get('name'))
-                            and artifact['path'] in s['artifact_sha256']
-                            and ('function_address' not in s or function['value'] == s['function_address'])
-                            and ('function_addresses' not in s or function['value'] == s['function_addresses'][artifact['path']])
-                            and ('function_size' not in s or function['size'] == s['function_size'])]
-                if concrete:
-                    function['formal_statements'] = [{k: s[k] for k in ['kind', 'status', 'declaration', 'root', 'viewer_kind'] if k in s} for s in concrete]
-                contextual = [s for s in concrete if s['kind'] == 'contextual_c_to_elf']
-                if contextual:
-                    function['tv_context'] = {
-                        'status': 'concrete contextual C-to-ELF statement; stated-unproved',
-                        'statements': [{k: s[k] for k in ['kind', 'status', 'declaration', 'root', 'viewer_kind'] if k in s} for s in contextual]}
-                db.execute('INSERT INTO corpus_functions VALUES(?,?,?,?,?,?)', (key, ordinal,
-                    function.get('symbol', function.get('name')), function['value'], function['size'], json.dumps(function)))
+                 json.dumps(artifact), census, sources))
+            db.executemany('INSERT INTO corpus_functions VALUES(?,?,?,?,?,?)',
+                           ((key, *row) for row in rows))
         baseline_paths = list((ROOT / 'corpus/census/runs').glob('*.json'))
         baseline_paths += list((ROOT / 'corpus/measurements').glob('*/runs/*.json'))
         for run in measurement_runs(baseline_paths):
@@ -139,7 +194,7 @@ CREATE TABLE corpus_timings(run_id TEXT PRIMARY KEY, build_id TEXT, stage TEXT N
     with db:
         db.execute("CREATE TABLE corpus_timing_summary(run_id TEXT PRIMARY KEY, build_id TEXT, stage TEXT NOT NULL, wall_seconds REAL, peak_rss_kib INTEGER, exit_code INTEGER)")
         db.execute("CREATE INDEX corpus_timing_summary_build ON corpus_timing_summary(build_id,stage,run_id)")
-        for run_id, build_id, stage, metadata in db.execute('SELECT * FROM corpus_timings').fetchall():
+        for run_id, build_id, stage, metadata in db.execute('SELECT * FROM corpus_timings'):
             run = json.loads(metadata)
             db.execute('INSERT INTO corpus_timing_summary VALUES(?,?,?,?,?,?)',
                        (run_id, build_id, stage, run.get('wall_seconds'), run.get('peak_rss_kib'), run.get('exit_code')))

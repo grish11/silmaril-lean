@@ -2,12 +2,16 @@
 """Run native syntax regressions and optionally compare against pinned SANY."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 from urllib.request import urlopen
@@ -15,6 +19,7 @@ from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+fixture_environment = runpy.run_path(str(ROOT / "tools/fixture-env.py"))["fixture_environment"]
 REVISION = "bc1b506bdcad80bb518bf3776a9161c34ff0fc4c"
 TLATOOLS = "tlatools/org.lamport.tlatools"
 RAW = f"https://raw.githubusercontent.com/tlaplus/tlaplus/{REVISION}/{TLATOOLS}"
@@ -55,6 +60,50 @@ IN_PLACE = {
     "BoundedCounter.tla": "24d769ab5e0785ff4a89c93712f38786d681bd761b93cd89d8adf2cc896b8c5b",
     "BitPair.tla": "23eec77423bedfe91db1645bddc57acc46c60d4f69d37faddc5c51160640f7ec",
 }
+
+
+def run_lean(lake, *args, stdout=None, stderr=None, **fixtures):
+    env = {**os.environ, **fixtures}
+    launcher = [lake, "env"]
+    if os.environ.get("SILMARIL_FIXTURE_ENV"):
+        if "LEAN_PATH" not in fixtures:
+            launcher = [sys.executable, "-IS", str(ROOT / "tools/fixture-env.py")]
+        elif "LEAN_PATH" not in os.environ and fixtures["LEAN_PATH"]:
+            # With no inherited path Lake puts the staged oleans last, after
+            # workspace and toolchain. Leave other compositions to Lake.
+            env = fixture_environment(env)
+            env["LEAN_PATH"] += os.pathsep + fixtures["LEAN_PATH"]
+            launcher = []
+    subprocess.run(
+        [*launcher, "lean", "-DautoImplicit=false", "-DwarningAsError=true", *args],
+        cwd=ROOT, env=env, stdout=stdout, stderr=stderr, check=True,
+    )
+
+
+def run_independent(lake, checks):
+    """Run read-only fixtures after staging, with a fresh Lean per check."""
+    if not os.environ.get("SILMARIL_FIXTURE_ENV") or int(os.environ.get("CHECK_JOBS", "1")) < 8:
+        for args, fixtures in checks:
+            run_lean(lake, *args, **fixtures)
+        return
+
+    # Each suite has three independent readers. Keep diagnostics in source
+    # order and join siblings before the caller removes their pinned inputs.
+    with ExitStack() as logs, ThreadPoolExecutor(max_workers=3) as pool:
+        pending = []
+        for args, fixtures in checks:
+            out = logs.enter_context(tempfile.TemporaryFile())
+            err = logs.enter_context(tempfile.TemporaryFile())
+            job = pool.submit(run_lean, lake, *args, stdout=out, stderr=err, **fixtures)
+            pending.append((job, out, err))
+        for job, out, err in pending:
+            try:
+                job.result()
+            finally:
+                for log, stream in ((out, sys.stdout), (err, sys.stderr)):
+                    log.seek(0)
+                    shutil.copyfileobj(log, stream.buffer)
+                    stream.flush()
 
 
 def verify(path, expected):
@@ -134,8 +183,7 @@ def main():
                 download(f"{RAW}/{remote}", path, digest)
                 native.extend([str(path), "accept"])
                 sany.extend([str(path), "accept"])
-        subprocess.run([lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-                        "--run", str(HERE / "Parser.lean"), *native], cwd=ROOT, check=True)
+        run_lean(lake, "--run", str(HERE / "Parser.lean"), *native)
         if args.sany:
             run_sany(work, sany)
 

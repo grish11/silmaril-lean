@@ -30,10 +30,25 @@ import argparse
 import email.utils
 import gzip
 import http.server
+import io
 import json
 import os
+import shutil
 import time
 import urllib.parse
+
+
+def gzip_body(path):
+    with open(path, "rb") as stream:
+        if not path.endswith(".sqlite"):
+            return gzip.compress(stream.read())
+        # Whole-file fallback tests need a real gzip representation (including
+        # its length for HEAD), not maximum compression. Cache only the encoded
+        # bytes without also materializing the nearly GiB-sized input.
+        body = io.BytesIO()
+        with gzip.GzipFile(fileobj=body, mode="wb", compresslevel=1, mtime=0) as encoded:
+            shutil.copyfileobj(stream, encoded)
+        return body.getvalue()
 
 
 def main():
@@ -60,7 +75,7 @@ def main():
                 if resolved.startswith(root + os.sep) and os.path.isfile(resolved):
                     refreshed["/" + os.path.relpath(candidate, root).replace(os.sep, "/")] = resolved
         files = refreshed
-    refresh_files()
+
     # Static Pages serves an already encoded representation. Reuse it for HEAD
     # and GET until the file changes; ctime also detects writes that restore mtime.
     gzip_bodies = {}
@@ -130,8 +145,7 @@ def main():
                 version = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
                 cached = gzip_bodies.get(p)
                 if cached is None or cached[0] != version:
-                    with open(p, "rb") as stream:
-                        cached = (version, gzip.compress(stream.read()))
+                    cached = (version, gzip_body(p))
                     gzip_bodies[p] = cached
                 body = cached[1]
                 self.send_response(200)
@@ -165,6 +179,9 @@ def main():
             self.serve(True)
 
     with http.server.ThreadingHTTPServer(("127.0.0.1", args.port), H) as server:
+        # Queue early browser connections while indexing large fixtures. As
+        # before, process no requests until the trusted path map is complete.
+        refresh_files()
         if args.port == 0:
             print(server.server_port, flush=True)
         server.serve_forever()

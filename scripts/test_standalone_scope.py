@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WASM = "tests/wasm/global-profile/Regression.lean"
 SQLAR = "tests/formats/sqlar/Catalog.lean"
 WRITER = "tests/formats/sqlite-shell/SqliteWriteProfile.lean"
+REPLAY = "tools/compiler-explorer/Replay.lean"
 LOOP = "tests/semantics/tla-quint/CallSpec.lean"
 SCRIPT = "scripts/check-sqlite-translation-record.py"
 PREDICATES = "tests/semantics/tla-named-functions/CachePredicates.lean"
@@ -34,7 +35,7 @@ class StandaloneScope(unittest.TestCase):
         for name in ("Makefile", "lean-toolchain", "lakefile.toml", "lake-manifest.json",
                      "scripts/check-scope-exclusions.py", "scripts/check-build-targets.sh",
                      "examples/wasm-components/README.md",
-                     WASM, WRITER, SQLAR, LOOP, SCRIPT, UNUSED, PREDICATES, KEY):
+                     WASM, WRITER, REPLAY, SQLAR, LOOP, SCRIPT, UNUSED, PREDICATES, KEY):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, dest)
@@ -238,6 +239,23 @@ class StandaloneScope(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("unexpected path in scope", result.stderr)
 
+    def test_replay_driver_adds_evidence_without_replacing_lake_targets(self):
+        def scope(targets=""):
+            probe = f'probe:;@targets="{targets}"; $(scope_fixtures); echo "$$targets"'
+            return self.command("make", "-s", "probe", "BASE=" + self.base, "--eval=" + probe)
+
+        with (self.root / REPLAY).open("a") as driver:
+            driver.write("\n")
+        self.assertEqual(scope(), "cexplorer-export")
+        mixed = scope("sqlite_write_profile_tests")
+        self.assertEqual(mixed, "sqlite_write_profile_tests cexplorer-export")
+        self.assertEqual(scope(mixed), mixed)
+        self.assertEqual(self.plan(mixed, "check").count("tools/compiler-explorer/check.sh"), 1)
+        self.command("git", "mv", REPLAY, "moved.lean")
+        self.assertEqual(scope(), "cexplorer-export")
+        self.command("git", "rm", "-f", "moved.lean")
+        self.assertEqual(scope(), "cexplorer-export")
+
     def test_cast_only_and_full_explorer_each_run_the_probe_once(self):
         activation = "+Silmaril.Compiler.C.Sem.C2Activation.Defs"
         for jobs in (2, 4):
@@ -246,6 +264,39 @@ class StandaloneScope(unittest.TestCase):
                 self.assertEqual(plan.count("tools/compiler-explorer/check.sh"), bool(other))
                 self.assertEqual(plan.count("tools/compiler-explorer/field-cast-runtime/check.sh"),
                                  not other)
+
+    def test_prebuilt_series_shares_setup_but_stops_at_first_failing_lean(self):
+        for name, body in {
+            "lake": 'echo "$1"; test "$1" = env; shift; exec "$@"',
+            "lean": 'echo "$*"; case "$*" in *Car.lean) exit 17;; esac',
+        }.items():
+            tool = self.root / name
+            tool.write_text("#!/bin/sh -e\n" + body + "\n")
+            tool.chmod(0o755)
+        targets = ("+Silmaril.Formats.Cbor.Drisl.Debug.Text.Thms "
+                   "+Silmaril.Formats.Dasl.Car.Thms +Silmaril.Containers.Adapter.Examples.Thms")
+        args = ["make", "-s", "LAKE=lake", "CHECK_JOBS=8", "CHECK_TARGETS=" + targets, "check-runtime-formats"]
+        direct = self.command(*args, "-n")
+        self.assertIn("build --wfail +Silmaril.Formats.Cbor.Drisl.Model.Thms", direct)
+        self.assertEqual(direct.count("env lean"), 3)
+        result = subprocess.run([*args, "CHECK_GROUP_BUILD=:"], cwd=self.root, text=True,
+                                env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}"},
+                                capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), [
+            "env",
+            "-DwarningAsError=true --run tests/formats/DrislDebug.lean",
+            "-DautoImplicit=false -DwarningAsError=true tests/formats/Car.lean",
+        ])
+
+    def test_follow_up_stays_outside_the_lake_environment(self):
+        targets = "+Silmaril.Languages.Python.Core.Thms +Silmaril.Languages.Python.Compile.Locals.Thms"
+        plan = self.command("make", "-ns", "LAKE=lake", "PYTHON=python3", "CHECK_GROUP_BUILD=:",
+                            "CHECK_TARGETS=" + targets,
+                            "check-integrations-operational")
+        self.assertEqual(plan.count("env lean"), 2)
+        self.assertIn('Regression.lean && LAKE="lake" python3 -I '
+                      'tests/languages/python/integer-local-compiler/check_branches.py', plan)
 
     def test_groups_are_in_the_scope_table(self):
         groups = self.command("make", "-s", "groups", "--eval=groups:;@echo "

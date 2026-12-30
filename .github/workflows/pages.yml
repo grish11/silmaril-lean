@@ -60,6 +60,8 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.14"
+          # The downloaded client and its requirements are pinned below, not in the tree.
+          cache-dependency-glob: .github/workflows/pages.yml
       - name: Install hiloop-prove
         run: |
           aws s3 cp --only-show-errors --recursive "$CLIENT" "$RUNNER_TEMP/client/"
@@ -79,6 +81,8 @@ jobs:
       # `sil project explore` pass so `_docs/` and `index.html` carry the pushed commit's tracked
       # `docs/` tree (which the prove worker's Lake-only checkout does not carry). This runner
       # downloads no toolchain. The page's source links are pinned to the pushed commit.
+      # A cold release build of silmaril-project gates the dump. Trade some runtime
+      # optimization for shorter compile time only on this archive worker.
       - name: Dump, check and write the database and the page, on prove
         # The prove client sends the paths `git diff --name-only` lists against its base, and
         # rename detection lists only a renamed file's new path, so the worker kept the old one
@@ -90,7 +94,8 @@ jobs:
         run: |
           hiloop-prove run --build Silmaril --build SilmarilLogicGraphData --build ProjectSelfTest --build SysVTvExample \
             --build CompilesToExamples --build wasm-pages --build elf-pages --build sqlelf-pages --out pages-site.tar.gz -- \
-            env -u CARGO_TARGET_DIR make pages-archive PAGES_SOURCE_REV="$GITHUB_SHA" PAGES_TREE_FLAGS=--no-source-tree
+            env -u CARGO_TARGET_DIR CARGO_PROFILE_RELEASE_OPT_LEVEL=1 \
+              make pages-archive PAGES_SOURCE_REV="$GITHUB_SHA" PAGES_TREE_FLAGS=--no-source-tree
           tar -xzf pages-site.tar.gz
           chmod +x _site/.silmaril-project-bin
           # Only this runner has the complete public checkout. Refuse a dirty index
@@ -120,12 +125,15 @@ jobs:
           path: ${{ runner.temp }}/silmaril-project
           if-no-files-found: error
       # One tarball (as a static-site artifact is), so every file and its mode come back as built.
+      # Compress once with the runner's four cores. Store that stream in the
+      # artifact ZIP rather than deflating the full SQLite database there.
       - name: Archive the site
-        run: tar --dereference --hard-dereference -cf "$RUNNER_TEMP/site.tar" -C _site --exclude=.git --exclude=.github .
+        run: tar --dereference --hard-dereference -I 'zstd -T4' -cf "$RUNNER_TEMP/site.tar.zst" -C _site --exclude=.git --exclude=.github .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: explorer-site
-          path: ${{ runner.temp }}/site.tar
+          path: ${{ runner.temp }}/site.tar.zst
+          compression-level: 0
           if-no-files-found: error
           retention-days: 1
 
@@ -138,12 +146,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # At most two lists per runner, with disjoint ports. On languages, keep
+          # tests using 8797–8799 in one list, opposite wasm_languages (8801) and
+          # acceptor_runs (8811). Keep logic and containers (both 8803) together.
+          # Run timing gates, range_cache (PID-derived port) and corpus (creates
+          # fixtures in the served site) alone, after joining both lists.
           - group: shell
-            tests: wasm_cfg wasm_cfg_variants shell snapshot range_cache provenance interaction-performance
+            tests: snapshot
+            alongside: wasm_cfg_variants shell
+            serial: interaction-performance
           - group: languages
-            tests: wasm_acceptors acceptor_runs wasm_languages languages attention
+            tests: wasm_acceptors languages attention provenance elf sqlelf
+            alongside: wasm_languages acceptor_runs
+            serial: wasm_cfg range_cache
           - group: corpus-compiler
-            tests: elf sqlelf logic formal corpus compiler compiler_artifacts containers
+            tests: logic containers
+            alongside: formal compiler compiler_artifacts
+            serial: corpus
           # Every view at four screen sizes, the shell's workflows, the performance gate (each view,
           # interaction and drill-down within 300 ms at 30 ms per request) and the design in both
           # themes (first frame, workspace tokens, theme menu, WCAG AA contrast on every view).
@@ -154,10 +173,29 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    # The site comes from the build artifact. SQLELF compares its bytes and theorem
+    # lines with the checkout; compiler_artifacts reads the straight-line fixtures.
+    env:
+      BROWSER_INPUTS: |
+        tools/silmaril-project/tests/explore
+        Silmaril/Elf/Sqlelf
+        examples/project-formats
+        examples/compiles-to/straight
+      # acceptor_runs checks the Git index before treating a claim module as
+      # absent from this branch. A new tracked header outside these paths fails.
+      ACCEPTOR_INPUTS: |
+        silmaril
+        tools/wasm-acceptor-harness
+        Silmaril/Project/WasmComponents
+        Silmaril/Wasm/Examples
+        examples/project/ProjectSelfTest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            ${{ env.BROWSER_INPUTS }}
+            ${{ contains(toJSON(matrix), 'acceptor') && env.ACCEPTOR_INPUTS || '' }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: explorer-site
@@ -176,17 +214,27 @@ jobs:
         env:
           PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
           BROWSER_TESTS: ${{ matrix.tests }}
+          ALONGSIDE: ${{ matrix.alongside }}
+          SERIAL: ${{ matrix.serial }}
         run: |
-          mkdir -p "$RUNNER_TEMP/site" && tar -xf "$RUNNER_TEMP/explorer-site/site.tar" -C "$RUNNER_TEMP/site"
+          mkdir -p "$RUNNER_TEMP/site" && tar --zstd -xf "$RUNNER_TEMP/explorer-site/site.tar.zst" -C "$RUNNER_TEMP/site"
           cd tools/silmaril-project/tests/explore
           python3 -I test_pages_server.py
-          for test in $BROWSER_TESTS; do
-            if [ "$test" = corpus ]; then
-              node "$test.mjs" "$RUNNER_TEMP/site" "$RUNNER_TEMP/shots/corpus.png"
-            else
-              node "$test.mjs" "$RUNNER_TEMP/site" "$RUNNER_TEMP/shots"
-            fi
-          done
+          run_tests() {
+            local test shots
+            for test in $1; do
+              shots="$RUNNER_TEMP/shots"
+              if [ "$test" = corpus ]; then shots="$shots/corpus.png"; fi
+              node "$test.mjs" "$RUNNER_TEMP/site" "$shots" || return 1
+            done
+          }
+          run_tests "$ALONGSIDE" &
+          pid=$!
+          status=0
+          run_tests "$BROWSER_TESTS" || status=1
+          wait "$pid" || status=1
+          if [ "$status" != 0 ]; then exit 1; fi
+          run_tests "$SERIAL"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -213,10 +261,10 @@ jobs:
           path: ${{ runner.temp }}/bin
       - name: Pack and publish the Explorer to Hosted CAS
         env:
-          CAS_NAMESPACE: https://otel.staging.hiloop.ai/agent-traces/v1/cas/namespaces/c-staging-be884e58a92943f7b5ef4f6da726507d
+          CAS_NAMESPACE: https://otel.staging.hiloop.ai/agent-traces/cas/namespaces/c-staging-be884e58a92943f7b5ef4f6da726507d
         run: |
           mkdir -p "$RUNNER_TEMP/site"
-          tar -xf "$RUNNER_TEMP/explorer-site/site.tar" -C "$RUNNER_TEMP/site"
+          tar --zstd -xf "$RUNNER_TEMP/explorer-site/site.tar.zst" -C "$RUNNER_TEMP/site"
           project="$RUNNER_TEMP/bin/silmaril-project"
           chmod +x "$project"
           store="dir:$RUNNER_TEMP/cas-store"
@@ -236,6 +284,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: tools/silmaril-project/tests/explore
       - name: Smoke-test the Hosted CAS site
         run: tools/silmaril-project/tests/explore/cas-smoke.sh https://silmaril.staging.hiloop.ai "$RELEASE"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -272,10 +321,10 @@ jobs:
           path: ${{ runner.temp }}/bin
       - name: Pack and publish the Explorer to Hosted CAS
         env:
-          CAS_NAMESPACE: https://otel.hiloop.ai/agent-traces/v1/cas/namespaces/c-production-76de7011ca8c4e98addcf7dd120e14a0
+          CAS_NAMESPACE: https://otel.hiloop.ai/agent-traces/cas/namespaces/c-production-76de7011ca8c4e98addcf7dd120e14a0
         run: |
           mkdir -p "$RUNNER_TEMP/site"
-          tar -xf "$RUNNER_TEMP/explorer-site/site.tar" -C "$RUNNER_TEMP/site"
+          tar --zstd -xf "$RUNNER_TEMP/explorer-site/site.tar.zst" -C "$RUNNER_TEMP/site"
           project="$RUNNER_TEMP/bin/silmaril-project"
           chmod +x "$project"
           store="dir:$RUNNER_TEMP/cas-store"

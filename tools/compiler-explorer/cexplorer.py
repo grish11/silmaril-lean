@@ -31,6 +31,7 @@ compiles or runs anything.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.server
 import itertools
@@ -1305,7 +1306,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def json(self, code: int, obj) -> None:
         self.send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         path = urllib.parse.urlsplit(self.path).path
         if path in self.STATIC:
             name, ctype = self.STATIC[path]
@@ -1370,7 +1371,9 @@ def ingest_project(db: sqlite3.Connection, project: pathlib.Path) -> int:
         pdb.close()
         raise reject(db, f"project {project}", f"unsupported project database schema {meta.get('schema')!r}")
     what = f"project {project}"
-    psha = sha256(project.read_bytes())
+    # The Pages database includes the full corpus; hash it without loading it all into memory.
+    with project.open("rb") as source:
+        psha = hashlib.file_digest(source, "sha256").hexdigest()
     n = 0
     rows = []
     for ver in db.execute("SELECT pv.* FROM problems p JOIN problem_versions pv ON pv.id = p.current_version"):
@@ -1428,6 +1431,36 @@ def git_commit() -> str:
         return os.environ.get("GITHUB_SHA", "unknown")
 
 
+def export_batches(batches: list[list[str]], deadline: float, *, wide: bool = False) -> int:
+    """Run inside one Lake environment, releasing imported regions between groups."""
+    command = [str(ROOT / ".lake" / "build" / "bin" / "cexplorer-export"), "--batch"]
+
+    def export(args, **options):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(command, 300)
+        return subprocess.run([*command, *args], cwd=ROOT, timeout=remaining, **options)
+
+    status = 0
+    if not wide or len(batches) < 2:
+        for args in batches:
+            proc = export(args)
+            status = status or proc.returncode
+        return status
+
+    # Each import group writes only its own evidence files. Limit simultaneous
+    # environments to two; replay diagnostics and fold failures in input order.
+    # Compute the remaining budget in the worker, not when queuing the batch.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for proc in pool.map(lambda args: export(args, capture_output=True), batches):
+            sys.stdout.buffer.write(proc.stdout)
+            sys.stdout.buffer.flush()
+            sys.stderr.buffer.write(proc.stderr)
+            sys.stderr.buffer.flush()
+            status = status or proc.returncode
+    return status
+
+
 def verify(db: sqlite3.Connection, manifests: list[pathlib.Path], lake: str = "lake") -> int:
     """Record evidence against exact snapshots; reuse the loaded environment within each group."""
     status = 0
@@ -1455,18 +1488,15 @@ def verify(db: sqlite3.Connection, manifests: list[pathlib.Path], lake: str = "l
 
         jobs.sort(key=modules)
         env = dict(os.environ, EXPLORER_GIT_COMMIT=git_commit())
-        command = [lake, "env", str(ROOT / ".lake" / "build" / "bin" / "cexplorer-export"), "--batch"]
-        # Release Lean's imported regions before loading a different environment.
-        # Keep one time budget and validate every result, even after a batch fails.
-        deadline = time.monotonic() + 300
-        export_status = 0
+        batches = []
         for _, group in itertools.groupby(jobs, key=modules):
-            args = [arg for _, snapshot, out, _, _, digest in group for arg in (str(snapshot), str(out), digest)]
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise subprocess.TimeoutExpired(command, 300)
-            proc = subprocess.run([*command, *args], cwd=ROOT, env=env, timeout=remaining)
-            export_status = export_status or proc.returncode
+            batches.append([arg for _, snapshot, out, _, _, digest in group
+                            for arg in (str(snapshot), str(out), digest)])
+        # Share only Lake setup. Charge it to the same deadline, pass job arguments
+        # over stdin (not a shell), and validate all outputs even after a failure.
+        command = [lake, "env", sys.executable, "-I", __file__, "--export-batches", str(time.monotonic() + 300)]
+        export_status = subprocess.run(command, cwd=ROOT, env=env, timeout=300,
+                                       input=json.dumps(batches).encode()).returncode
         for path, _, out, version, manifest, digest in jobs:
             try:
                 if not out.exists():
@@ -1510,6 +1540,9 @@ def status_report(db, pid: str | None) -> str:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[1] == "--export-batches":
+        wide = int(os.environ.get("CHECK_JOBS", "1")) >= 8
+        return export_batches(json.load(sys.stdin.buffer), float(argv[2]), wide=wide)
     if len(argv) < 3:
         print(__doc__, file=sys.stderr)
         return 2

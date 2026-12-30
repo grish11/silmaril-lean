@@ -9,6 +9,17 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 LAKE=${LAKE:-lake}
 
+# The three builds traverse a mostly warm dependency graph. On wide hosts
+# limit Lake worker contention and avoid another pool of stat workers for
+# each Git diff, as in the parallel checks. Respect caller-supplied settings.
+if cpus=$(nproc 2>/dev/null) && [[ $cpus =~ ^[1-9][0-9]*$ ]] && (( cpus > 4 )); then
+  export LEAN_NUM_THREADS=${LEAN_NUM_THREADS-4}
+  if [[ -z ${GIT_CONFIG_COUNT+x} && -z ${GIT_CONFIG_PARAMETERS+x} &&
+        -z ${!GIT_CONFIG_KEY_*} && -z ${!GIT_CONFIG_VALUE_*} ]]; then
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.preloadIndex GIT_CONFIG_VALUE_0=false
+  fi
+fi
+
 # Hold the workspace lock through restoration, including the EXIT trap. The
 # Python child locks the open file description kept by this shell on fd 9.
 mkdir -p .lake
@@ -16,14 +27,16 @@ exec 9>>.lake/logic-graph-check.lock
 python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
 
 file=silmaril/logic-graph/pending.toml
-backup=$(mktemp); cp "$file" "$backup"
-probe=$(mktemp --suffix=.lean)
+work=$(mktemp -d)
+backup=$work/pending.toml
+probe=$work/List.lean
 restore_needed=false
-trap 'if [[ $restore_needed == true ]]; then cp "$backup" "$file"; fi; rm -f "$backup" "$probe"' EXIT
+trap 'if [[ $restore_needed == true ]]; then cp "$backup" "$file"; fi; rm -rf "$work"' EXIT
+cp "$file" "$backup"
 printf 'import Silmaril.LogicGraph.Hets.Defs\n#silmaril logic_pending\n' > "$probe"
 listed() {
   local listing
-  if ! listing=$($LAKE env lean "$probe" 2>&1); then
+  if ! listing=$(SILMARIL_FIXTURE_ENV="$work/lake.json" python3 -IS tools/fixture-env.py lean "$probe" 2>&1); then
     printf '%s\n' "$listing" >&2
     return 1
   fi
@@ -31,6 +44,9 @@ listed() {
 }
 
 $LAKE build --wfail SilmarilLogicGraphData > /dev/null
+# Only the records and compiled loader change. Resolve the workspace once,
+# but read the current oleans in a fresh Lean process after each strict build.
+python3 -IS tools/fixture-env.py --snapshot "$LAKE" "$work/lake.json"
 count=$(listed)
 [ "$count" = 0 ] || { echo "test-incremental: the probe is already loaded" >&2; exit 1; }
 

@@ -2,11 +2,13 @@
 """Check parsed flexible quantification, action composition, guarantees, ENABLED, WF, SF and \\AA under INSTANCE, LiveHourClock and pinned cache theorems."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
@@ -391,48 +393,89 @@ def main():
         cwd=ROOT,
         check=True,
     )
-    for fixture in ("Flexible", "ActionComposition", "Guarantees", "EnabledReplay", "FairnessReplay",
-                    "StrongFairnessReplay", "UniversalReplay"):
-        subprocess.run(
-            [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-             str(HERE / f"{fixture}.lean")],
-            cwd=ROOT,
-            check=True,
-        )
-    with tempfile.TemporaryDirectory(prefix="silmaril-tla-temporal-") as temporary:
+
+    wide = os.environ.get("SILMARIL_FIXTURE_ENV") and int(os.environ.get("CHECK_JOBS", "1")) >= 8
+    fixtures = ("Flexible", "ActionComposition", "Guarantees", "EnabledReplay",
+                "FairnessReplay", "StrongFairnessReplay", "UniversalReplay")
+
+    def check_clock(temporary, log):
         for path, digest in files.items():
             staging["download"](
                 f"{staging['RAW']}/{path}", Path(temporary) / Path(path).name, digest
             )
-        subprocess.run(
-            [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-             str(HERE / "LiveHourClock.lean")],
-            cwd=ROOT,
-            env={**os.environ, "SILMARIL_TLA_LIVE_CLOCK_FIXTURES": temporary},
-            check=True,
+        staging["run_lean"](
+            lake, str(HERE / "LiveHourClock.lean"),
+            SILMARIL_TLA_LIVE_CLOCK_FIXTURES=temporary, stdout=log,
         )
+
+    def check_cache(temporary, log):
+        if not wide:
+            check_clock(temporary, log)
         memory["stage_write_through_cache_sources"](staging, Path(temporary))
         predicates = HERE.parent / "tla-named-functions"
-        subprocess.run(
-            [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-             f"--root={predicates}", "-o", str(Path(temporary) / "CachePredicates.olean"),
-             str(predicates / "CachePredicates.lean")],
-            cwd=ROOT,
-            env={**os.environ, "SILMARIL_TLA_VMEM_FIXTURES": temporary},
-            check=True,
+        staging["run_lean"](
+            lake, f"--root={predicates}", "-o", str(Path(temporary) / "CachePredicates.olean"),
+            str(predicates / "CachePredicates.lean"),
+            SILMARIL_TLA_VMEM_FIXTURES=temporary, stdout=log,
         )
         lean_path = os.pathsep.join(filter(None, (temporary, os.environ.get("LEAN_PATH"))))
-        for fixture in ("InstanceReplay", "WriteThroughCacheEnqueue", "WriteThroughCacheRefinement"):
-            output = []
-            if fixture == "InstanceReplay":
-                output = [f"--root={HERE}", "-o", str(Path(temporary) / "InstanceReplay.olean")]
-            subprocess.run(
-                [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-                 *output, str(HERE / f"{fixture}.lean")],
-                cwd=ROOT,
-                env={**os.environ, "LEAN_PATH": lean_path, "SILMARIL_TLA_MEMORY_FIXTURES": temporary},
-                check=True,
+
+        def replay(name, stdout, *options):
+            staging["run_lean"](
+                lake, *options, str(HERE / f"{name}.lean"), LEAN_PATH=lean_path,
+                SILMARIL_TLA_MEMORY_FIXTURES=temporary, stdout=stdout,
             )
+
+        replay("InstanceReplay", log, f"--root={HERE}", "-o", str(Path(temporary) / "InstanceReplay.olean"))
+        # Both final readers see the completed oleans; neither writes one.
+        # Keep diagnostics in order and join before removing staged inputs.
+        if wide:
+            with tempfile.TemporaryFile() as refinement, ThreadPoolExecutor(max_workers=1) as worker:
+                job = worker.submit(replay, "WriteThroughCacheRefinement", refinement)
+                replay("WriteThroughCacheEnqueue", log)
+                try:
+                    job.result()
+                finally:
+                    refinement.seek(0)
+                    shutil.copyfileobj(refinement, log)
+        else:
+            replay("WriteThroughCacheEnqueue", log)
+            replay("WriteThroughCacheRefinement", log)
+
+    def readers(names, log=None):
+        for name in names:
+            staging["run_lean"](lake, str(HERE / f"{name}.lean"), stdout=log)
+
+    def clock_and_tail(temporary, clock_log, tail_log):
+        # Both staging functions write Naturals.tla. Never share their paths
+        # when the clock runs alongside cache staging.
+        with tempfile.TemporaryDirectory(dir=temporary) as clock_dir:
+            check_clock(clock_dir, clock_log)
+        readers(fixtures[4:], tail_log)
+
+    with tempfile.TemporaryDirectory(prefix="silmaril-tla-temporal-") as temporary:
+        # Wide prebuilds start three lanes: cache, clock + three readers, and
+        # the first four readers. Narrow runs retain the two original lanes.
+        with (
+            tempfile.TemporaryFile() as tail_log,
+            tempfile.TemporaryFile() as clock_log,
+            tempfile.TemporaryFile() as cache_log,
+        ):
+            try:
+                with ThreadPoolExecutor(max_workers=2 if wide else 1) as pool:
+                    cache_job = pool.submit(check_cache, temporary, cache_log)
+                    if wide:
+                        clock_job = pool.submit(clock_and_tail, temporary, clock_log, tail_log)
+                        readers(fixtures[:4])
+                        clock_job.result()
+                    else:
+                        readers(fixtures)
+                    cache_job.result()
+            finally:
+                for log in (tail_log, clock_log, cache_log):
+                    log.seek(0)
+                    shutil.copyfileobj(log, sys.stdout.buffer)
+                sys.stdout.flush()
         if args.sany or args.tlc:
             classes = staging["build_sany"](Path(temporary))
             if args.sany:

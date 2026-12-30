@@ -192,7 +192,9 @@ SCOPE_FULL := tests/formats/sqlite-split-leaf corpus/elf/sqlite/x86_64 \
 # A fixture declares its path, triggers (first the concrete Lake owner),
 # strict prerequisites, optional Lean flags and an optional follow-up check.
 # The same declaration is a shell case arm in scope and a check everywhere else.
-check-fixture = $(if $(filter $(2),$(CHECK_TARGETS)),$(if $(3),$(CHECK_GROUP_BUILD) $(3) && )$(LAKE) env lean $(strip $(filter-out --run,$(4)) -DwarningAsError=true $(filter --run,$(4))) $(1)$(if $(5), && $(5)))
+fixture-lean = lean $(strip $(filter-out --run,$(2)) -DwarningAsError=true $(filter --run,$(2))) $(1)
+check-fixture = $(if $(filter $(2),$(CHECK_TARGETS)),\
+	$(if $(3),$(CHECK_GROUP_BUILD) $(3) && )$(fixture-env) $(call fixture-lean,$(1),$(4))$(if $(5), && $(5)))
 fixture-owner = $(1)) target=$(firstword $(2)) ;;
 FIXTURE_GROUPS := redis time ssa-registry lambda-ssa formats profiles brookes wasm-component wasm-lift \
 	entry policy operational python python-runs wasm storeld
@@ -263,6 +265,7 @@ while IFS= read -r input; do \
 		$(SQLITE_SHELL_MEMORY)) target='sqlite_lean sqlite_write_profile_tests' ;; \
 		$(foreach f,$(SQLITE_SHELL_HELPERS),$(call fixture-owner,$(f),sqlite_lean)) \
 		$(LOGIC_GRAPH_PROBE)) target=+Silmaril.LogicGraph.Hets.Defs ;; \
+		tools/compiler-explorer/Replay.lean) target=cexplorer-export ;; \
 		scripts/elf-reader/gen.sh|scripts/elf-reader/test-pages.sh) target=elf-pages ;; \
 		scripts/check-python-finite-numeric-equality.py|scripts/check-python-mixed-finite-addition.py) target=+Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms ;; \
 		scripts/check-sqlite-translation-record.py) target=+Silmaril.Elf.Corpus.SqliteTranslationRecord.Checks ;; \
@@ -505,18 +508,14 @@ override CHECK_SOURCE_SET := all
 else ifneq ($(origin CHECK_SOURCE_SET),environment)
 override CHECK_SOURCE_SET := all
 endif
-check: private override CHECK_BUILD_TARGETS = $(CHECK_TARGETS)
+check: private override CHECK_BUILD_TARGETS = $(if $(LAKE_CACHE_RECORD),,$(CHECK_TARGETS))
 check:
 	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-source)
-	@if [ -n "$(LAKE_CACHE_RECORD)" ]; then \
-		cov-lake-cache build --repository hiloopai/silmaril-lean --record "$(LAKE_CACHE_RECORD)" -- $(CHECK_TARGETS); \
-	elif [ -n "$(strip $(CHECK_BUILD_TARGETS))" ]; then \
-		$(LAKE) build --wfail $(CHECK_BUILD_TARGETS); \
-	fi
-	$(if $(CJSON_BUILD),$(LAKE) build --wfail $(CJSON_BUILD))
-	$(MAKE) check-prebuild
+	@$(if $(LAKE_CACHE_RECORD),cov-lake-cache build --repository hiloopai/silmaril-lean \
+		--record "$(LAKE_CACHE_RECORD)" -- $(CHECK_TARGETS))
+	$(call strict-prebuild,$(CHECK_BUILD_TARGETS) $(CJSON_BUILD))
 	$(if $(and $(CHECK_GROUPS_SPLIT),$(MULTIPART_JSONL_CHECK)),$(MAKE) multipart-jsonl-build)
-	$(group-profiler)$(MAKE) -j$(CHECK_JOBS) CHECK_GROUP_BUILD=: $(strip $(CHECK_GROUPS))
+	$(group-setup)$(group-profiler)$(MAKE) -j$(CHECK_JOBS) CHECK_GROUP_BUILD=: $(strip $(CHECK_GROUPS))
 	$(if $(LOGIC_GRAPH_CHECK),$(MAKE) logic-graph-check)
 	$(if $(CHECK_GROUPS_SPLIT),,$(if $(MULTIPART_JSONL_CHECK),$(MAKE) multipart-jsonl-check))
 
@@ -532,15 +531,22 @@ ecmascript-differential:
 html-browser-conformance:
 	LAKE="$(LAKE)" tests/parse/html-browser-conformance/run.sh
 
-.PHONY: check-source check-source-layout check-source-aux
+# Keep each validator with its regressions, but let independent read-only
+# suites use spare Make job slots. No nested pool or extra job budget.
+override source-suites := check-source-frontier check-source-schema check-source-wasm check-source-mode
+.PHONY: check-source check-source-layout check-source-aux $(source-suites)
+check-source-aux: $(source-suites)
+
 check-source-layout:
 	$(call group-mark,start,check-source)
 	scripts/check-layout.sh
 
-check-source-aux:
+check-source-frontier:
 	$(PYTHON) -B tests/acl2/check_dependencies.py
 	$(PYTHON) -B tools/acl2-x86isa/check_frontier_dependencies.py
 	$(PYTHON) -B tests/acl2/check_frontier_dependencies.py
+
+check-source-schema:
 	$(PYTHON) -I tools/acl2-x86isa/check_closure_dependencies.py
 	$(PYTHON) -I tests/acl2/check_closure_dependencies.py
 	$(PYTHON) -I tests/acl2/check_logical_schema.py
@@ -549,6 +555,8 @@ check-source-aux:
 		$(PYTHON) -I tests/acl2/check_segment_interval.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_step.py
 	$(PYTHON) -B tests/acl2/check_x86_step.py
+
+check-source-wasm:
 	$(PYTHON) -I scripts/check-wasm-spec.py
 	$(PYTHON) -I scripts/check-wasm-checkers.py
 	node examples/wasm-checkers/test-lrat.mjs
@@ -569,6 +577,8 @@ check-source-aux:
 		$(PYTHON) -I tests/acl2/check_translation_key_inputs.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_status_accessors.py --compare
 	$(PYTHON) -B tests/acl2/check_status_accessors.py
+
+check-source-mode:
 	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.AddressModeDispatch.Tests,$(CHECK_TARGETS)), \
 		$(PYTHON) -I tools/acl2-x86isa/check_address_mode_dispatch.py && \
 		$(PYTHON) -I tests/acl2/check_address_mode_dispatch.py)
@@ -598,6 +608,62 @@ check-source-aux:
 # its loader, so it runs alone afterwards. Two slots is the overlap `make check` had before.
 CHECK_JOBS ?= 2
 CHECK_GROUP_BUILD = $(LAKE) build --wfail
+
+# Full checks resolve the root Lake environment once after prebuild. Scoped
+# checks can still share setup within each series. Always run a fresh Lean
+# for each file, leaving host-side follow-ups outside Lake.
+override fixture-env = $(LAKE) env
+# Independent Python drivers use private scratch directories. Keep them on
+# the host side of the Lake boundary; each resolves its own Lean children.
+override python-checks = LAKE="$(LAKE)" $(PYTHON) -I $(firstword $(1)) \
+	$(foreach driver,$(wordlist 2,$(words $(1)),$(1)),&& LAKE="$(LAKE)" $(PYTHON) -I $(driver))
+# Each SQLite driver owns its scratch directory. Keep the two shell modes
+# together, and leave the leaf Lake adapter local to the last two drivers.
+override sqlite-shell = $(if $(filter sqlite_lean,$(CHECK_TARGETS)),\
+	$(CHECK_GROUP_BUILD) +Silmaril.Cli.Spec.LeanSqliteShell.Thms && $(PYTHON) -I tests/formats/sqlite-shell/check.py)
+override sqlite-writer = $(if $(filter $(SQLITE_WRITER_TARGETS),$(CHECK_TARGETS)),\
+	$(CHECK_GROUP_BUILD) sqlite_lean $(SQLITE_WRITER_TARGETS) && $(PYTHON) -I tests/formats/sqlite-shell/check.py --writer)
+override sqlite-vacuum = $(if $(filter sqlite_vacuum_lean,$(CHECK_TARGETS)),\
+	$(CHECK_GROUP_BUILD) sqlite_vacuum_lean +Silmaril.Formats.Sqlite.Vacuum.Thms && tests/formats/sqlite-vacuum/run.sh)
+override sqlite-virtual = $(if $(filter Silmaril +Silmaril.Formats.Sqlite.VirtualTable.% +Silmaril.Proofs.Formats.Sqlite.VirtualTable.%,$(CHECK_TARGETS)),\
+	$(leaf-lake) tests/formats/sqlite-virtual-table/run.sh)
+override sqlite-split = $(if $(filter Silmaril +Silmaril.Machine.SqliteVfs.FileView.Admission.Frontend.OrderedChunks.% +Silmaril.Proofs.Machine.SqliteVfs.FileView.Admission.Frontend.OrderedChunks.%,$(CHECK_TARGETS)),\
+	$(leaf-lake) tests/formats/sqlite-split-leaf/run.sh)
+override batch-sqlite-formats :=
+override sqlite-task = '$(subst ','"'"',$(1))'
+override leaf-lake = LAKE="$(LAKE)"
+ifeq ($(CHECK_GROUP_BUILD),:)
+ifneq ($(SILMARIL_FIXTURE_ENV),)
+override fixture-env = python3 -IS tools/fixture-env.py
+override python-checks = LAKE="$(LAKE)" python3 -IS tools/fixture-batch.py $(PYTHON) -I -- $(strip $(1))
+# Only batch the complete set after prebuild; the runner stays serial below eight slots.
+override batch-sqlite-formats = $(and $(sqlite-shell),$(sqlite-writer),$(sqlite-vacuum),$(sqlite-virtual),$(sqlite-split))
+# The ledger pins SQLite drivers byte for byte. Use their LAKE hook
+# only when no caller-supplied search path needs Lake's composition.
+ifeq ($(origin LEAN_PATH),undefined)
+override leaf-lake = SILMARIL_LEAF_LAKE="$(LAKE)" LAKE="$(CURDIR)/tools/sqlite-leaf-lake.py"
+endif
+endif
+fixture-kind = $(if $(filter $(2),$(CHECK_TARGETS)),$(if $(5),hook,lean))
+fixture-command = $(if $(filter $(2),$(CHECK_TARGETS)),$(call fixture-lean,$(1),$(4));)
+batchable = $(if $(filter hook,$(1)),,$(word 2,$(1)))
+# These series only read the prebuild and checkout. Keep each fixture's
+# own flags together as one command; the runner bounds waves and reports in
+# declaration order. Other series and scoped Lake setups stay serial.
+fixture-task = $(if $(filter $(2),$(CHECK_TARGETS)),'exec $(call fixture-lean,$(1),$(4))')
+override parallel-series := formats profiles entry operational brookes wasm-component wasm-lift \
+	redis time ssa-registry lambda-ssa wasm
+check-series = $(if $(call batchable,$(call $(1)-fixtures,fixture-kind)),\
+	$(fixture-env)$(if $(and $(SILMARIL_FIXTURE_ENV),$(filter $(parallel-series),$(1))),\
+		python3 -IS tools/fixture-batch.py /bin/sh -ec -- $(strip $(call $(1)-fixtures,fixture-task)),\
+		/bin/sh -ec '$(strip $(call $(1)-fixtures,fixture-command))'),\
+	$(call $(1)-fixtures,check-fixture))
+else
+unexport SILMARIL_FIXTURE_ENV
+# Direct invocations and the dry run that extracts prerequisites need each build.
+check-series = $(call $(1)-fixtures,check-fixture)
+endif
+
 # Library scopes select +modules. Keep these roots in sync with the strict build
 # in tools/compiler-explorer/check.sh, which also prepares a cold scoped replay.
 EXPLORER_EVIDENCE_ROOTS := CompilesToExamples.CompactLayout.Checks \
@@ -606,15 +672,15 @@ EXPLORER_EVIDENCE_ROOTS := CompilesToExamples.CompactLayout.Checks \
 	Silmaril.Project.Shapes.CompilesTo.Explorer.Thms
 FIELD_CAST_TARGET := +Silmaril.Compiler.C.Sem.C2Activation.Defs
 EXPLORER_CHECK := $(filter cexplorer-export CompilesToExamples $(addprefix +,$(EXPLORER_EVIDENCE_ROOTS)),$(CHECK_TARGETS))
-# Use spare group slots in narrow scopes. The full suite runs Explorer units
-# with its evidence check and keeps the source checks in a single slot.
+# The full suite runs Explorer units with its evidence check. Gate each
+# auxiliary suite on layout there, not just their aggregate target.
 ifeq ($(CHECK_SOURCE_SET),proof)
 check-source: check-source-layout
 	@echo 'Scoped proof PR: no auxiliary source or process inputs changed.'
 else ifneq ($(EXPLORER_CHECK),)
 check-source: check-source-aux
 	$(call group-mark,end)
-check-source-aux: check-source-layout
+$(source-suites): check-source-layout
 else
 check-source: check-source-layout check-source-aux compiler-explorer-unit-check
 endif
@@ -623,10 +689,7 @@ LOGIC_GRAPH_CHECK := $(filter SilmarilLogicGraphData +Silmaril.LogicGraph.Hets.D
 MULTIPART_JSONL_CHECK := $(filter MultipartJsonlPages MultipartJsonlConcordance +MultipartJsonlExample.% +Silmaril.Formats.Multipart.%,$(CHECK_TARGETS))
 CHECK_INTEGRATION_GROUPS := check-integrations-ssa check-integrations-operational \
 	check-integrations-python check-integrations-python-functions check-integrations-tools
-# Four slots start the long integration, runtime and TLA groups first. The
-# ordering also gives the JSONL scratch replays time to finish while other
-# groups are active (PR CI 47648657836). The source checks read the checkout
-# and use their own temporary files. They can use a slot in the full suite.
+# Put long groups first and keep the logic graph edit after all readers.
 ifneq ($(filter-out 0 1 2 3,$(CHECK_JOBS)),)
 CHECK_GROUPS_SPLIT := 1
 CHECK_INTEGRATION_GROUPS += check-integrations-lemon-wasm check-integrations-release-core check-integrations-explorer
@@ -634,11 +697,44 @@ CHECK_RUNTIME_GROUPS := check-runtime-core check-runtime-tla check-runtime-cerbe
 # The JSONL regressions build in scratch workspaces after the local no-cache
 # build. Run them alongside the other groups, keeping the logic graph edit last.
 CHECK_EXTRA_GROUPS := check-source $(if $(MULTIPART_JSONL_CHECK),multipart-jsonl-replay)
+# The full Prove suite has enough independent work for eight slots. Split
+# the three longest groups at recipe boundaries, not inside the scripts.
+# The conditional target headers below leave each block in its original
+# recipe when the extra group is not scheduled.
+ifneq ($(filter-out 4 5 6 7,$(CHECK_JOBS)),)
+# The groups already run eight or more checks at once. Don't give every
+# Lean process a machine-sized worker pool on top of that. Only set the
+# default in the prebuilt submake, leaving the strict build and caller's
+# explicit thread budget alone.
+ifeq ($(CHECK_GROUP_BUILD),:)
+export LEAN_NUM_THREADS ?= 2
+# Lake checks pinned dependencies with git diff. At eight or more slots,
+# avoid a second pool of stat workers per diff. Keep every file check
+# and leave caller-supplied Git config vectors untouched.
+ifeq ($(filter GIT_CONFIG_COUNT GIT_CONFIG_KEY_% GIT_CONFIG_VALUE_% GIT_CONFIG_PARAMETERS,$(.VARIABLES)),)
+export GIT_CONFIG_COUNT := 1
+export GIT_CONFIG_KEY_0 := core.preloadIndex
+export GIT_CONFIG_VALUE_0 := false
+endif
+endif
+CHECK_RUNTIME_GROUPS += check-runtime-sqlite check-runtime-formats check-runtime-temporal
+# Keep the three sqlite-pure-propose users together. The canonical replay
+# and remaining fixtures do not read the generated DASL bundle; let another
+# slot take them while the long kernel replay is still running.
+CHECK_INTEGRATION_GROUPS += check-integrations-leaf check-integrations-leaf-tail
+CHECK_GROUPS := check-integrations-leaf check-runtime-sqlite check-runtime-formats \
+	check-runtime-temporal check-integrations-tools check-runtime-tla check-runtime-core \
+	check-integrations-operational check-runtime-cerberus check-integrations-lemon-wasm \
+	check-source check-integrations-release-core check-runtime-rvsdg check-integrations-explorer \
+	$(filter multipart-jsonl-replay,$(CHECK_EXTRA_GROUPS)) check-integrations-leaf-tail \
+	check-integrations-python-functions check-integrations-python check-integrations-ssa
+else
 CHECK_GROUPS := check-integrations-tools check-runtime-core check-runtime-tla \
 	check-integrations-operational check-integrations-explorer $(filter multipart-jsonl-replay,$(CHECK_EXTRA_GROUPS)) \
 	check-integrations-ssa check-integrations-lemon-wasm check-runtime-rvsdg \
 	check-integrations-python-functions check-runtime-cerberus check-integrations-release-core \
 	check-source check-integrations-python
+endif
 export CHECK_GROUPS_SPLIT
 else ifeq ($(CHECK_JOBS),3)
 CHECK_RUNTIME_GROUPS := check-runtime-core check-runtime-rvsdg
@@ -653,11 +749,13 @@ ifneq ($(sort $(CHECK_GROUPS)),$(sort $(CHECK_RUNTIME_GROUPS) $(CHECK_INTEGRATIO
 $(error CHECK_GROUPS must list all check groups)
 endif
 
-# The full-suite handoff alone opts in. Make also runs recursive recipes
-# under -n, -q and -t, so leave the prerequisite extractor's plan unchanged.
+# Only the full-suite handoff requests timings. Make also runs recursive
+# recipes under -n, -q and -t; neither wrapper belongs in those dry runs.
 override group-times :=
+override group-setup :=
 override group-profiler :=
 ifeq ($(strip $(foreach f,n q t,$(findstring $(f),$(firstword -$(MAKEFLAGS))))),)
+override group-setup = $(if $(filter Silmaril,$(CHECK_TARGETS)),python3 -IS tools/fixture-env.py --groups "$(LAKE)" )
 override group-profiler = $(if $(and $(group-times),$(CHECK_GROUPS_SPLIT)),python3 -IS tools/time-check-group.py )
 endif
 
@@ -672,20 +770,34 @@ else
 unexport SILMARIL_GROUP_CLOCK
 endif
 
-# Build the groups' explicit prerequisites in one strict Lake invocation. After
-# it succeeds, the grouped runs reuse those outputs. Direct group invocations
-# and checks that own a build or mutate inputs still run their builds.
-check-prebuild:
+# Share one strict Lake traversal across the requested roots, native companions
+# and group prerequisites. Prove and recorded builds already built the roots.
+# An empty scope must not turn into a build of Lake's default targets.
+# On wide checks, bound the strict traversal by the requested slots: extra
+# Lake workers contend on warm builds. Never raise a smaller host default
+# or override an explicit budget. Keep the export local to this shell.
+override define strict-prebuild
 	@case '$(CHECK_JOBS)' in ''|*[!0-9]*|0*) echo 'CHECK_JOBS must be a positive integer' >&2; exit 1;; esac
 	@targets=$$(scripts/check-build-targets.sh $(filter-out $(CHECK_EXTRA_GROUPS),$(CHECK_GROUPS))) || exit; \
-	if [ -n "$$targets" ]; then echo $(LAKE) build --wfail $$targets; $(LAKE) build --wfail $$targets; fi
+	set -- $(strip $(1) $$targets); \
+	if [ "$$#" -gt 0 ]; then \
+		if [ "$(CHECK_JOBS)" -ge 8 ] && [ -z "$${LEAN_NUM_THREADS+x}" ] && \
+		   [ "$$(nproc 2>/dev/null || echo 1)" -gt "$(CHECK_JOBS)" ]; then \
+			export LEAN_NUM_THREADS=$(CHECK_JOBS); \
+		fi; \
+		echo $(LAKE) build --wfail "$$@"; $(LAKE) build --wfail "$$@"; \
+	fi
+endef
+
+check-prebuild:
+	$(call strict-prebuild)
 
 # Runtime observations read the completed build.
 .PHONY: check-prebuild check-runtime check-runtime-core check-runtime-tla check-runtime-cerberus check-runtime-rvsdg check-integrations-release check-integrations-lemon-wasm check-integrations $(CHECK_INTEGRATION_GROUPS) tla-import-check tla-acp-source-check
 .PHONY: datetime-interop-check
 datetime-interop-check:
-	$(LAKE) build --wfail +Silmaril.Formats.DatetimeInterop.Thms +Silmaril.Formats.Cbor.Temporal.Thms +Silmaril.Formats.DateInterop.Thms +Silmaril.Formats.ISO8601.Date.Defs
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/formats/DatetimeInterop.lean
+	$(CHECK_GROUP_BUILD) +Silmaril.Formats.DatetimeInterop.Thms +Silmaril.Formats.Cbor.Temporal.Thms +Silmaril.Formats.DateInterop.Thms +Silmaril.Formats.ISO8601.Date.Defs
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true --run tests/formats/DatetimeInterop.lean
 
 check-runtime: check-runtime-core
 	$(MAKE) check-runtime-rvsdg
@@ -694,9 +806,9 @@ check-runtime: check-runtime-core
 .PHONY: x86-abi-check
 x86-abi-check:
 	$(CHECK_GROUP_BUILD) $(X86_ABI_TARGETS)
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/x86/abi-indexed/Axioms.lean
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/x86/abi-linux/Contract.lean
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/x86/abi-linux/Regression.lean
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/x86/abi-indexed/Axioms.lean
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/x86/abi-linux/Contract.lean
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true --run tests/x86/abi-linux/Regression.lean
 	@set -eu; if [ "$$(uname -sm)" = "Linux x86_64" ]; then \
 		d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
 		probe() { $(CC) -std=c11 -O0 -Wall -Wextra -Werror "$$@" tests/x86/abi-sysv/crosscheck.c -o "$$d/probe"; "$$d/probe"; }; \
@@ -763,11 +875,11 @@ ifneq ($(CHECK_SOURCE_SET),proof)
 	$(MAKE) process-gates
 endif
 	$(if $(filter $(X86_ABI_SCOPE),$(CHECK_TARGETS)),$(MAKE) x86-abi-check)
-	$(call redis-fixtures,check-fixture)
+	$(call check-series,redis)
 ifneq ($(CHECK_SOURCE_SET),proof)
 	examples/layout/gen-lean.sh --check
 endif
-	$(call time-fixtures,check-fixture)
+	$(call check-series,time)
 	$(if $(filter Silmaril +Silmaril.Logic.ACL2.Dependencies.Defs,$(CHECK_TARGETS)),\
 		$(CHECK_GROUP_BUILD) +Silmaril.Logic.ACL2.X86Run.Source && \
 		LAKE="$(LAKE)" $(PYTHON) -B tools/acl2-x86isa/check_dependencies.py --lean)
@@ -778,19 +890,26 @@ endif
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.%,$(CHECK_TARGETS)),$(MAKE) tla-acp-source-check)
 	$(if $(filter Silmaril +Silmaril.Logic.Abstraction +Silmaril.Logic.Abstraction.% +Silmaril.Proofs.Logic.Abstraction.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Logic.Abstraction && \
 		for suite in Regression Soundness Comparisons; do \
-			$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/logic/abstraction/$$suite.lean || exit $$?; \
+			$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/logic/abstraction/$$suite.lean || exit $$?; \
 		done)
 	$(if $(filter arrow_ipc_metadata_tests,$(CHECK_TARGETS)),$(MAKE) arrow-ipc-metadata-check)
 	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-runtime-tla)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Institution.% +Silmaril.Proofs.SSA.RVSDG.Institution.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGInstitution)
-	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.% +Silmaril.Proofs.SSA.RVSDG.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Thms +Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.Check.Defs && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDG.lean)
-	$(call ssa-registry-fixtures,check-fixture)
+	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.% +Silmaril.Proofs.SSA.RVSDG.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Thms +Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.Check.Defs && $(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDG.lean)
+	$(call check-series,ssa-registry)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.NestedTheta.Petri.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Petri.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGNestedPetri)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Petri.% +Silmaril.Proofs.SSA.RVSDG.Petri.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGPetri)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.Isomorphism.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGIsomorphism)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSA)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Region.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Region.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGSingleExit)
-	$(call lambda-ssa-fixtures,check-fixture)
+	$(call check-series,lambda-ssa)
+ifneq ($(filter check-runtime-sqlite,$(MAKECMDGOALS)),)
+	$(call group-mark,end)
+
+.PHONY: check-runtime-sqlite
+check-runtime-sqlite:
+	$(call group-mark,start)
+endif
 	$(if $(filter sqlite_file_format_compatibility,$(CHECK_TARGETS)),bash tests/formats/sqlite-tranche/run.sh)
 	$(if $(filter sqlite-resolved-regression,$(CHECK_TARGETS)),$(PYTHON) -I tests/formats/sqlite-resolved/check.py)
 	$(if $(filter sqlite-whole-image-regression,$(CHECK_TARGETS)),$(PYTHON) -I tests/formats/sqlite-whole-image/check.py)
@@ -802,6 +921,13 @@ endif
 	$(if $(filter sqlite-result-text-parquet-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-text-parquet-regression)
 	$(if $(filter sqlite-projection-parquet-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-projection-parquet-regression)
 	$(if $(filter messagepack-timestamp-regression,$(CHECK_TARGETS)),.lake/build/bin/messagepack-timestamp-regression)
+ifneq ($(filter check-runtime-formats,$(MAKECMDGOALS)),)
+	$(call group-mark,end)
+
+.PHONY: check-runtime-formats
+check-runtime-formats:
+	$(call group-mark,start)
+endif
 	$(if $(filter wax-lean,$(CHECK_TARGETS)),tools/wasm-tools/tests/fetch-pins.sh wasm-tools && $(PYTHON) -I tests/wax-full/harness.py fetch && $(PYTHON) -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-lean --wat --unsupported 'unsupported|^usage: wax-lean' --xfail tests/wax/wax-full.xfail.txt)
 	$(if $(filter wax-full-lean,$(CHECK_TARGETS)),tools/wasm-tools/tests/fetch-pins.sh wasm-tools && $(PYTHON) -I tests/wax-full/harness.py fetch && $(PYTHON) -I tests/wax-full/text/stitch.py "$${SIL_TOOLS:-$$HOME/.cache/silmaril-tools}/wax-0.3.0/wax" "$${SIL_TOOLS:-$$HOME/.cache/silmaril-tools}/wasm-tools-1.262.0/wasm-tools" .lake/build/bin/wax-full-lean)
 	$(if $(filter Silmaril +Silmaril.Formats.DatetimeInterop.% +Silmaril.Proofs.Formats.DatetimeInterop.% +Silmaril.Formats.Cbor.Temporal.% +Silmaril.Formats.DateInterop.%,$(CHECK_TARGETS)),$(MAKE) datetime-interop-check)
@@ -818,14 +944,20 @@ endif
 	$(if $(filter parquet-timestamp-mixed-lz4-plain-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-mixed-lz4-plain-regression)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Isomorphism.% +Silmaril.SSA.RVSDG.NestedTheta.Partial.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Partial.Isomorphism.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGNestedThetaIsomorphism)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.NestedTheta.Petri.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Petri.Isomorphism.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGNestedPetriIsomorphism)
-	$(if $(filter sqlite_lean,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Cli.Spec.LeanSqliteShell.Thms && $(PYTHON) -I tests/formats/sqlite-shell/check.py)
-	$(if $(filter $(SQLITE_WRITER_TARGETS),$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) sqlite_lean $(SQLITE_WRITER_TARGETS) && $(PYTHON) -I tests/formats/sqlite-shell/check.py --writer)
-	$(if $(filter sqlite_vacuum_lean,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) sqlite_vacuum_lean +Silmaril.Formats.Sqlite.Vacuum.Thms && tests/formats/sqlite-vacuum/run.sh)
-	$(if $(filter Silmaril +Silmaril.Formats.Sqlite.VirtualTable.% +Silmaril.Proofs.Formats.Sqlite.VirtualTable.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" tests/formats/sqlite-virtual-table/run.sh)
-	$(if $(filter Silmaril +Silmaril.Machine.SqliteVfs.FileView.Admission.Frontend.OrderedChunks.% +Silmaril.Proofs.Machine.SqliteVfs.FileView.Admission.Frontend.OrderedChunks.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" tests/formats/sqlite-split-leaf/run.sh)
-	$(call formats-fixtures,check-fixture)
+ifneq ($(batch-sqlite-formats),)
+	python3 -IS tools/fixture-batch.py /bin/sh -ec -- \
+		$(call sqlite-task,$(sqlite-shell) && $(sqlite-writer)) \
+		$(call sqlite-task,$(sqlite-vacuum)) $(call sqlite-task,$(sqlite-virtual)) $(call sqlite-task,$(sqlite-split))
+else
+	$(sqlite-shell)
+	$(sqlite-writer)
+	$(sqlite-vacuum)
+	$(sqlite-virtual)
+	$(sqlite-split)
+endif
+	$(call check-series,formats)
 	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-runtime-cerberus)
-	$(call profiles-fixtures,check-fixture)
+	$(call check-series,profiles)
 	$(call group-mark,end)
 
 # The TLA+ source checks and the Cerberus runs of check-runtime-core, in their own order. With
@@ -844,6 +976,13 @@ check-runtime-tla:
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Sequences.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Sequences.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.% \
 		+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalInvariant.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-sequence-source/check.py)
+ifneq ($(filter check-runtime-temporal,$(MAKECMDGOALS)),)
+	$(call group-mark,end)
+
+.PHONY: check-runtime-temporal
+check-runtime-temporal:
+	$(call group-mark,start)
+endif
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Temporal.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.WriteThroughCache.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-temporal-source/check.py)
@@ -854,9 +993,14 @@ check-runtime-tla:
 # Filter the recipe's own ordered fixtures; most CerberusTests modules have no main.
 # Keep literal file paths in the batches so CI can audit every test input.
 cerberus-selected = $(strip $(foreach s,$(1),$(if $(filter CerberusTests +tests.cerberus.$(basename $(notdir $(s))),$(CHECK_TARGETS)),$(s))))
-cerberus-batch = $(if $(1),$(LAKE) env /bin/sh -ec 'for suite do lean -DwarningAsError=true --run "$$suite"; done' sh $(1))
+# Only wide prebuilt checks overlap independent readers. Keep the batch
+# boundaries, observations and host-side comparisons in recipe order.
+cerberus-prebuilt = $(filter :,$(CHECK_GROUP_BUILD))
+cerberus-serial = /bin/sh -ec 'for suite do lean -DwarningAsError=true --run "$$suite"; done' sh
+cerberus-runner = python3 -IS tools/fixture-batch.py lean -DwarningAsError=true --run --
+cerberus-batch = $(if $(1),$(fixture-env) $(if $(and $(cerberus-prebuilt),$(word 2,$(1))),$(cerberus-runner),$(cerberus-serial)) $(1))
 cerberus-run = $(call cerberus-batch,$(call cerberus-selected,$(1)))
-cerberus-observe = $(if $(call cerberus-selected,$(1)),$(LAKE) env lean -DwarningAsError=true $(1))
+cerberus-observe = $(if $(call cerberus-selected,$(1)),$(fixture-env) lean -DwarningAsError=true $(1))
 cerberus-native = $(if $(filter CerberusTests +tests.cerberus.$(1) $(2),$(CHECK_TARGETS)),$(2))
 CJSON_SIZE := $(call cerberus-native,CjsonArraySizeContext,ci_cjson_array_size_context)
 CJSON_ITEM := $(call cerberus-native,CjsonArrayItemContext,ci_cjson_array_item_context)
@@ -881,8 +1025,12 @@ check-runtime-cerberus:
 	$(call cerberus-run, \
 		tests/cerberus/CjsonDetachContext.lean tests/cerberus/CjsonDetachMachine.lean)
 	$(call cerberus-observe,tests/cerberus/CjsonArrayItemObservation.lean)
+ifneq ($(and $(cerberus-prebuilt),$(CJSON_ITEM),$(CJSON_MACHINE)),)
+	python3 -IS tools/fixture-batch.py -- .lake/build/bin/$(CJSON_ITEM) .lake/build/bin/$(CJSON_MACHINE)
+else
 	$(if $(CJSON_ITEM),.lake/build/bin/$(CJSON_ITEM))
 	$(if $(CJSON_MACHINE),.lake/build/bin/$(CJSON_MACHINE))
+endif
 	$(if $(CJSON_ITEM_CHECK),$(PYTHON) -I tools/corpus/check_cjson_array_item_native.py)
 	$(call cerberus-observe,tests/cerberus/CjsonInsertObservation.lean)
 	$(call cerberus-run, \
@@ -919,22 +1067,34 @@ check-runtime-rvsdg:
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.% +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Tail.Prefix.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Tail.Prefix.% +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGRecursivePrimitivePrefix)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGRecursiveContinuations)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGRecursiveDescent)
-	$(if $(filter Silmaril +Silmaril.Automata.CA.% +Silmaril.Proofs.Automata.CA.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Automata.CA.Life.Universality.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean)
+	$(if $(filter Silmaril +Silmaril.Automata.CA.% +Silmaril.Proofs.Automata.CA.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Automata.CA.Life.Universality.Thms && $(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean)
 	$(call group-mark,end)
 
 .PHONY: acl2-package-source-check
 acl2-package-source-check:
 	$(CHECK_GROUP_BUILD) +Silmaril.ProofFormats.ACL2.Packages.Defs +Silmaril.ProofFormats.ACL2.Defs +Silmaril.Logic.ACL2.Books.Examples
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckPackages.lean
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckSource.lean
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckPackages.lean
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckSource.lean
 
 .PHONY: acl2-package-recursive-source-check
 acl2-package-recursive-source-check:
 	$(CHECK_GROUP_BUILD) +Silmaril.ProofFormats.ACL2.Packages.Recursive.Thms +Silmaril.Logic.ACL2.Standard.Objects.CdrSize
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckPackageRecursion.lean
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckPackageRecursion.lean
 
 tla-acp-source-check:
 	LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-acp-source-acceptance/check.py
+
+# Import checks the oracle first. The remaining suites only read the pinned
+# inputs and prebuilt modules; the batch runner stays serial on narrow checks.
+override quint-suites := Temporal ServiceCycle ServiceCycleApply ServiceCycleSpecApply \
+	CallSpec CallSpecFair CallFair SqliteFileCommit
+override quint-lean := lean -DautoImplicit=false -DwarningAsError=true
+ifeq ($(CHECK_GROUP_BUILD),:)
+override quint-replay := exec python3 -IS tools/fixture-batch.py $(quint-lean) -- \
+	$(foreach suite,$(quint-suites),tests/semantics/tla-quint/$(suite).lean)
+else
+override quint-replay := for suite in $(quint-suites); do $(quint-lean) "tests/semantics/tla-quint/$$suite.lean"; done
+endif
 
 tla-import-check:
 	$(CHECK_GROUP_BUILD) +Silmaril.Logic.Temporal.TLA.Import.Defs +Silmaril.Logic.Temporal.TLA.Kernel.Thms +Silmaril.Logic.Temporal.TLA.Encoding.Thms +Silmaril.Logic.Temporal.TLA.Elaborator.Thms +Silmaril.Logic.Temporal.TLA.Elaborator.Examples +Silmaril.Logic.Temporal.TLA.SortConstraints.Examples +Silmaril.Logic.Temporal.TLA.SortInference.Examples +Silmaril.ProofFormats.TLA.SurfaceSExp.Defs +Silmaril.Formats.Sqlite.Commit.Thms \
@@ -946,19 +1106,16 @@ tla-import-check:
 		+Silmaril.Logic.Temporal.TLA.PassReference.SpecApply.Thms +Silmaril.Logic.Temporal.TLA.PassReference.SpecApply.Quote \
 		+Silmaril.Logic.Temporal.TLA.PassReference.SpecCallFair.Thms +Silmaril.Logic.Temporal.TLA.PassReference.SpecCallFair.Quote
 	cd tests/semantics/tla-quint && sha256sum -c SHA256SUMS && sha256sum -c CallFair.sha256
-	$(LAKE) env /bin/sh -ec '\
-		lean -DautoImplicit=false -DwarningAsError=true --run tests/semantics/tla-quint/Import.lean; \
-		for suite in Temporal ServiceCycle ServiceCycleApply ServiceCycleSpecApply \
-			CallSpec CallSpecFair CallFair SqliteFileCommit; do \
-			lean -DautoImplicit=false -DwarningAsError=true "tests/semantics/tla-quint/$$suite.lean"; \
-		done'
+	$(fixture-env) /bin/sh -ec '\
+		$(quint-lean) --run tests/semantics/tla-quint/Import.lean; \
+		$(quint-replay)'
 
 .PHONY: arrow-ipc-metadata-check
 arrow-ipc-metadata-check:
 	$(PYTHON) -I tests/formats/arrow-ipc/fixture.py
 	.lake/build/bin/arrow_ipc_metadata_tests
 	$(CHECK_GROUP_BUILD) +Silmaril.Formats.Arrow.BodyCompression.Lz4Frame.Axioms +Silmaril.Formats.Arrow.Framing.Thms +Silmaril.Formats.Arrow.Layout.Thms +Silmaril.Formats.Arrow.Body.Thms +Silmaril.Formats.Arrow.Writer.Thms +Silmaril.Formats.Arrow.MetadataWriter.Thms +Silmaril.Formats.Arrow.StreamWriter.Thms
-	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/formats/arrow-ipc/Axioms.lean
+	$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/formats/arrow-ipc/Axioms.lean
 
 check-integrations:
 	$(MAKE) -j1 $(CHECK_INTEGRATION_GROUPS)
@@ -984,24 +1141,24 @@ endef
 
 check-integrations-ssa:
 	$(call group-mark,start)
-	$(call brookes-fixtures,check-fixture)
+	$(call check-series,brookes)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.ActionScript.% +Silmaril.Proofs.SSA.RVSDG.ActionScript.% +Silmaril.Languages.Rust.ActionScript.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGActionScript)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.OrderedRuntime.% +Silmaril.Proofs.SSA.RVSDG.OrderedRuntime.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGOrderedRuntime)
 	$(if $(CERBERUS_REPLAYS),$(MAKE) check-cerberus-oracle)
-	$(call wasm-component-fixtures,check-fixture)
+	$(call check-series,wasm-component)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.OrderedRuntime.Structured.% +Silmaril.Proofs.SSA.RVSDG.OrderedRuntime.Structured.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGStructuredRuntime)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.OrderedRuntime.Structured.Theta.% +Silmaril.Proofs.SSA.RVSDG.OrderedRuntime.Structured.Theta.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGStructuredRuntimeTheta)
-	$(call wasm-lift-fixtures,check-fixture)
+	$(call check-series,wasm-lift)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.TwoBlock.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.TwoBlock.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSATwoExit)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.ThreeBlock.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.ThreeBlock.% +Silmaril.SSA.RVSDG.LambdaSSA.LinearChain.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.LinearChain.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSAThreeBlock)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Diamond.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Diamond.% +Silmaril.SSA.RVSDG.LambdaSSA.LinearChain.Categorical.Dispatcher.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSADiamond)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSAAcyclic)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSAAcyclicTheta)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.ExplicitRuntime.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.ExplicitRuntime.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSAAcyclicToken)
-	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Categorical.Wires.Thms +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Numbered.Recognize.Atomic.Thms +Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.Defs +Silmaril.Raw.SSA.Isotope.Semantics.Model && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSAAcyclicSequentialTheta.lean)
-	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Serial.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Serial.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Serial.Recognize.Thms +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.ExplicitRuntime.Reverse.Thms +Silmaril.Raw.SSA.Isotope.Semantics.Model && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSASerialCuts.lean)
+	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Categorical.Wires.Thms +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Numbered.Recognize.Atomic.Thms +Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.Defs +Silmaril.Raw.SSA.Isotope.Semantics.Model && $(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSAAcyclicSequentialTheta.lean)
+	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Serial.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Serial.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Serial.Recognize.Thms +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.ExplicitRuntime.Reverse.Thms +Silmaril.Raw.SSA.Isotope.Semantics.Model && $(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSASerialCuts.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Conditional.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Conditional.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSAConditionalTheta)
-	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.LoopDiamond.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.LoopDiamond.% +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Fork.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.LoopDiamond.Reverse.Thms +Silmaril.SSA.RVSDG.Isomorphism.Defs +Silmaril.Raw.SSA.Isotope.Semantics.Model && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSALoopDiamond.lean)
+	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.LoopDiamond.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Acyclic.Theta.LoopDiamond.% +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.Sequential.Flat.Fork.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.LambdaSSA.Acyclic.Theta.LoopDiamond.Reverse.Thms +Silmaril.SSA.RVSDG.Isomorphism.Defs +Silmaril.Raw.SSA.Isotope.Semantics.Model && $(fixture-env) lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSALoopDiamond.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.OrderedTheta.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.OrderedTheta.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSAOrderedTheta)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.TwoBlock.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.TwoBlock.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSATwoBlock)
 	$(call group-mark,end)
@@ -1060,11 +1217,11 @@ endef
 
 check-integrations-operational:
 	$(call group-mark,start)
-	$(call entry-fixtures,check-fixture)
+	$(call check-series,entry)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Theta.Institution.% +Silmaril.Proofs.SSA.RVSDG.Theta.Institution.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGThetaInstitution)
-	$(call policy-fixtures,check-fixture)
+	$(call check-series,policy)
 	$(if $(filter Silmaril +Silmaril.Wasm.Institution.Operational.CallResolution.Indirect.GraphEntry.% +Silmaril.Proofs.Wasm.Institution.Operational.CallResolution.Indirect.GraphEntry.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) WasmIndirectGraphEntryTests)
-	$(call operational-fixtures,check-fixture)
+	$(call check-series,operational)
 	$(call group-mark,end)
 
 # The Python source and closure compilers and module entry.
@@ -1078,15 +1235,18 @@ $(call $(1),tests/languages/python/closure-compiler/Link.lean,+Silmaril.Language
 endef
 
 define python-runs-fixtures
-$(call $(1),tests/languages/python/closure-compiler/RunnerTheorems.lean,+Silmaril.Languages.Python.Compile.Closure.Run.Thms Silmaril,,-DautoImplicit=false,LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/closure-compiler/check_runs.py && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/closure-compiler/check_freevars.py && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/closure-compiler/check_cellvars.py)
+$(call $(1),tests/languages/python/closure-compiler/RunnerTheorems.lean,+Silmaril.Languages.Python.Compile.Closure.Run.Thms Silmaril,,-DautoImplicit=false,$(call python-checks,\
+		tests/languages/python/closure-compiler/check_runs.py \
+		tests/languages/python/closure-compiler/check_freevars.py \
+		tests/languages/python/closure-compiler/check_cellvars.py))
 $(call $(1),tests/languages/python/closed-source/Regression.lean,+Silmaril.Languages.Python.Compile.Closed.Thms Silmaril,,-DautoImplicit=false,LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-scope/check_intake.py --closed-compiler)
 endef
 
 check-integrations-python:
 	$(call group-mark,start)
-	$(call python-fixtures,check-fixture)
+	$(call check-series,python)
 	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.Closure.CodeNames.Defs +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Languages.Python.Compile.Closure.CodeNames.Defs +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Defs && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/closure-compiler/check_conames.py)
-	$(call python-runs-fixtures,check-fixture)
+	$(call check-series,python-runs)
 	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_intake.py)
 	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_run.py)
 	$(call group-mark,end)
@@ -1097,33 +1257,51 @@ check-integrations-python-functions:
 	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_functions.py)
 	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_function_run.py)
 	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.Closure.VarNames.Defs +Silmaril.Languages.Python.Compile.Closure.VarNames.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Languages.Python.Compile.Closure.VarNames.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_varnames.py)
-	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_keyword_default.py)
-	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I scripts/check-python-division-call-transport.py)
-	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I scripts/check-python-finite-numeric-equality.py)
-	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I scripts/check-python-mixed-finite-addition.py)
-	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.Closure.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Languages.Python.Compile.Closure.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_return_local_call.py && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_factory_results.py && LAKE="$(LAKE)" $(PYTHON) -I tests/languages/python/source-module-entry/check_nested_lambdas.py)
+	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms && $(call python-checks,\
+		tests/languages/python/source-module-entry/check_keyword_default.py \
+		scripts/check-python-division-call-transport.py \
+		scripts/check-python-finite-numeric-equality.py \
+		scripts/check-python-mixed-finite-addition.py))
+	$(if $(filter Silmaril +Silmaril.Languages.Python.Compile.Closure.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Languages.Python.Compile.Closure.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms && $(call python-checks,\
+		tests/languages/python/source-module-entry/check_return_local_call.py \
+		tests/languages/python/source-module-entry/check_factory_results.py \
+		tests/languages/python/source-module-entry/check_nested_lambdas.py))
 	$(call group-mark,end)
 
 # Native SQLite, Wasm, release, ELF and compiler explorer suites.
 check-integrations-tools:
 	$(call group-mark,start)
 	$(if $(filter Silmaril $(SQLITE_SOURCE_SPEC_TARGETS),$(CHECK_TARGETS)),\
-		$(CHECK_GROUP_BUILD) $(SQLITE_SOURCE_SPEC_TARGETS) && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check.sh --lean)
+		$(CHECK_GROUP_BUILD) $(SQLITE_SOURCE_SPEC_TARGETS) && $(leaf-lake) bash examples/sqlite-source-spec/check.sh --lean)
 	$(if $(filter Silmaril $(SQLITE_NAMED_BAG_TARGET),$(CHECK_TARGETS)),\
-		LAKE="$(LAKE)" bash examples/sqlite-named-bag/check.sh)
+		$(leaf-lake) bash examples/sqlite-named-bag/check.sh)
 	$(if $(filter Silmaril $(SQLITE_TIMEOUT_SOURCE_TARGET),$(CHECK_TARGETS)),\
-		$(CHECK_GROUP_BUILD) $(SQLITE_TIMEOUT_SOURCE_TARGET) +Silmaril.Elf.LeafBundle.Canonical.Checks && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check-timeout.sh --lean)
+		$(CHECK_GROUP_BUILD) $(SQLITE_TIMEOUT_SOURCE_TARGET) +Silmaril.Elf.LeafBundle.Canonical.Checks && $(leaf-lake) bash examples/sqlite-source-spec/check-timeout.sh --lean)
 	$(if $(filter Silmaril $(SQLITE_DIAGNOSTIC_PREDICATE_TARGETS),$(CHECK_TARGETS)),\
-		LAKE="$(LAKE)" $(PYTHON) -I -B tools/sqlite-diagnostic-predicates/replay.py --lean-only)
-	$(if $(filter Silmaril +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tools/sqlite-pure-leaf/check.py)
-	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-leaf-bundle/check.py)
-	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Dasl.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-leaf-bundle/dasl.py --linked-only --out .lake/sqlite-leaf-bundle/dasl-check)
-	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Canonical.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-canonical-pure/replay.py)
+		$(leaf-lake) $(PYTHON) -I -B tools/sqlite-diagnostic-predicates/replay.py --lean-only)
+ifneq ($(filter check-integrations-leaf,$(MAKECMDGOALS)),)
+	$(call group-mark,end)
+
+.PHONY: check-integrations-leaf
+check-integrations-leaf:
+	$(call group-mark,start)
+endif
+	$(if $(filter Silmaril +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose,$(CHECK_TARGETS)),$(leaf-lake) $(PYTHON) -I tools/sqlite-pure-leaf/check.py)
+	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Thms,$(CHECK_TARGETS)),$(leaf-lake) $(PYTHON) -IB tools/sqlite-leaf-bundle/check.py)
+	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Dasl.%,$(CHECK_TARGETS)),$(leaf-lake) $(PYTHON) -IB tools/sqlite-leaf-bundle/dasl.py --linked-only --out .lake/sqlite-leaf-bundle/dasl-check)
+ifneq ($(filter check-integrations-leaf-tail,$(MAKECMDGOALS)),)
+	$(call group-mark,end)
+
+.PHONY: check-integrations-leaf-tail
+check-integrations-leaf-tail:
+	$(call group-mark,start)
+endif
+	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Canonical.%,$(CHECK_TARGETS)),$(leaf-lake) $(PYTHON) -IB tools/sqlite-canonical-pure/replay.py)
 	$(if $(filter Silmaril +Silmaril.Elf.Corpus.SqliteTranslationRecord.%,$(CHECK_TARGETS)),$(PYTHON) -I scripts/check-sqlite-translation-record.py)
 	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-integrations-lemon-wasm)
 	$(if $(CHECK_GROUPS_SPLIT),,$(MAKE) check-integrations-release)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Theta.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Theta.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +tests.ssa.RVSDGLambdaSSATheta)
-	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true benchmarks/json-kernel-bench/JsonFixture.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(fixture-env) lean -DautoImplicit=false -DwarningAsError=true benchmarks/json-kernel-bench/JsonFixture.lean)
 	$(call group-mark,end)
 
 # The SQLite Lemon and Wasm machine checks of check-integrations-tools, a group of their own with
@@ -1148,8 +1326,8 @@ check-integrations-lemon-wasm:
 	      $(if $(filter $(SQLITE_LEMON_FIRST_TARGET),$(CHECK_TARGETS)),--first-only) \
 	      $(if $(filter $(SQLITE_LEMON_LOOKAHEAD_TARGET),$(CHECK_TARGETS)),--lookahead-only) \
 	      $(if $(filter $(SQLITE_LEMON_ACTIONS_TARGET),$(CHECK_TARGETS)),--actions-only)))
-	$(if $(filter $(SQLITE_LEMON_LOGICAL_TARGET),$(CHECK_TARGETS)),LAKE="$(LAKE)" PYTHON="$(PYTHON)" bash tools/sqlite-lemon/normalized-input.sh --check-order)
-	$(call wasm-fixtures,check-fixture)
+	$(if $(filter $(SQLITE_LEMON_LOGICAL_TARGET),$(CHECK_TARGETS)),$(leaf-lake) PYTHON="$(PYTHON)" bash tools/sqlite-lemon/normalized-input.sh --check-order)
+	$(call check-series,wasm)
 	$(if $(filter Silmaril +Silmaril.Wasm.Binaryen.Intrinsic.% +Silmaril.Proofs.Wasm.Binaryen.Intrinsic.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" bash tests/wasm/binaryen-intrinsic/check.sh)
 	$(call group-mark,end)
 
@@ -1170,7 +1348,7 @@ check-integrations-release-core:
 	$(if $(filter silmaril-parse,$(CHECK_TARGETS)),$(PYTHON) -B -m unittest discover -s tests/tools/binja-silmaril -v)
 	$(if $(filter sqlelf-pages,$(CHECK_TARGETS)),$(MAKE) sqlelf-check)
 	$(if $(filter storeld-preflight,$(CHECK_TARGETS)),bash tools/storeld-preflight/tests/offline.sh .lake/build/bin/storeld-preflight)
-	$(call storeld-fixtures,check-fixture)
+	$(call check-series,storeld)
 	$(call group-mark,end)
 
 # check.sh already runs this probe when the evidence suite is selected.
@@ -1224,10 +1402,10 @@ multipart-jsonl-check: multipart-jsonl-build
 multipart-jsonl-build:
 	$(LAKE) build --wfail --no-cache $(MULTIPART_JSONL_TARGETS)
 
+# The fixture and emitter mutate only their own temporary Lake workspaces.
 multipart-jsonl-replay:
 	$(call group-mark,start)
-	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check.py
-	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check-emitter.py
+	$(call python-checks,scripts/multipart-jsonl/check.py scripts/multipart-jsonl/check-emitter.py)
 	$(call group-mark,end)
 
 # The ELF reader's pinned files, generated modules and explorer data (docs/projects/systems/elf-reader.md).
@@ -1237,14 +1415,14 @@ ELF_REGION_PROOFS := Silmaril.Elf.Staged.Pinned.HelloGcc.Regions.Examples.Thms \
 	Silmaril.Machine.Region.X86.CFG.Semantic.Thms Silmaril.Machine.Region.X86.CFG.View.Thms
 elf-check:
 	examples/elf/pin.sh --check
-	$(LAKE) build --wfail elf-staged elf-pages Silmaril.Elf.Staged.Reader.Examples \
+	$(CHECK_GROUP_BUILD) elf-staged elf-pages Silmaril.Elf.Staged.Reader.Examples \
 		$(ELF_PINNED) $(ELF_REGION_PROOFS) Silmaril.Elf.Staged.Pinned.ZlibChecksums.Contracts
-	scripts/elf-reader/gen.sh --check
+	scripts/elf-reader/gen.sh --check --prebuilt
 	scripts/elf-reader/test-pages.sh
 
 # The explorer's SQLELF elf_sections tables (tools/sqlelf-pages, docs/projects/sqlelf.md).
 sqlelf-check:
-	$(LAKE) build --wfail sqlelf-pages
+	$(CHECK_GROUP_BUILD) sqlelf-pages
 	tools/sqlelf-pages/self-test.sh
 
 release-check:
@@ -1368,17 +1546,32 @@ PAGES_ARCHIVE_ROOT :=
 override PAGES_DIR := $(if $(PAGES_ARCHIVE_ROOT),$(PAGES_ARCHIVE_ROOT)/)_site
 
 .PHONY: pages-archive
+# Cargo shares the submake's jobserver with the page generators. Give cold
+# release builds more slots on wide workers; keep the small-host schedule.
 pages-archive:
 	@set -eu; \
 	stage=$$(mktemp -d .pages.XXXXXXXX); \
 	trap 'rm -rf "$$stage"' EXIT; \
-	$(MAKE) pages PAGES_ARCHIVE_ROOT="$$stage"
+	jobs=3; \
+	if [ "$$(nproc 2>/dev/null || echo 1)" -ge 8 ]; then jobs=8; fi; \
+	$(MAKE) -j"$$jobs" pages PAGES_ARCHIVE_ROOT="$$stage"
 
-pages: project-tool
-	build/bin/silmaril-project dump --lake lake
+# Build the manifest roots and all generators in one strict Lake traversal.
+# The dump and the independent renderers can then read the same finished build.
+.PHONY: pages-base pages-compiler pages-generators pages-wasm pages-containers pages-elf
+pages-generators:
+	python3 -I scripts/pages-build.py wasm-pages \
+	  Silmaril.Containers.Noop.Thms Silmaril.Containers.Fixtures.Thms Silmaril.Containers.Mini.Thms \
+	  Silmaril.Containers.Http.Thms Silmaril.Containers.HttpServe.Thms \
+	  elf-pages $(ELF_PINNED) $(ELF_REGION_PROOFS) Silmaril.Elf.Staged.Pinned.ZlibChecksums.Contracts sqlelf-pages
+	mkdir -p "$(PAGES_DIR)"
+
+pages-base: project-tool pages-generators
+	build/bin/silmaril-project dump --lake lake --no-build
 	build/bin/silmaril-project check
 	build/bin/silmaril-project sqlite --httpvfs $(PAGES_TREE_FLAGS) > /dev/null
-	mkdir -p "$(PAGES_DIR)"
+
+pages-compiler: pages-base
 	# Add the public corpus to the same DB the published Corpus tab opens.
 	rm -f "$(PAGES_DIR)/project.sqlite"
 	PYTHONPATH="$(CURDIR)/scripts/corpus" $(PYTHON) scripts/corpus/database.py --base .lake/silmaril/project.sqlite --output "$(PAGES_DIR)/project.sqlite" \
@@ -1388,29 +1581,42 @@ pages: project-tool
 	cp examples/component-tests/*.wasm examples/component-tests/*.wat examples/component-tests/*.json "$(PAGES_DIR)/component-tests/"
 	$(PYTHON) -I tools/compiler-explorer/fixtures.py viewer --out "$(PAGES_DIR)"
 	$(PYTHON) -I tools/compiler-explorer/pages.py --project "$(PAGES_DIR)/project.sqlite" --out "$(PAGES_DIR)/compiler"
+
+pages-wasm: pages-generators
 	# The Wasm component, module and function pages read static files next to the page.
-	lake build wasm-pages
 	.lake/build/bin/wasm-pages silmaril/artifacts.toml "$(PAGES_DIR)"
 	# The acceptor section reads the committed Wasmtime harness report (make acceptor-report).
 	cp tools/wasm-acceptor-harness/report.json "$(PAGES_DIR)/acceptor-runs.json"
 	# The WAST tab reads the committed spec-suite report and oracle results.
 	$(PYTHON) -I tools/wasm-wast/gen.py site "$(PAGES_DIR)"
+
+pages-containers: pages-generators
 	# The Containers tab reads the descriptions of the worked examples (docs/projects/systems/containers-examples.md).
-	lake build --wfail Silmaril.Containers.Noop.Thms Silmaril.Containers.Fixtures.Thms Silmaril.Containers.Mini.Thms Silmaril.Containers.Http.Thms Silmaril.Containers.HttpServe.Thms
 	lake env lean --run examples/containers/Examples.lean --json "$(PAGES_DIR)/containers-examples.json"
+
+pages-elf: pages-generators
 	# The ELF pages read the checked theorem modules of the pinned files (tools/elf-pages).
-	lake build --wfail elf-pages $(ELF_PINNED) $(ELF_REGION_PROOFS) Silmaril.Elf.Staged.Pinned.ZlibChecksums.Contracts
 	lake env .lake/build/bin/elf-pages "$(PAGES_DIR)"
 	# The SQLELF elf_sections tables read their checked theorem modules (tools/sqlelf-pages).
-	lake build --wfail sqlelf-pages
 	lake env .lake/build/bin/sqlelf-pages "$(PAGES_DIR)"
+
+pages: pages-compiler pages-wasm pages-containers pages-elf
 	# Index the finished SQLite snapshot and all of the published sidecars.
 	build/bin/silmaril-project explore --db "$(PAGES_DIR)/project.sqlite" --out "$(PAGES_DIR)/index.html" --vfs-chunk 65536 \
 	  $(if $(PAGES_SOURCE_REV),--source-url $(PAGES_SOURCE_URL) --source-rev $(PAGES_SOURCE_REV))
 ifneq ($(PAGES_ARCHIVE_ROOT),)
 	# Compress only the worker-to-runner transport to fit the per-file transfer limit.
 	cp build/bin/silmaril-project "$(PAGES_DIR)/.silmaril-project-bin"
-	tar -czf "$(PAGES_ARCHIVE_ROOT)/pages-site.tar.gz" -C "$(PAGES_ARCHIVE_ROOT)" _site
+	# Prefer fast gzip, but retain the original compression if the result
+	# would exceed the worker's 256 MiB output limit.
+	set -eu; archive="$(PAGES_ARCHIVE_ROOT)/pages-site.tar.gz"; \
+	compress='gzip -1'; \
+	if command -v pigz >/dev/null 2>&1; then compress='pigz -1 -p 4'; fi; \
+	tar -cf "$$archive" --use-compress-program="$$compress" -C "$(PAGES_ARCHIVE_ROOT)" _site; \
+	size=$$(wc -c < "$$archive"); \
+	if [ "$$size" -gt $$((256 * 1024 * 1024)) ]; then \
+		tar -czf "$$archive" -C "$(PAGES_ARCHIVE_ROOT)" _site; \
+	fi
 	test ! -d pages-site.tar.gz
 	mv -f "$(PAGES_ARCHIVE_ROOT)/pages-site.tar.gz" pages-site.tar.gz
 endif

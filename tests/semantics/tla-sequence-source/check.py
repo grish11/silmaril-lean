@@ -37,16 +37,13 @@ def main():
     )
     with tempfile.TemporaryDirectory(prefix="silmaril-tla-sequences-") as directory:
         memory["stage_write_through_cache_sources"](staging, Path(directory))
-        for fixture in ("BoundedQueue.lean", "SelectSeq.lean", "Case.lean"):
-            subprocess.run(
-                [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-                 str(HERE / fixture)],
-                cwd=ROOT,
-                env={**os.environ, "SILMARIL_TLA_SEQUENCE_FIXTURES": directory,
-                     "SILMARIL_TLA_SEQUENCE_REVISION": staging["REVISION"],
-                     "SILMARIL_TLA_QUEUE_FIXTURE": str(queue)},
-                check=True,
-            )
+        fixtures = {
+            "SILMARIL_TLA_SEQUENCE_FIXTURES": directory,
+            "SILMARIL_TLA_SEQUENCE_REVISION": staging["REVISION"],
+            "SILMARIL_TLA_QUEUE_FIXTURE": str(queue),
+        }
+        files = ("BoundedQueue.lean", "SelectSeq.lean", "Case.lean")
+        staging["run_independent"](lake, [([str(HERE / name)], fixtures) for name in files])
 
 
 if __name__ == "__main__":
